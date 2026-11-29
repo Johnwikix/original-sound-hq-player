@@ -80,10 +80,11 @@ public sealed partial class ProbeApp : Application
                 await CheckLyricsParallaxAsync(window);
                 return;
             }
-            if (Environment.GetCommandLineArgs().Contains("--check-lyrics-acrylic"))
+            bool acrylicLayoutOnly = Environment.GetCommandLineArgs().Contains("--check-lyrics-acrylic-layout");
+            if (acrylicLayoutOnly || Environment.GetCommandLineArgs().Contains("--check-lyrics-acrylic"))
             {
                 window = new Window { Title = "Playback lyrics acrylic check" };
-                await CheckLyricsAcrylicAsync(window);
+                await CheckLyricsAcrylicAsync(window, acrylicLayoutOnly);
                 return;
             }
             if (Environment.GetCommandLineArgs().Contains("--check-playbar-cover"))

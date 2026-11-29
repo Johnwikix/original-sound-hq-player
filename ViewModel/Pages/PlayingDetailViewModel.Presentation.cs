@@ -8,6 +8,8 @@ public partial class PlayingDetailViewModel
     public bool IsLyricsActive => !IsBackgroundActive;
     public bool UseHdrPresentation => IsBackgroundActive && AppViewModel.PlaybackHdrEnabled && AppViewModel.PlaybackHdrDisplayAvailable;
     public bool HasTransformedLyrics => AppViewModel.IsFanLyricsEnabled || AppViewModel.Is3DLyricsEnabled;
+    public bool NeedsExpandedLyricsSurface => HasTransformedLyrics
+        || AppViewModel.GlowAmount > 0 || AppViewModel.LyricsBlurAmount > 0 || AppViewModel.CharScaleAmount > 100;
 
     public bool UseAcrylicLyricsPresentation { get; private set; }
 

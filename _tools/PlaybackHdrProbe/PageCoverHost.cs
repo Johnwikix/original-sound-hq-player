@@ -1,6 +1,7 @@
 using System.ComponentModel;
 using System.Numerics;
 using AnimatedWin2dControls.Controls;
+using AnimatedWin2dControls.Messages;
 using CommunityToolkit.Mvvm.ComponentModel;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -79,6 +80,9 @@ namespace WinUIMusicPlayer.ViewModel
         public int Lyrics3DZAngle { get; set; }
         public int Lyrics3DDepth { get; set; } = 800;
         public Thickness LyricsMargin { get; set => SetProperty(ref field, value); }
+        public double GlowAmount { get; set => SetProperty(ref field, value); }
+        public float LyricsBlurAmount { get; set => SetProperty(ref field, value); }
+        public double CharScaleAmount { get => field; set => SetProperty(ref field, value); } = 100;
 
         public void ReportPlaybackHdrPresentation(bool active, bool failed)
         {
@@ -122,6 +126,7 @@ namespace WinUIMusicPlayer.View
                 _isLoaded = true;
                 appViewModel.PropertyChanged += RefreshPresentation;
                 ViewModel.PropertyChanged += UpdatePresentation;
+                LyricsSettingsBus.SyncRequested += OnPlaybackLyricsSettingsChanged;
                 ViewModel.RefreshPresentation();
                 RefreshSpatialProjection();
             };
@@ -131,6 +136,7 @@ namespace WinUIMusicPlayer.View
                 DetachSpatialProjection();
                 appViewModel.PropertyChanged -= RefreshPresentation;
                 ViewModel.PropertyChanged -= UpdatePresentation;
+                LyricsSettingsBus.SyncRequested -= OnPlaybackLyricsSettingsChanged;
             };
         }
 
@@ -261,6 +267,7 @@ namespace WinUIMusicPlayer.View
             CancelHdrEntrance();
             ViewModel.AppViewModel.PropertyChanged -= RefreshPresentation;
             ViewModel.PropertyChanged -= UpdatePresentation;
+            LyricsSettingsBus.SyncRequested -= OnPlaybackLyricsSettingsChanged;
             DisposeSceneCover();
             LyricsView?.PrepareForShutdown();
             if (NowPlaying is not { } canvas) return;

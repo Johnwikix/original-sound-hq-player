@@ -2,6 +2,7 @@ using AnimatedWin2dControls.Controls;
 using AnimatedWin2dControls.Controls.AnimatedLyricsLineControl;
 using AnimatedWin2dControls.Controls.AnimatedTextBlock.Effects;
 using AnimatedWin2dControls.Controls.AnimatedTextBlock.Enums;
+using AnimatedWin2dControls.Messages;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Microsoft.UI.Xaml;
@@ -81,6 +82,7 @@ namespace WinUIMusicPlayer.View
             if (SupportsAnimationSettingsEvent)
                 _motionSettings.AnimationsEnabledChanged += MotionSettingsChanged;
             ViewModel.PropertyChanged += Presentation_PropertyChanged;
+            LyricsSettingsBus.SyncRequested += OnPlaybackLyricsSettingsChanged;
             ViewModel.RefreshPresentation();
             ApplyAnimatedTextEffect();
             App.MainWindow.SizeChanged += MainWindow_SizeChanged;
@@ -108,6 +110,7 @@ namespace WinUIMusicPlayer.View
             if (SupportsAnimationSettingsEvent)
                 _motionSettings.AnimationsEnabledChanged -= MotionSettingsChanged;
             ViewModel.PropertyChanged -= Presentation_PropertyChanged;
+            LyricsSettingsBus.SyncRequested -= OnPlaybackLyricsSettingsChanged;
             ViewModel.AppViewModel.PropertyChanged -= AppViewModel_PropertyChanged;
             if (App.MainWindow is { } window)
             {

@@ -76,6 +76,12 @@ internal sealed partial class ProbeApplication : Application, IXamlMetadataProvi
             Exit();
             return;
         }
+        if (Environment.GetCommandLineArgs().Contains("--check-lyric-glow-edges"))
+        {
+            CheckLyricGlowEdges(resultPath);
+            Exit();
+            return;
+        }
 
         var window = new Window { Content = _canvas, Title = "Draw allocation probe" };
         window.AppWindow.Resize(new Windows.Graphics.SizeInt32(1200, 800));

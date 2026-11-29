@@ -4,7 +4,8 @@ param(
     [switch]$InputCapture,
     [switch]$PlaybackHdr,
     [switch]$Backdrop,
-    [switch]$SpatialForeground
+    [switch]$SpatialForeground,
+    [switch]$LyricGlowEdges
 )
 $ErrorActionPreference = 'Stop'
 $env:DOTNET_CLI_TELEMETRY_OPTOUT = '1'
@@ -21,6 +22,7 @@ if ($InputCapture) { $probeArguments += '--input', '--interactive-input' }
 if ($PlaybackHdr) { $probeArguments += '--playback-hdr' }
 if ($Backdrop) { $probeArguments += '--check-backdrop' }
 if ($SpatialForeground) { $probeArguments += '--check-spatial-foreground' }
+if ($LyricGlowEdges) { $probeArguments += '--check-lyric-glow-edges' }
 if ($Trace) {
     $traceTool = Join-Path $env:USERPROFILE '.dotnet/tools/dotnet-trace.exe'
     if (-not (Test-Path -LiteralPath $traceTool)) { throw 'Install dotnet-trace before requesting a trace.' }
