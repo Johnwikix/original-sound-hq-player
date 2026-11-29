@@ -2283,7 +2283,7 @@
   <data name="WebDavEditMenu.Text" xml:space="preserve"><value>编辑</value></data>
   <data name="WebDavRemoveMenu.Text" xml:space="preserve"><value>移除</value></data>
   <data name="MusicSourcesSubtitle.Text" xml:space="preserve">
-    <value>添加本地文件夹，或连接 WebDAV、Jellyfin、Navidrome。</value>
+    <value>添加本地文件夹，或连接远程音乐来源。</value>
   </data>
   <data name="MusicSourcesAdd" xml:space="preserve">
     <value>添加来源</value>
@@ -2295,7 +2295,7 @@
     <value>添加本地文件夹，或将文件夹拖到此处。</value>
   </data>
   <data name="WebDavSourcesEmpty.Text" xml:space="preserve">
-    <value>添加 WebDAV、Jellyfin 或 Navidrome 来源。</value>
+    <value>添加远程音乐来源。</value>
   </data>
   <data name="WebDavCacheExpander.Header" xml:space="preserve">
     <value>WebDAV 播放缓存</value>
@@ -2944,6 +2944,12 @@ SHA-256：{5}
   </data>
   <data name="MusicSourcesServerHelp" xml:space="preserve">
     <value>输入服务器地址和账号凭据。应用将导入该账号可访问的音乐。</value>
+  </data>
+  <data name="MusicSourcesFeiNiu" xml:space="preserve">
+    <value>飞牛音乐</value>
+  </data>
+  <data name="MusicSourcesFeiNiuHelp" xml:space="preserve">
+    <value>输入飞牛 NAS 的服务地址和账号密码。支持服务器根地址，也支持 http://nas.local:5666/music/ 这样的音乐服务地址。</value>
   </data>
   <data name="MusicSourcesServerAddress" xml:space="preserve">
     <value>服务器地址</value>

@@ -206,7 +206,8 @@ public sealed partial class WebDavLibraryService
         {
             IRemoteMediaProvider jellyfin = new JellyfinProvider(_http);
             IRemoteMediaProvider navidrome = new NavidromeProvider(_http);
-            _providers = new() { [jellyfin.Kind] = jellyfin, [navidrome.Kind] = navidrome };
+            IRemoteMediaProvider feiNiu = new FeiNiuProvider(_http);
+            _providers = new() { [jellyfin.Kind] = jellyfin, [navidrome.Kind] = navidrome, [feiNiu.Kind] = feiNiu };
         }
 
         public IRemoteMediaProvider Get(RemoteSourceKind kind) => _providers.TryGetValue(kind, out var provider)

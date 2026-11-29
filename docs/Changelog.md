@@ -1,3 +1,10 @@
+## 2026-11-29 支持飞牛音乐音源
+
+- `AddFolderPage`、`WebDavConnectionViewModel` 在音源管理中添加飞牛音乐，沿用测试连接、凭据保存及曲库同步。
+- `FeiNiuProvider` 通过飞牛音乐 API 同步曲库和封面，支持在现有曲库中浏览和播放。
+- `WebDavLibraryService` 读取飞牛音乐自带歌词，沿用播放器的歌词优先级与回退。
+- `LyricsRefreshService` 保留用户已保存的歌词，远程歌词的自动翻译不会覆盖它。
+
 ## 2026-11-29 修复播放栏跳转后的曲库页签高亮
 
 - `MusicBrowsePage.xaml.cs` 在曲库页重入及跨链接跳转时同步选择栏的高亮和当前页签。

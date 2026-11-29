@@ -2281,7 +2281,7 @@
   <data name="WebDavEditMenu.Text" xml:space="preserve"><value>Düzenle</value></data>
   <data name="WebDavRemoveMenu.Text" xml:space="preserve"><value>Kaldır</value></data>
   <data name="MusicSourcesSubtitle.Text" xml:space="preserve">
-    <value>Yerel klasörler ekleyin veya WebDAV, Jellyfin ya da Navidrome’a bağlanın.</value>
+    <value>Yerel klasörler ekleyin veya uzaktaki bir müzik kaynağına bağlanın.</value>
   </data>
   <data name="MusicSourcesAdd" xml:space="preserve">
     <value>Kaynak ekle</value>
@@ -2293,7 +2293,7 @@
     <value>Yerel bir klasör ekleyin veya buraya sürükleyin.</value>
   </data>
   <data name="WebDavSourcesEmpty.Text" xml:space="preserve">
-    <value>Bir WebDAV, Jellyfin veya Navidrome kaynağı ekleyin.</value>
+    <value>Uzaktaki bir müzik kaynağı ekleyin.</value>
   </data>
   <data name="WebDavCacheExpander.Header" xml:space="preserve">
     <value>WebDAV çalma önbelleği</value>
@@ -2942,6 +2942,12 @@ Tüm ayrıntılar için günlüğe bakın.</value></data>
   </data>
   <data name="MusicSourcesServerHelp" xml:space="preserve">
     <value>Sunucu adresini ve hesap bilgilerini girin. Uygulama, bu hesabın erişebildiği müzikleri içe aktarır.</value>
+  </data>
+  <data name="MusicSourcesFeiNiu" xml:space="preserve">
+    <value>FeiNiu Music</value>
+  </data>
+  <data name="MusicSourcesFeiNiuHelp" xml:space="preserve">
+    <value>FNOS NAS adresinizi ve hesap bilgilerinizi girin. Sunucunun temel adresini veya http://nas.local:5666/music/ gibi bir müzik hizmeti adresini kullanın.</value>
   </data>
   <data name="MusicSourcesServerAddress" xml:space="preserve">
     <value>Sunucu adresi</value>

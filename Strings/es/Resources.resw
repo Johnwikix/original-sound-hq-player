@@ -2281,7 +2281,7 @@
   <data name="WebDavEditMenu.Text" xml:space="preserve"><value>Editar</value></data>
   <data name="WebDavRemoveMenu.Text" xml:space="preserve"><value>Eliminar</value></data>
   <data name="MusicSourcesSubtitle.Text" xml:space="preserve">
-    <value>Añade carpetas locales o conéctate a WebDAV, Jellyfin o Navidrome.</value>
+    <value>Añade carpetas locales o conecta una fuente de música remota.</value>
   </data>
   <data name="MusicSourcesAdd" xml:space="preserve">
     <value>Añadir origen</value>
@@ -2293,7 +2293,7 @@
     <value>Añade una carpeta local o arrástrala aquí.</value>
   </data>
   <data name="WebDavSourcesEmpty.Text" xml:space="preserve">
-    <value>Añade una fuente de WebDAV, Jellyfin o Navidrome.</value>
+    <value>Añade una fuente de música remota.</value>
   </data>
   <data name="WebDavCacheExpander.Header" xml:space="preserve">
     <value>Caché de reproducción WebDAV</value>
@@ -2942,6 +2942,12 @@ Consulta el registro para ver todos los detalles.</value></data>
   </data>
   <data name="MusicSourcesServerHelp" xml:space="preserve">
     <value>Introduce la dirección del servidor y las credenciales de la cuenta. La aplicación importa la música a la que puede acceder esa cuenta.</value>
+  </data>
+  <data name="MusicSourcesFeiNiu" xml:space="preserve">
+    <value>FeiNiu Music</value>
+  </data>
+  <data name="MusicSourcesFeiNiuHelp" xml:space="preserve">
+    <value>Introduce la dirección de tu NAS con FNOS y las credenciales de la cuenta. Usa la dirección base del servidor o una dirección de música como http://nas.local:5666/music/.</value>
   </data>
   <data name="MusicSourcesServerAddress" xml:space="preserve">
     <value>Dirección del servidor</value>

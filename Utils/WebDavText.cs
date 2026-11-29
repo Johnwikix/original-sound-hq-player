@@ -9,6 +9,7 @@ public static class WebDavText
     {
         RemoteSourceKind.Jellyfin => "Jellyfin",
         RemoteSourceKind.Navidrome => "Navidrome",
+        RemoteSourceKind.FeiNiu => ToolUtils.GetString("MusicSourcesFeiNiu"),
         _ => "WebDAV"
     };
 

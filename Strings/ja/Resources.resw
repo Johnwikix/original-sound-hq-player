@@ -2281,7 +2281,7 @@
   <data name="WebDavEditMenu.Text" xml:space="preserve"><value>編集</value></data>
   <data name="WebDavRemoveMenu.Text" xml:space="preserve"><value>削除</value></data>
   <data name="MusicSourcesSubtitle.Text" xml:space="preserve">
-    <value>ローカルフォルダーを追加するか、WebDAV、Jellyfin、Navidrome に接続します。</value>
+    <value>ローカルフォルダーを追加するか、リモートの音楽ソースに接続します。</value>
   </data>
   <data name="MusicSourcesAdd" xml:space="preserve">
     <value>音楽ソースを追加</value>
@@ -2293,7 +2293,7 @@
     <value>ローカルフォルダーを追加するか、ここにドラッグしてください。</value>
   </data>
   <data name="WebDavSourcesEmpty.Text" xml:space="preserve">
-    <value>WebDAV、Jellyfin、Navidrome のいずれかのソースを追加します。</value>
+    <value>リモートの音楽ソースを追加します。</value>
   </data>
   <data name="WebDavCacheExpander.Header" xml:space="preserve">
     <value>WebDAV 再生キャッシュ</value>
@@ -2942,6 +2942,12 @@ SHA-256: {5}
   </data>
   <data name="MusicSourcesServerHelp" xml:space="preserve">
     <value>サーバーのアドレスとアカウント情報を入力します。このアカウントでアクセスできる音楽を取り込みます。</value>
+  </data>
+  <data name="MusicSourcesFeiNiu" xml:space="preserve">
+    <value>FeiNiu Music</value>
+  </data>
+  <data name="MusicSourcesFeiNiuHelp" xml:space="preserve">
+    <value>FNOS NAS のアドレスとアカウントの認証情報を入力してください。サーバーのベースアドレス、または http://nas.local:5666/music/ のような音楽サービスのアドレスを使用できます。</value>
   </data>
   <data name="MusicSourcesServerAddress" xml:space="preserve">
     <value>サーバーアドレス</value>

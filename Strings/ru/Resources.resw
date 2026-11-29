@@ -2281,7 +2281,7 @@
   <data name="WebDavEditMenu.Text" xml:space="preserve"><value>Изменить</value></data>
   <data name="WebDavRemoveMenu.Text" xml:space="preserve"><value>Удалить</value></data>
   <data name="MusicSourcesSubtitle.Text" xml:space="preserve">
-    <value>Добавьте локальные папки или подключите WebDAV, Jellyfin либо Navidrome.</value>
+    <value>Добавьте локальные папки или подключите удалённый источник музыки.</value>
   </data>
   <data name="MusicSourcesAdd" xml:space="preserve">
     <value>Добавить источник</value>
@@ -2293,7 +2293,7 @@
     <value>Добавьте локальную папку или перетащите её сюда.</value>
   </data>
   <data name="WebDavSourcesEmpty.Text" xml:space="preserve">
-    <value>Добавьте источник WebDAV, Jellyfin или Navidrome.</value>
+    <value>Добавьте удалённый источник музыки.</value>
   </data>
   <data name="WebDavCacheExpander.Header" xml:space="preserve">
     <value>Кэш воспроизведения WebDAV</value>
@@ -2942,6 +2942,12 @@ SHA-256: {5}
   </data>
   <data name="MusicSourcesServerHelp" xml:space="preserve">
     <value>Введите адрес сервера и данные учётной записи. Приложение импортирует музыку, доступную этой учётной записи.</value>
+  </data>
+  <data name="MusicSourcesFeiNiu" xml:space="preserve">
+    <value>FeiNiu Music</value>
+  </data>
+  <data name="MusicSourcesFeiNiuHelp" xml:space="preserve">
+    <value>Введите адрес NAS с FNOS и данные учётной записи. Укажите базовый адрес сервера или адрес музыкального сервиса, например http://nas.local:5666/music/.</value>
   </data>
   <data name="MusicSourcesServerAddress" xml:space="preserve">
     <value>Адрес сервера</value>

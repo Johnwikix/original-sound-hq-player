@@ -12,6 +12,7 @@ using System.Threading.Tasks;
 using WinUIMusicPlayer.Helper;
 using WinUIMusicPlayer.Model;
 using WinUIMusicPlayer.Reader;
+using WinUIMusicPlayer.Services.RemoteSources;
 using WinUIMusicPlayer.Services.WebDav;
 using WinUIMusicPlayer.ViewModel;
 
@@ -467,6 +468,13 @@ public sealed partial class WebDavLibraryService(MusicDatabaseService database, 
             if (previous is not null && previous.Order == order && Environment.TickCount64 - previous.CheckedAt < 300000)
                 return previous.Document;
             var (source, track) = await ResolveAsync(music).ConfigureAwait(false);
+            if (source.Kind == RemoteSourceKind.FeiNiu)
+            {
+                linked.CancelAfter(TimeSpan.FromSeconds(15));
+                var catalogLyrics = await ReadFeiNiuLyricsAsync(source, track.Href, linked.Token).ConfigureAwait(false);
+                CacheRemoteLyrics(music.Id, order, "", catalogLyrics);
+                return catalogLyrics;
+            }
             if (source.Kind != RemoteSourceKind.WebDav) return null;
             var connection = Connect(source);
             string stem = Path.GetFileNameWithoutExtension(Uri.UnescapeDataString(track.Href));
@@ -530,8 +538,7 @@ public sealed partial class WebDavLibraryService(MusicDatabaseService database, 
                 catch (Exception ex) when (ex is FormatException or System.Xml.XmlException or IOException or OverflowException or System.Text.RegularExpressions.RegexMatchTimeoutException)
                 { document = null; logger.LogWarning(ex, "Could not import remote lyrics"); }
             }
-            if (_lyricsCache.Count >= 128) _lyricsCache.Clear();
-            _lyricsCache[music.Id] = new(Environment.TickCount64, order, signature, document);
+            CacheRemoteLyrics(music.Id, order, signature, document);
             return document;
 
             async Task<string> ReadEntry(WebDavEntry entry)
@@ -547,6 +554,43 @@ public sealed partial class WebDavLibraryService(MusicDatabaseService database, 
         { return previous?.Document; }
         finally { _lyricsSlot.Release(); }
     }
+    private async Task<LyricsDocument?> ReadFeiNiuLyricsAsync(WebDavSource source, string trackId, CancellationToken token)
+    {
+        var provider = (FeiNiuProvider)_catalog.Get(source.Kind);
+        var session = await ConnectCatalogAsync(source, provider, token).ConfigureAwait(false);
+        List<string> candidates;
+        try { candidates = await provider.ReadLyricsAsync(session, trackId, token).ConfigureAwait(false); }
+        catch (WebDavException ex) when (ex.Code == "AuthenticationFailed")
+        {
+            _catalog.Forget(source);
+            throw;
+        }
+
+        if (candidates.Count == 0) return null;
+        var parser = new LyricsParser();
+        foreach (string text in candidates)
+        {
+            try
+            {
+                LyricsDocument document;
+                try { document = parser.Import(text, token: token, preferredLanguage: AppData.SystemLanguage); }
+                catch (FormatException) { document = parser.Import(text, token: token, extractEmbeddedTranslation: false); }
+                if (parser.HasLyrics(document, token)) return document;
+            }
+            catch (Exception ex) when (ex is FormatException or System.Xml.XmlException or OverflowException or System.Text.RegularExpressions.RegexMatchTimeoutException)
+            {
+                // 首选歌词可能只有纯文本或格式无效，继续尝试服务端提供的下一份。
+            }
+        }
+        return null;
+    }
+
+    private void CacheRemoteLyrics(int musicId, string order, string signature, LyricsDocument? document)
+    {
+        if (_lyricsCache.Count >= 128) _lyricsCache.Clear();
+        _lyricsCache[musicId] = new(Environment.TickCount64, order, signature, document);
+    }
+
     public async Task ApplyCacheSettingsAsync(WebDavCacheSettings settings, bool save = true)
     {
         settings.LimitGiB = Math.Clamp(settings.LimitGiB, 1, 1024);
