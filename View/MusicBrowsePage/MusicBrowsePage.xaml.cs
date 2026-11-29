@@ -23,6 +23,7 @@ namespace WinUIMusicPlayer.View
     {
         private bool _active;
         private bool _navigatedAway;
+        private bool _applyingSelectorSelection;
 
         public MusicBrowseViewModel ViewModel { get; }
 
@@ -39,6 +40,7 @@ namespace WinUIMusicPlayer.View
         {
             ViewModel = App.Services.GetRequiredService<MusicBrowseViewModel>();
             InitializeComponent();
+            selectPage.Loaded += OnSelectorLoaded;
             Loaded += OnPageLoaded;
             Unloaded += OnPageUnloaded;
             NavigationCacheMode = NavigationCacheMode.Enabled;
@@ -76,6 +78,7 @@ namespace WinUIMusicPlayer.View
             ViewModel.PropertyChanged += OnBrowsePropertyChanged;
             ShowSelectedTab();
             Bindings.Initialize();
+            RestoreSelectorSelection();
         }
 
         private void DeactivateView()
@@ -125,8 +128,28 @@ namespace WinUIMusicPlayer.View
 
         private void SelectPage_SelectionChanged(SelectorBar sender, SelectorBarSelectionChangedEventArgs args)
         {
-            if (sender.SelectedItem?.Tag is string tag)
-                SelectBarItem(tag);
+            if (_active && !_navigatedAway && !_applyingSelectorSelection && sender.IsLoaded
+                && sender.SelectedItem?.Tag is string tag)
+                ViewModel.SelectedPageTag = tag;
+        }
+
+        private void OnSelectorLoaded(object sender, RoutedEventArgs e) => RestoreSelectorSelection();
+
+        private void RestoreSelectorSelection()
+        {
+            if (!_active || _navigatedAway || !selectPage.IsLoaded
+                || SelectorItem(ViewModel.SelectedPageTag) is not { } item
+                || (selectPage.SelectedItem == item && item.IsSelected))
+                return;
+
+            // A cached SelectorBar can retain SelectedItem while its template still highlights the old item.
+            _applyingSelectorSelection = true;
+            try
+            {
+                selectPage.SelectedItem = null;
+                selectPage.SelectedItem = item;
+            }
+            finally { _applyingSelectorSelection = false; }
         }
 
         public SelectorBarItem? SelectorItem(string tag)
@@ -138,8 +161,9 @@ namespace WinUIMusicPlayer.View
 
         public void SelectBarItem(string name)
         {
-            if (MusicBrowseViewModel.IsLibraryTab(name))
-                ViewModel.SelectedPageTag = name;
+            if (!MusicBrowseViewModel.IsLibraryTab(name)) return;
+            ViewModel.SelectedPageTag = name;
+            RestoreSelectorSelection();
         }
 
         // USB 设备选择由 ComboBox SelectedItem 双向绑定 UsbDeviceService.SelectedDevice 完成，
@@ -193,13 +217,8 @@ namespace WinUIMusicPlayer.View
             ViewModel.AppViewModel.PageType = "album";
             ViewModel.AppViewModel.CurrentAlbumObj = ViewModel.AppViewModel.FindFirstByAlbum(Album);
             if (ActiveTabPage is AlbumPage albumPage)
-            {
                 albumPage.EnterDetailFromCrossLink();
-            }
-            else
-            {
-                SelectBarItem("album");
-            }
+            SelectBarItem("album");
         }
 
         public void SelectBarArtist(string artist)
@@ -207,13 +226,8 @@ namespace WinUIMusicPlayer.View
             ViewModel.AppViewModel.PageType = "artist";
             ViewModel.AppViewModel.CurrentArtistObj = ViewModel.AppViewModel.FindFirstByArtist(artist);
             if (ActiveTabPage is ArtistPage artistPage)
-            {
                 artistPage.EnterDetailFromCrossLink();
-            }
-            else
-            {
-                SelectBarItem("artist");
-            }
+            SelectBarItem("artist");
         }
 
         public void BackButton()

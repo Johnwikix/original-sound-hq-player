@@ -357,14 +357,19 @@ internal sealed partial class TestWindow : Window
         await Task.Delay(150);
         Check(ReferenceEquals(browser, _shell.CurrentLibraryPage) && _app.PageType == "song" && !_app.IsBackBtnEnable,
             "returning from folders reuses the browser and restores the current tab's navigation state");
-        _shell.ShellFrame.Navigate(typeof(FolderBrowsePage));
-        await Task.Delay(150);
-        vm.SelectBarAlbum("Album");
+        _shell.NavigateToFoldersPage();
+        Check(_shell.ShellFrame.Content is FolderBrowsePage, "playbar cross-link starts outside the cached library");
+        vm.AlbumButtonCommand.Execute(_all[0].Album);
+        vm.AlbumButtonCommand.Execute(_all[0].Album);
         await Task.Delay(150);
         Check(ReferenceEquals(browser, _shell.CurrentLibraryPage), "cross-link reuses the cached outer browser");
         Check(browser.NavigationCacheMode == Microsoft.UI.Xaml.Navigation.NavigationCacheMode.Enabled,
             "outer browser opts into navigation caching");
-        Check(ActiveTab is AlbumPage && vm.SelectedPageTag == "album", "album cross-link resolves shell without VM page field");
+        Check(ActiveTab is AlbumPage { ViewModel.IsInDetailMode: true } && vm.SelectedPageTag == "album"
+            && ReferenceEquals(_app.CurrentAlbumObj, _all[0]), "playbar cross-link opens the requested album detail");
+        Check(Equals(Selector.SelectedItem?.Tag, "album")
+            && Selector.Items.Where(item => item.IsSelected).Select(item => item.Tag).SequenceEqual(["album"]),
+            "native selector highlights only Albums after a playbar cross-link to the cached library");
         vm.SelectBarArtist("Artist");
         await Task.Delay(150);
         Check(ActiveTab is ArtistPage && vm.SelectedPageTag == "artist", "artist cross-link resolves the active browser");

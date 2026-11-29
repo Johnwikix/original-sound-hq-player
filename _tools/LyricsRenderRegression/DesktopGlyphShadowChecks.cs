@@ -49,6 +49,7 @@ internal static class DesktopGlyphShadowChecks
             await completion.Task.WaitAsync(TimeSpan.FromSeconds(10));
             canvas.Draw -= InspectFrame;
             await VerifyZeroAmountsAsync(desktop, canvas);
+            await VerifyPaintUpdatesAsync(desktop, canvas);
         }
         finally
         {
@@ -88,6 +89,84 @@ internal static class DesktopGlyphShadowChecks
             await completion.Task.WaitAsync(TimeSpan.FromSeconds(10));
         }
         finally { canvas.Draw -= InspectFrame; }
+    }
+
+    private static async Task VerifyPaintUpdatesAsync(CanvasLyricsRenderer desktop, CanvasAnimatedControl canvas)
+    {
+        const string text = "Shadow resources";
+        const BindingFlags privateInstance = BindingFlags.Instance | BindingFlags.NonPublic;
+        var appliedColor = typeof(CanvasLyricsRenderer).GetField("_color", privateInstance)!;
+        var appliedShadow = typeof(CanvasLyricsRenderer).GetField("_shadowAmount", privateInstance)!;
+        var glyphShadow = typeof(RenderLyricsGlyphCluster).GetField("_shadow", privateInstance)!;
+        var glyphShadowTint = typeof(RenderLyricsGlyphCluster).GetField("_shadowTint", privateInstance)!;
+
+        desktop.SetPlaybackTime(8000);
+        desktop.SetLyrics([GlyphClusterChecks.CreateLine(text)]);
+        var originalStyle = CreateStyle(glow: false, floatAmount: 4, scale: false, scaleAmount: 100);
+        var original = await ObserveStyleAsync(originalStyle);
+        GlyphClusterChecks.Check(original.Mask is not null && original.Shadow is not null,
+            "The timed desktop row must create its glyph mask and native soft shadow.");
+
+        var tintedStyle = originalStyle with { Color = Colors.Gold };
+        var tinted = await ObserveStyleAsync(tintedStyle);
+        CheckRetainedMask(tinted, "Changing the desktop lyric color");
+        GlyphClusterChecks.Check(ReferenceEquals(tinted.Shadow, original.Shadow),
+            "A desktop lyric color change must reuse the existing native soft shadow.");
+
+        var lighterStyle = tintedStyle with { ShadowAmount = 25 };
+        var lighter = await ObserveStyleAsync(lighterStyle);
+        CheckRetainedMask(lighter, "Changing to a nonzero shadow strength");
+        GlyphClusterChecks.Check(ReferenceEquals(lighter.Shadow, original.Shadow),
+            "A nonzero shadow strength change must reuse the existing native soft shadow.");
+
+        var unshadowedStyle = lighterStyle with { ShadowAmount = 0 };
+        var unshadowed = await ObserveStyleAsync(unshadowedStyle);
+        CheckRetainedMask(unshadowed, "Disabling the desktop soft shadow");
+        GlyphClusterChecks.Check(unshadowed.Shadow is null && unshadowed.Tint is null,
+            "Disabling the desktop soft shadow must discard both native effects.");
+
+        var restored = await ObserveStyleAsync(lighterStyle);
+        CheckRetainedMask(restored, "Re-enabling the desktop soft shadow");
+        GlyphClusterChecks.Check(restored.Shadow is not null && !ReferenceEquals(restored.Shadow, original.Shadow),
+            "Re-enabling the desktop soft shadow must recreate its native effects.");
+
+        var relaid = await ObserveStyleAsync(lighterStyle with { FontSize = 60 });
+        GlyphClusterChecks.Check(!ReferenceEquals(relaid.Line, original.Line)
+            && original.Line.PrimaryTextLayout is null && original.Line.PrimaryGlyphClusters.Count == 0,
+            "Changing desktop font size must replace the line and retire its previous glyph resources.");
+
+        void CheckRetainedMask(
+            (RenderLyricsLine Line, CanvasCommandList? Mask, object? Shadow, object? Tint) frame, string action)
+        {
+            GlyphClusterChecks.Check(ReferenceEquals(frame.Line, original.Line) && ReferenceEquals(frame.Mask, original.Mask),
+                action + " must retain the current line and its glyph mask.");
+        }
+
+        async Task<(RenderLyricsLine Line, CanvasCommandList? Mask, object? Shadow, object? Tint)> ObserveStyleAsync(DesktopLyricsStyle style)
+        {
+            var completion = new TaskCompletionSource<(RenderLyricsLine Line, CanvasCommandList? Mask, object? Shadow, object? Tint)>(
+                TaskCreationOptions.RunContinuationsAsynchronously);
+            void InspectFrame(ICanvasAnimatedControl sender, CanvasAnimatedDrawEventArgs args)
+            {
+                if (completion.Task.IsCompleted
+                    || CurrentLine.GetValue(desktop) is not RenderLyricsLine { PrimaryText: text, CachedFill: not null } line
+                    || (Color)appliedColor.GetValue(desktop)! != style.Color
+                    || (double)appliedShadow.GetValue(desktop)! != style.ShadowAmount
+                    || line.PrimaryTextLayout!.GetFontSize(0) != (float)style.FontSize)
+                    return;
+                var cluster = line.PrimaryGlyphClusters.FirstOrDefault();
+                if (cluster is not null)
+                    completion.TrySetResult((line, cluster.FillMask, glyphShadow.GetValue(cluster), glyphShadowTint.GetValue(cluster)));
+            }
+
+            canvas.Draw += InspectFrame;
+            try
+            {
+                desktop.SetStyle(style);
+                return await completion.Task.WaitAsync(TimeSpan.FromSeconds(10));
+            }
+            finally { canvas.Draw -= InspectFrame; }
+        }
     }
 
     private static void Verify(ICanvasAnimatedControl sender, RenderLyricsLine line, Action<ICanvasAnimatedControl, CanvasDrawContext> draw)

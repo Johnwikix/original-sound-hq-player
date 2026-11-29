@@ -155,23 +155,18 @@ internal sealed partial class LyricsGlyphClusterCapture : ICanvasTextRenderer
     {
         // CreateGlyphRun rotates about the supplied baseline. Rotate the baseline about the
         // original run origin first so it agrees with the full run's orientation.
-        using var geometry = CanvasGeometry.CreateGlyphRun(_creator, Vector2.Transform(baseline, orientation),
-            fontFace, fontSize, glyphs, isSideways, bidiLevel, measuringMode, glyphOrientation);
-        var ink = geometry.ComputeBounds();
-        if (ink.IsEmpty || ink.Width <= 0 || ink.Height <= 0)
-            return;
-
-        int regionIndex = _regionIndices[sourceStart];
-        if (regionIndex < 0)
-        {
-            _unsupportedRun = true;
-            return;
-        }
+        using var geometry = _strokeStyle is null
+            ? null
+            : CanvasGeometry.CreateGlyphRun(_creator, Vector2.Transform(baseline, orientation),
+                fontFace, fontSize, glyphs, isSideways, bidiLevel, measuringMode, glyphOrientation);
+        var ink = geometry?.ComputeBounds() ?? default;
+        if (geometry is not null && !HasInk(ink)) return;
 
         // The primary layout uses monochrome ink. Replay the original glyphs to keep text
         // rasterization and use the same shaped outlines for the round stroke.
         var fill = new CanvasCommandList(_creator);
         CanvasCommandList? stroke = null;
+        bool recorded = false;
         try
         {
             using (var ds = fill.CreateDrawingSession())
@@ -180,27 +175,53 @@ internal sealed partial class LyricsGlyphClusterCapture : ICanvasTextRenderer
                 ds.DrawGlyphRun(baseline, fontFace, fontSize, glyphs, isSideways, bidiLevel, _fillBrush, measuringMode);
             }
 
-            if (_strokeStyle != null)
+            if (geometry is null)
+            {
+                // Read the recorded glyph ink when no outline geometry is required.
+                ink = fill.GetBounds(_creator);
+                if (!HasInk(ink)) return;
+                ink = ink.AddX(-_origin.X).AddY(-_origin.Y);
+            }
+
+            int regionIndex = _regionIndices[sourceStart];
+            if (regionIndex < 0)
+            {
+                _unsupportedRun = true;
+                return;
+            }
+
+            if (geometry is not null)
             {
                 stroke = new CanvasCommandList(_creator);
                 using var ds = stroke.CreateDrawingSession();
                 ds.DrawGeometry(geometry, _origin, Microsoft.UI.Colors.White, _strokeWidth, _strokeStyle);
             }
 
-            _layout.GetCaretPosition(sourceStart, false, out CanvasTextLayoutRegion layoutRegion);
+            var character = _characters[sourceStart];
+            var layoutBounds = character.LayoutRect;
+            if (sourceLength != 1 || !character.IsSingleCellCluster)
+            {
+                _layout.GetCaretPosition(sourceStart, false, out CanvasTextLayoutRegion layoutRegion);
+                layoutBounds = layoutRegion.LayoutBounds;
+            }
             // Round strokes extend at most half their width. Leave room for the antialiased edge.
             double pad = 1 + _strokeWidth / 2;
             var inkBounds = new Rect(ink.X - pad, ink.Y - pad, ink.Width + 2 * pad, ink.Height + 2 * pad);
-            _clusters.Add(new RenderLyricsGlyphCluster(_characters[sourceStart], sourceLength,
-                regionIndex, (bidiLevel & 1) != 0, layoutRegion.LayoutBounds, inkBounds, fill, stroke));
+            _clusters.Add(new RenderLyricsGlyphCluster(character, sourceLength,
+                regionIndex, (bidiLevel & 1) != 0, layoutBounds, inkBounds, fill, stroke));
+            recorded = true;
         }
-        catch
+        finally
         {
-            try { stroke?.Dispose(); }
-            finally { fill.Dispose(); }
-            throw;
+            if (!recorded)
+            {
+                try { stroke?.Dispose(); }
+                finally { fill.Dispose(); }
+            }
         }
     }
+
+    private static bool HasInk(Rect bounds) => !bounds.IsEmpty && bounds.Width > 0 && bounds.Height > 0;
 
     // Lyrics do not configure inline objects, decorations, or a trimming sign.
     public void DrawInlineObject(Vector2 point, ICanvasTextInlineObject inlineObject, bool isSideways,

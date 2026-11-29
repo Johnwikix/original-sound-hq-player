@@ -10,6 +10,7 @@ using System;
 using System.Numerics;
 using Windows.Foundation;
 using Windows.UI;
+using WinRT;
 
 namespace AnimatedWin2dControls.Controls.AnimatedLyricsLineControl.Advance
 {
@@ -224,6 +225,9 @@ namespace AnimatedWin2dControls.Controls.AnimatedLyricsLineControl.Advance
             var paintBounds = line.GlyphPaintBounds.AddX(origin.X).AddY(origin.Y);
             bool lineFillChanged = UpdateLineFillMatrices();
             bool drawHdrHalo = _hdr.IsEnabled && IsGlowEnabled;
+            Vector4? strokeColor = IsStrokeEnabled
+                ? _hdr.GetColor(line.UnplayedStrokeTint?.Color ?? UnplayedFillColor)
+                : null;
             var clusters = line.PrimaryGlyphClusters;
             int regionIndex = -1;
             for (int i = 0; i < clusters.Count; i++)
@@ -247,7 +251,7 @@ namespace AnimatedWin2dControls.Controls.AnimatedLyricsLineControl.Advance
                 }
                 else
                 {
-                    DrawGlyph(ds, line, region, cluster, origin);
+                    DrawGlyph(ds, line, region, cluster, origin, strokeColor);
                 }
             }
 
@@ -257,7 +261,7 @@ namespace AnimatedWin2dControls.Controls.AnimatedLyricsLineControl.Advance
             for (int i = 0; i < clusters.Count; i++)
             {
                 var cluster = clusters[i];
-                DrawGlyph(ds, line, renderRegions[cluster.RegionIndex], cluster, origin);
+                DrawGlyph(ds, line, renderRegions[cluster.RegionIndex], cluster, origin, strokeColor);
             }
         }
 
@@ -503,25 +507,26 @@ namespace AnimatedWin2dControls.Controls.AnimatedLyricsLineControl.Advance
             }
 
             character.SetEffectPrecision(_hdr.IsEnabled);
-            if (!ReferenceEquals(character.Crop.Source, source)) character.Crop.Source = source;
+            var blur = character.GetGlow(source);
             character.Crop.SourceRectangle = litInk;
-            character.Glow.BlurAmount = (float)radius;
+            blur.BlurAmount = (float)radius;
 
             // Reduce the light contribution as the outgoing blur approaches zero radius.
             float opacity = line.IsWordEffectsRetiring
                 ? (character.GlowExitStartAmount > 0 ? (float)Math.Clamp(radius / character.GlowExitStartAmount, 0, 1) : 0)
                 : 1;
-            ICanvasImage glow = character.Glow;
+            ICanvasImage glow = blur;
+            IObjectReference? shaderReference = null;
             if (_hdr.IsEnabled && _hdrGlowPeak > _hdr.White)
             {
-                var halo = character.GetHdrHalo();
+                var halo = character.GetHdrHalo(out shaderReference);
                 // Reuse the SDR animation and alpha mask. Only the visible glow's RGB gets extra headroom.
                 halo.ConstantBuffer = new PlaybackTextGlowCoreEffect(_hdr.White, _hdrGlowPeak, GetHdrGlowStrength(character));
                 glow = halo;
             }
 
             var sourceBounds = litInk.ExtendForGaussianBlur(radius);
-            cluster.DrawAnimated(ds, glow, sourceBounds, origin, opacity);
+            cluster.DrawAnimated(ds, glow, sourceBounds, origin, opacity, shaderReference);
         }
 
         private float GetHdrGlowStrength(RenderLyricsChar character)
@@ -536,16 +541,13 @@ namespace AnimatedWin2dControls.Controls.AnimatedLyricsLineControl.Advance
         }
 
         private void DrawGlyph(CanvasDrawContext ds, RenderLyricsLine line, RenderLyricsRegion region,
-            RenderLyricsGlyphCluster cluster, Vector2 origin)
+            RenderLyricsGlyphCluster cluster, Vector2 origin, Vector4? strokeColor)
         {
             var character = cluster.Character;
             var ink = cluster.GetSourceInk(origin);
             ICanvasImage source = cluster.GetColoredInk(region, _hdr.IsEnabled);
-            if (IsStrokeEnabled && cluster.StrokeMask is not null)
-            {
-                var color = line.UnplayedStrokeTint?.Color ?? UnplayedFillColor;
-                cluster.DrawAnimated(ds, cluster.GetStroke(color, _hdr), ink, origin);
-            }
+            if (strokeColor is { } color && cluster.StrokeMask is not null)
+                cluster.DrawAnimated(ds, cluster.GetStroke(color), ink, origin);
 
             if (!_hdr.IsEnabled && IsGlowEnabled)
                 DrawGlyphGlow(ds, line, region, cluster, source, ink, origin);
@@ -559,10 +561,11 @@ namespace AnimatedWin2dControls.Controls.AnimatedLyricsLineControl.Advance
                 return;
             }
 
+            IObjectReference? shaderReference = null;
             if (_hdr.IsEnabled && IsGlowEnabled && _hdrGlowPeak > _hdr.White
                 && character.GlowTransition.Value > 0 && character.ProgressPlayed > 0)
             {
-                var litInk = character.GetHdrGlow();
+                var litInk = character.GetHdrGlow(out shaderReference);
                 if (!ReferenceEquals(litInk.Sources[0], source))
                     litInk.Sources[0] = source;
                 float strength = GetHdrGlowStrength(character) * (float)character.ProgressPlayed;
@@ -570,7 +573,7 @@ namespace AnimatedWin2dControls.Controls.AnimatedLyricsLineControl.Advance
                 source = litInk;
             }
 
-            cluster.DrawAnimated(ds, source, ink, origin);
+            cluster.DrawAnimated(ds, source, ink, origin, cachedReference: shaderReference);
         }
     }
 }

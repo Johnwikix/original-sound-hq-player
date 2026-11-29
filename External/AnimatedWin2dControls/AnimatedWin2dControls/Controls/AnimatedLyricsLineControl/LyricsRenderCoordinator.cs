@@ -95,6 +95,7 @@ namespace AnimatedWin2dControls.Controls.AnimatedLyricsLineControl
         private readonly Windows.UI.ViewManagement.UISettings _motionSettings = new();
         private bool _layoutDirty = true;
         private volatile bool _shutdown;
+        private bool _presentationDetached;
         private int _currentLineIndex = -1;
         private int _lastCurrentLineIndex = -1;
 
@@ -160,6 +161,7 @@ namespace AnimatedWin2dControls.Controls.AnimatedLyricsLineControl
         private double _cachedGlowAmount;
         private double _cachedCharFloatAmount;
         private double _cachedCharScaleAmount;
+        private bool IsWordScaleEnabled => _cachedCharScaleAmount is > 0 and < double.PositiveInfinity and not 100;
         private double _cachedLongSyllableThreshold = 500.0;
         private double _cachedScrollSensitivity = 1.0;
         private bool _cachedIsFadeOutEnabled = true;
@@ -201,7 +203,11 @@ namespace AnimatedWin2dControls.Controls.AnimatedLyricsLineControl
         /// <summary>订阅 Bus 并请求一次同步。owner 应在 Loaded 时调用。</summary>
         public void Attach()
         {
-            if (_shutdown) return;
+            lock (_renderGate)
+            {
+                if (_shutdown) return;
+                _presentationDetached = false;
+            }
             // 先设初始默认色，再订阅并请求同步；Request 会同步回灌真实 isDark，
             // 必须早于此默认，避免把正确颜色覆盖回浅色默认（导致暗色模式显示黑字）。
             OnIsDarkChanged(false);
@@ -216,6 +222,25 @@ namespace AnimatedWin2dControls.Controls.AnimatedLyricsLineControl
         }
 
         public void Detach()
+        {
+            lock (_renderGate)
+            {
+                UnsubscribeFromBuses();
+                if (_presentationDetached || _shutdown) return;
+                _presentationDetached = true;
+
+                // This host can stay loaded while the other lyric presentation runs.
+                // Retain layout and playback state, and rebuild transient drawing resources on demand.
+                foreach (var line in _previousGlyphEffectLines)
+                    line.DisposeGlyphClusterMasks();
+                ClearDrawTracking();
+                ResetEdgeFadeMask();
+                ReleaseLyricsPerspective();
+                ReleaseHoverBrush();
+            }
+        }
+
+        private void UnsubscribeFromBuses()
         {
             TimeProgressBus.CurrentPlayingTimeChanged -= OnCurrentPlayingTimeChanged;
             IsPlayingBus.Changed -= OnIsPlayingChanged;
@@ -232,8 +257,7 @@ namespace AnimatedWin2dControls.Controls.AnimatedLyricsLineControl
             lock (_renderGate)
             {
                 if (_shutdown) return;
-                _edgeFadeMask.Reset();
-                _edgeFadeBounds = default;
+                ResetEdgeFadeMask();
                 ReleaseLyricsPerspective();
                 _layoutDirty = true;
             }
@@ -244,7 +268,6 @@ namespace AnimatedWin2dControls.Controls.AnimatedLyricsLineControl
             lock (_renderGate)
             {
                 DisposeRenderLines();
-                _lineRenderer.ClearSharedResources();
                 ReleaseHoverBrush();
                 OnCreateResources();
             }
@@ -265,11 +288,9 @@ namespace AnimatedWin2dControls.Controls.AnimatedLyricsLineControl
                     _lyricsOpacity = 1;
                     _pendingLines = null; // Unconsumed snapshots have no native resources.
                 }
-                Detach();
+                UnsubscribeFromBuses();
                 DisposeRenderLines();
                 _renderLines = [];
-                _lineRenderer.Line = null;
-                _lineRenderer.ClearSharedResources();
                 _edgeFadeMask.Dispose();
                 ReleaseLyricsPerspective();
                 ReleaseHoverBrush();
@@ -296,12 +317,11 @@ namespace AnimatedWin2dControls.Controls.AnimatedLyricsLineControl
                     _pendingLines = null;
                 }
 
-                Detach();
+                _presentationDetached = true;
+                UnsubscribeFromBuses();
                 DisposeRenderLines();
                 _renderLines = [];
-                _lineRenderer.Line = null;
-                _edgeFadeMask.Reset();
-                _edgeFadeBounds = default;
+                ResetEdgeFadeMask();
                 ReleaseLyricsPerspective();
                 ReleaseHoverBrush();
                 Canvas = null;
@@ -449,8 +469,7 @@ namespace AnimatedWin2dControls.Controls.AnimatedLyricsLineControl
 
             var previous = _renderLines;
             _renderLines = next;
-            _lineRenderer.Line = null;
-            _previousGlyphEffectLines.Clear();
+            ClearDrawTracking();
             DisposeLineList(previous);
             _currentLineIndex = -1;
             _lastCurrentLineIndex = -1;
@@ -561,7 +580,7 @@ namespace AnimatedWin2dControls.Controls.AnimatedLyricsLineControl
         {
             lock (_renderGate)
             {
-                if (_shutdown) return;
+                if (_shutdown || _presentationDetached) return;
                 AdvanceLyricsTransition(elapsedTime);
                 if (!_fadingOut) UpdateCore(sender, elapsedTime);
             }
@@ -751,7 +770,7 @@ namespace AnimatedWin2dControls.Controls.AnimatedLyricsLineControl
                 _cachedCharFloatAmount > 0,
                 _cachedCharFloatAmount,
                 450,
-                _cachedCharScaleAmount > 0,
+                IsWordScaleEnabled,
                 _cachedCharScaleAmount / 100.0,
                 _cachedLongSyllableThreshold,
                 _cachedLyricsBlurAmount,
@@ -887,7 +906,7 @@ namespace AnimatedWin2dControls.Controls.AnimatedLyricsLineControl
         {
             lock (_renderGate)
             {
-                if (_shutdown) return;
+                if (_shutdown || _presentationDetached) return;
                 // Invalidate may request a draw while the animation is paused, without Update.
                 if (consumePendingLyrics && AdvanceLyricsTransition(TimeSpan.Zero)) UpdateCore(sender, TimeSpan.Zero);
                 bool projectionChanged = playbackProjection is { } projection
@@ -903,6 +922,8 @@ namespace AnimatedWin2dControls.Controls.AnimatedLyricsLineControl
 
                 try
                 {
+                    if (_edgeFadeBounds != default && (!_cachedIsLyricsEdgeFeatheringEffectEnabled || _renderLines.Count == 0))
+                        ResetEdgeFadeMask();
                     if (_renderLines.Count > 0 && _lyricsOpacity > 0) DrawCore(sender, ds, hdr);
                 }
                 finally
@@ -1041,6 +1062,10 @@ namespace AnimatedWin2dControls.Controls.AnimatedLyricsLineControl
             double yOffsetBase = lineOrigin + combinedScroll;
             double currentTimeMs = _internalTimeMs - _cachedOffsetMs;
             _lineRenderer.SetPlaybackColor(hdr, _cachedGlowAmount);
+            _lineRenderer.IsScaleEnabled = IsWordScaleEnabled;
+            _lineRenderer.IsFloatEnabled = _cachedCharFloatAmount > 0;
+            _lineRenderer.IsStrokeEnabled = _cachedStrokeWidth > 0;
+            _lineRenderer.WordByWordEffectMode = _cachedWordByWordEffectMode;
 
             if (_hoveredLineIndex >= startIdx && _hoveredLineIndex <= endIdx
                 && lines[_hoveredLineIndex] is { } hovered && hovered.PrimaryTextLayout?.LayoutBounds.Width > 0)
@@ -1099,11 +1124,6 @@ namespace AnimatedWin2dControls.Controls.AnimatedLyricsLineControl
                 _lineRenderer.Line = line;
                 _lineRenderer.PlayedFillColor = _playedColor;
                 _lineRenderer.UnplayedFillColor = _unplayedColor;
-                _lineRenderer.IsScaleEnabled = _cachedCharScaleAmount > 0;
-                _lineRenderer.IsFloatEnabled = _cachedCharFloatAmount > 0;
-                _lineRenderer.IsStrokeEnabled = _cachedStrokeWidth > 0;
-                _lineRenderer.WordByWordEffectMode = _cachedWordByWordEffectMode;
-
                 try
                 {
                     if (_lineRenderer.UsesGlyphEffects) _drawnGlyphEffectLines.Add(line);
@@ -1162,10 +1182,24 @@ namespace AnimatedWin2dControls.Controls.AnimatedLyricsLineControl
             _hdrHoverWhite = -1;
         }
 
+        private void ResetEdgeFadeMask()
+        {
+            _edgeFadeBounds = default;
+            _edgeFadeMask.Reset();
+        }
+
         private void DisposeRenderLines()
         {
-            _previousGlyphEffectLines.Clear();
+            ClearDrawTracking();
             DisposeLineList(_renderLines);
+        }
+
+        private void ClearDrawTracking()
+        {
+            _lineRenderer.Line = null;
+            _lineRenderer.ClearSharedResources();
+            _previousGlyphEffectLines.Clear();
+            _drawnGlyphEffectLines.Clear();
         }
 
         private static void DisposeLineList(IEnumerable<RenderLyricsLine> lines)

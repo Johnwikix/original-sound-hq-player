@@ -1,10 +1,12 @@
 #nullable enable
+using AnimatedWin2dControls.Interop;
 using AnimatedWin2dControls.Shaders;
 using ComputeSharp.D2D1.WinUI;
 using Microsoft.Graphics.Canvas;
 using Microsoft.Graphics.Canvas.Effects;
 using System;
 using Windows.Foundation;
+using WinRT;
 
 namespace AnimatedWin2dControls.Controls.AnimatedLyricsLineControl.Advance
 {
@@ -14,6 +16,7 @@ namespace AnimatedWin2dControls.Controls.AnimatedLyricsLineControl.Advance
 
         /// <summary>The share of the shaped advance used by this UTF-16 timing cell.</summary>
         public double Advance { get; internal set; }
+        internal bool IsSingleCellCluster { get; set; }
 
         public ValueTransition<double> ScaleTransition { get; set; }
         public ValueTransition<double> GlowTransition { get; set; }
@@ -23,16 +26,27 @@ namespace AnimatedWin2dControls.Controls.AnimatedLyricsLineControl.Advance
         public double GlowExitStartAmount { get; internal set; }
 
         private bool _useFloatPrecision;
+        private ICanvasImage? _glowSource;
         private CropEffect? _crop;
         private GaussianBlurEffect? _glow;
-        private PixelShaderEffect<PlaybackTextGlowCoreEffect>? _hdrHalo;
-        private PixelShaderEffect<PlaybackTextGlowCoreEffect>? _hdrGlow;
+        private HdrGlowEffect? _hdrHalo;
+        private HdrGlowEffect? _hdrGlow;
 
         /// <summary>Gets the cached crop effect when this character first needs native drawing.</summary>
         public CropEffect Crop => _crop ??= new CropEffect { BorderMode = EffectBorderMode.Hard };
 
         /// <summary>Gets the cached glow effect when glow or retirement blur is actually drawn.</summary>
         public GaussianBlurEffect Glow => _glow ??= new GaussianBlurEffect { Source = Crop, BorderMode = EffectBorderMode.Soft };
+
+        internal GaussianBlurEffect GetGlow(ICanvasImage source)
+        {
+            if (!ReferenceEquals(_glowSource, source))
+            {
+                Crop.Source = source;
+                _glowSource = source;
+            }
+            return Glow;
+        }
 
         internal void SetEffectPrecision(bool useFloatPrecision)
         {
@@ -43,18 +57,19 @@ namespace AnimatedWin2dControls.Controls.AnimatedLyricsLineControl.Advance
             _useFloatPrecision = useFloatPrecision;
         }
 
-        internal PixelShaderEffect<PlaybackTextGlowCoreEffect> GetHdrHalo()
+        internal PixelShaderEffect<PlaybackTextGlowCoreEffect> GetHdrHalo(out IObjectReference? reference)
         {
-            if (_hdrHalo is null)
-            {
-                _hdrHalo = new PixelShaderEffect<PlaybackTextGlowCoreEffect>();
-                _hdrHalo.Sources[0] = Glow;
-            }
-            return _hdrHalo;
+            var halo = _hdrHalo ??= new HdrGlowEffect(Glow);
+            reference = halo.Reference;
+            return halo.Effect;
         }
 
-        internal PixelShaderEffect<PlaybackTextGlowCoreEffect> GetHdrGlow()
-            => _hdrGlow ??= new PixelShaderEffect<PlaybackTextGlowCoreEffect>();
+        internal PixelShaderEffect<PlaybackTextGlowCoreEffect> GetHdrGlow(out IObjectReference? reference)
+        {
+            var glow = _hdrGlow ??= new HdrGlowEffect(null);
+            reference = glow.Reference;
+            return glow.Effect;
+        }
 
         public double ProgressPlayed { get; set; }
 
@@ -83,6 +98,7 @@ namespace AnimatedWin2dControls.Controls.AnimatedLyricsLineControl.Advance
             _hdrGlow = null;
             _hdrHalo = null;
             _useFloatPrecision = false;
+            _glowSource = null;
             _glow = null;
             _crop = null;
             try { hdrGlow?.Dispose(); }
@@ -94,6 +110,33 @@ namespace AnimatedWin2dControls.Controls.AnimatedLyricsLineControl.Advance
                     try { glow?.Dispose(); }
                     finally { crop?.Dispose(); }
                 }
+            }
+        }
+
+        private sealed class HdrGlowEffect : IDisposable
+        {
+            public PixelShaderEffect<PlaybackTextGlowCoreEffect> Effect { get; } = new();
+            public IObjectReference Reference { get; }
+
+            public HdrGlowEffect(ICanvasImage? source)
+            {
+                try
+                {
+                    if (source is not null) Effect.Sources[0] = source;
+                    // Managed ComputeSharp effects otherwise acquire a CCW on every glyph draw.
+                    Reference = CanvasDrawContext.RetainImageReference(Effect);
+                }
+                catch
+                {
+                    Effect.Dispose();
+                    throw;
+                }
+            }
+
+            public void Dispose()
+            {
+                try { Reference.Dispose(); }
+                finally { Effect.Dispose(); }
             }
         }
     }

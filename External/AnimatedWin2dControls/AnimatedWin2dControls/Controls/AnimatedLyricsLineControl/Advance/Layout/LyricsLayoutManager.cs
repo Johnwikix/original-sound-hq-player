@@ -33,13 +33,11 @@ namespace AnimatedWin2dControls.Controls.AnimatedLyricsLineControl.Advance
             double horizontalPadding = GetHorizontalPadding(lyricsWidth);
             double layoutWidth = Math.Max(0, lyricsWidth - horizontalPadding * 2);
 
-            var shareFormat = new CanvasTextFormat
-            {
-                FontFamily = fontFamily,
-                FontWeight = new Windows.UI.Text.FontWeight((ushort)fontWeight),
-                VerticalAlignment = CanvasVerticalAlignment.Top,
-                WordWrapping = CanvasWordWrapping.WholeWord,
-            };
+            using var sharedFormat = new CanvasTextFormat();
+            sharedFormat.FontFamily = fontFamily;
+            sharedFormat.FontWeight = new Windows.UI.Text.FontWeight((ushort)fontWeight);
+            sharedFormat.VerticalAlignment = CanvasVerticalAlignment.Top;
+            sharedFormat.WordWrapping = CanvasWordWrapping.WholeWord;
 
             foreach (var line in lines)
             {
@@ -53,7 +51,7 @@ namespace AnimatedWin2dControls.Controls.AnimatedLyricsLineControl.Advance
                     fontFamily,
                     layoutWidth, lyricsHeight,
                     horizontalAlignment,
-                    shareFormat);
+                    sharedFormat);
 
                 if (strokeWidth > 0)
                     line.RecreateTextGeometry();
@@ -61,7 +59,6 @@ namespace AnimatedWin2dControls.Controls.AnimatedLyricsLineControl.Advance
                 if (!deferRenderChars)
                     line.RecreateRenderChars(strokeWidth, preserveFloatTransitions);
             }
-            shareFormat.Dispose();
             ArrangeCurrentHeights(lines, originalFontSize, horizontalAlignment, lyricsWidth, horizontalPadding);
         }
 

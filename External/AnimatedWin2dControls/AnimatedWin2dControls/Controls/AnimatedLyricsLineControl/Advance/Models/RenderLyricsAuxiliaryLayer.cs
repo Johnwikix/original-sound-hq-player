@@ -47,11 +47,17 @@ public sealed class RenderLyricsAuxiliaryLayer
     {
         DisposeLayout();
         if (string.IsNullOrWhiteSpace(text)) return;
-        Layout = new CanvasTextLayout(creator, text, format, width, height)
+        Layout = new CanvasTextLayout(creator, text, format, width, height);
+        try
         {
-            HorizontalAlignment = alignment,
-            Options = CanvasDrawTextOptions.NoPixelSnap,
-        };
+            Layout.HorizontalAlignment = alignment;
+            Layout.Options = CanvasDrawTextOptions.NoPixelSnap;
+        }
+        catch
+        {
+            DisposeLayout();
+            throw;
+        }
     }
 
     public void CreateGeometry()

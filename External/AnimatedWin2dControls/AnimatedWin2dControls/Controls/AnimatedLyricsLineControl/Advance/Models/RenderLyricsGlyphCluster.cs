@@ -64,4 +64,15 @@ public sealed partial class RenderLyricsGlyphCluster
             catch (Exception ex) { Log.Warning(ex, "Unable to release a lyric glyph mask"); }
         }
     }
+
+    internal static void DisposeAllShadows(List<RenderLyricsGlyphCluster>? clusters)
+    {
+        if (clusters is null) return;
+
+        foreach (var cluster in clusters)
+        {
+            try { cluster.DisposeShadow(); }
+            catch (Exception ex) { Log.Warning(ex, "Unable to release a lyric glyph shadow"); }
+        }
+    }
 }

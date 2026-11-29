@@ -299,14 +299,18 @@ namespace AnimatedWin2dControls.Controls.AnimatedLyricsLineControl.Advance
         public void DisposeTextLayout()
         {
             DisposeGlyphClusterMasks();
-            PrimaryTextLayout?.Dispose();
+            var primary = PrimaryTextLayout;
             PrimaryTextLayout = null;
             PrimaryTextRegions = null;
             RenderCharsReady = false;
             _cachedPrimaryLineHeight = 0;
 
-            TranslationLayer.DisposeLayout();
-            PronunciationLayer.DisposeLayout();
+            try { primary?.Dispose(); }
+            finally
+            {
+                try { TranslationLayer.DisposeLayout(); }
+                finally { PronunciationLayer.DisposeLayout(); }
+            }
         }
 
         public void RecreateTextLayout(
@@ -322,28 +326,35 @@ namespace AnimatedWin2dControls.Controls.AnimatedLyricsLineControl.Advance
         {
             DisposeTextLayout();
 
-            var format = sharedFormat ?? new CanvasTextFormat
+            using var ownedFormat = sharedFormat is null ? new CanvasTextFormat() : null;
+            var format = sharedFormat ?? ownedFormat!;
+            if (ownedFormat is not null)
             {
-                FontFamily = fontFamily,
-                FontWeight = new Windows.UI.Text.FontWeight((ushort)fontWeight),
-                VerticalAlignment = CanvasVerticalAlignment.Top,
-                WordWrapping = CanvasWordWrapping.WholeWord,
-            };
+                ownedFormat.FontFamily = fontFamily;
+                ownedFormat.FontWeight = new Windows.UI.Text.FontWeight((ushort)fontWeight);
+                ownedFormat.VerticalAlignment = CanvasVerticalAlignment.Top;
+                ownedFormat.WordWrapping = CanvasWordWrapping.WholeWord;
+            }
 
-            format.FontSize = Math.Max(1, originalTextFontSize * 0.6f);
-            PronunciationLayer.Measure(resourceCreator, PronunciationText, format, (float)maxWidth, (float)maxHeight, horizontalAlignment);
-            format.FontSize = Math.Max(1, translatedTextFontSize);
-            TranslationLayer.Measure(resourceCreator, translatedTextFontSize > 0 ? TranslationText : "", format,
-                (float)maxWidth, (float)maxHeight, horizontalAlignment);
-
-            format.FontSize = originalTextFontSize;
-            PrimaryTextLayout = new CanvasTextLayout(resourceCreator, PrimaryText, format, (float)maxWidth, (float)maxHeight)
+            try
             {
-                HorizontalAlignment = horizontalAlignment,
-                Options = CanvasDrawTextOptions.NoPixelSnap,
-            };
-            PrimaryTextRegions = PrimaryTextLayout.GetCharacterRegions(0, PrimaryText.Length);
-            if (sharedFormat is null) format.Dispose();
+                format.FontSize = Math.Max(1, originalTextFontSize * 0.6f);
+                PronunciationLayer.Measure(resourceCreator, PronunciationText, format, (float)maxWidth, (float)maxHeight, horizontalAlignment);
+                format.FontSize = Math.Max(1, translatedTextFontSize);
+                TranslationLayer.Measure(resourceCreator, translatedTextFontSize > 0 ? TranslationText : "", format,
+                    (float)maxWidth, (float)maxHeight, horizontalAlignment);
+
+                format.FontSize = originalTextFontSize;
+                PrimaryTextLayout = new CanvasTextLayout(resourceCreator, PrimaryText, format, (float)maxWidth, (float)maxHeight);
+                PrimaryTextLayout.HorizontalAlignment = horizontalAlignment;
+                PrimaryTextLayout.Options = CanvasDrawTextOptions.NoPixelSnap;
+                PrimaryTextRegions = PrimaryTextLayout.GetCharacterRegions(0, PrimaryText.Length);
+            }
+            catch
+            {
+                DisposeTextLayout();
+                throw;
+            }
         }
 
         public void DisposeTextGeometry()
@@ -385,6 +396,7 @@ namespace AnimatedWin2dControls.Controls.AnimatedLyricsLineControl.Advance
             int previousCharIdx = 0;
             int metricIndex = 0;
             int clusterEnd = 0;
+            int cellCount = 0;
             var clusterBounds = new Rect();
             double cellAdvance = 0;
             double cellX = 0;
@@ -394,7 +406,7 @@ namespace AnimatedWin2dControls.Controls.AnimatedLyricsLineControl.Advance
                 if (charIndex == clusterEnd)
                 {
                     var metric = metricIndex < metrics.Length ? metrics[metricIndex++] : default;
-                    int cellCount = Math.Max(1, metric.CharacterCount);
+                    cellCount = Math.Max(1, metric.CharacterCount);
                     clusterEnd = charIndex + cellCount;
                     layout.GetCaretPosition(charIndex, false, out CanvasTextLayoutRegion region);
                     clusterBounds = region.LayoutBounds;
@@ -422,6 +434,7 @@ namespace AnimatedWin2dControls.Controls.AnimatedLyricsLineControl.Advance
                     EndMs = charStartMs + avgCharDuration,
                     StartIndex = charIndex,
                     Advance = cellAdvance,
+                    IsSingleCellCluster = cellCount == 1,
                 };
 
                 if (preserveFloatTransitions)
@@ -468,6 +481,9 @@ namespace AnimatedWin2dControls.Controls.AnimatedLyricsLineControl.Advance
             _glyphMaskStrokeWidth = null;
             RenderLyricsGlyphCluster.DisposeAllMasks(clusters);
         }
+
+        public void DisposeGlyphClusterShadows()
+            => RenderLyricsGlyphCluster.DisposeAllShadows(_primaryGlyphClusters);
 
         public void EnsureCaches(ICanvasResourceCreator resourceCreator, double strokeWidth)
         {

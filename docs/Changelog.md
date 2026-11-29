@@ -1,3 +1,13 @@
+## 2026-11-29 修复播放栏跳转后的曲库页签高亮
+
+- `MusicBrowsePage.xaml.cs` 在曲库页重入及跨链接跳转时同步选择栏的高亮和当前页签。
+
+## 2026-11-29 减少逐字歌词渲染开销
+
+- `LyricsRenderCoordinator` 将 100% 缩放作为无缩放处理，在停用的歌词宿主中释放逐字遮罩、羽化和投影资源。
+- `CanvasLyricsRenderer` 在歌词颜色或阴影强度变化时复用当前行和字形遮罩，关闭阴影时释放对应效果。
+- `LyricsGlyphClusterCapture`、`LyricsLineRenderer` 复用字形边界和辉光、描边状态，减少切行和逐帧绘制开销。
+
 ## 2026-11-29 修复播放页歌词辉光在排版栏边缘被截断
 
 - `LyricsRenderCoordinator` 让超出排版栏的辉光绘制到实际画布边缘。
