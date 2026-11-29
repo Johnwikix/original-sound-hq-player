@@ -45,13 +45,29 @@ namespace AnimatedWin2dControls.Controls.AnimatedLyricsLineControl.Advance
         public bool IsScaleEnabled { get; set; }
         public bool IsFloatEnabled { get; set; }
 
-        /// <summary>
-        /// 逐字路径下随字符绘制描边切片。字浮/字缩/发光会按字符重定位/缩放填充，
-        /// 整行固定位置的描边会与填充错位；开启后每个字符的描边切片使用与填充
-        /// 完全相同的 dest 映射（见 <see cref="DrawSingleCharacter"/>），描边始终贴合字符。
-        /// 桌面歌词等宿主用；主界面描边宽度恒为 0，保持默认 false 零行为变化。
-        /// </summary>
+        /// <summary>Paint the outline from the same shaped glyph cluster as the animated ink.</summary>
         public bool IsStrokeEnabled { get; set; }
+
+        public bool UsesGlyphEffects => IsPlaying && Line?.UsesWordAnimation(WordByWordEffectMode) == true
+            && (IsFloatEnabled || IsGlowEnabled || IsScaleEnabled);
+
+        /// <summary>Prepare the current line's independent ink masks when glyph effects are active.</summary>
+        public bool PrepareGlyphEffects(ICanvasResourceCreator resourceCreator)
+            => UsesGlyphEffects && Line!.RenderLyricsRegions is not null && Line.EnsureGlyphClusterMasks(resourceCreator);
+
+        /// <summary>Draw a shadow using each glyph cluster's fill mask and animation transform.</summary>
+        public void DrawGlyphShadows(CanvasDrawContext ds, Color color, float radius)
+        {
+            if (Line is not { } line) return;
+            var origin = line.CachedPrimaryPosition;
+            var clusters = line.PrimaryGlyphClusters;
+            for (int i = 0; i < clusters.Count; i++)
+            {
+                var cluster = clusters[i];
+                var source = cluster.GetSourceInk(origin).ExtendForGaussianBlur(radius);
+                cluster.DrawAnimated(ds, cluster.GetShadow(color, radius), source, origin);
+            }
+        }
 
         public void Draw(ICanvasResourceCreator resourceCreator, CanvasDrawingSession ds)
         {
@@ -63,7 +79,7 @@ namespace AnimatedWin2dControls.Controls.AnimatedLyricsLineControl.Advance
         public void Draw(ICanvasResourceCreator resourceCreator, CanvasDrawContext ds)
         {
             DrawSecondaryText(resourceCreator, ds);
-            DrawPrimaryText(ds);
+            DrawPrimaryText(resourceCreator, ds);
         }
 
         public void ClearSharedResources()
@@ -103,7 +119,7 @@ namespace AnimatedWin2dControls.Controls.AnimatedLyricsLineControl.Advance
                 Line.SecondaryOpacityTransition.Value, Line.BlurAmountTransition.Value, 0, color, _hdr);
         }
 
-        private void DrawPrimaryText(CanvasDrawContext ds)
+        private void DrawPrimaryText(ICanvasResourceCreator creator, CanvasDrawContext ds)
         {
             if (Line?.PrimaryTextLayout == null || Line.PrimaryTextRegions == null) return;
             if (Line.UnplayedComposite == null) return;
@@ -113,6 +129,9 @@ namespace AnimatedWin2dControls.Controls.AnimatedLyricsLineControl.Advance
                 bounds.X + Line.CachedPrimaryPosition.X - CropHorizonPadding,
                 bounds.Y + Line.CachedPrimaryPosition.Y - CropHorizonPadding,
                 bounds.Width + CropHorizonPadding * 2, bounds.Height + CropHorizonPadding * 2);
+            var paintBounds = Line.GlyphPaintBounds;
+            if (paintBounds.Width > 0 && paintBounds.Height > 0)
+                srcRect.Union(paintBounds.AddX(Line.CachedPrimaryPosition.X).AddY(Line.CachedPrimaryPosition.Y));
 
             float entryGlowStrength = IsGlowEnabled && Line.EntryGlowTransition is { Value: > 0 } glow
                 && !Line.UsesWordAnimation(WordByWordEffectMode) ? (float)glow.Value : 0;
@@ -151,7 +170,10 @@ namespace AnimatedWin2dControls.Controls.AnimatedLyricsLineControl.Advance
                 return;
             }
 
-            DrawPrimaryRegions(ds, Line.UsesWordAnimation(WordByWordEffectMode));
+            if (PrepareGlyphEffects(creator))
+                DrawPrimaryGlyphClusters(ds);
+            else
+                DrawPrimaryRegions(ds, Line.UsesWordAnimation(WordByWordEffectMode));
         }
 
         private ICanvasImage DrawEntryGlowHalo(CanvasDrawContext ds, ICanvasImage source, Rect bounds, float strength)
@@ -170,8 +192,6 @@ namespace AnimatedWin2dControls.Controls.AnimatedLyricsLineControl.Advance
             var regions = Line.PrimaryTextRegions;
             var renderRegions = Line.RenderLyricsRegions;
             int regionCount = regions.Length;
-            var primaryChars = Line.PrimaryRenderChars;
-
             // 矩阵脏检查每 line 一次：同一 line 的所有 region 必须看到相同的
             // lineFillChanged（若在循环内逐 region 调用，只有第一个 region 能
             // 消费到 true，后续 region 的 ColorMatrix 停留在首次赋值的旧值，
@@ -187,47 +207,57 @@ namespace AnimatedWin2dControls.Controls.AnimatedLyricsLineControl.Advance
                 var subRect = subLineRegion.LayoutBounds;
                 if (subRect.Width <= 0) continue;
 
-                Rect subLineRect = new(
-                    subRect.X + Line.CachedPrimaryPosition.X,
-                    subRect.Y + Line.CachedPrimaryPosition.Y,
-                    subRect.Width, subRect.Height);
+                var origin = Line.CachedPrimaryPosition;
+                var subLineRect = subRect.AddX(origin.X).AddY(origin.Y);
+                var (progress, fade) = useWordAnimation ? ComputeRegionSweep(subLineRegion, false) : (1f, 0f);
+                UpdateRegionFill(renderRegion, subLineRect, progress, fade, lineFillChanged);
+                ds.DrawImage(renderRegion.FinalFillEffect);
+            }
+        }
 
-                float progressInRegion = 1f;
-                float fade = 0f;
-                if (useWordAnimation)
+        private void DrawPrimaryGlyphClusters(CanvasDrawContext ds)
+        {
+            var line = Line!;
+            var regions = line.PrimaryTextRegions!;
+            var renderRegions = line.RenderLyricsRegions!;
+            var origin = line.CachedPrimaryPosition;
+            var paintBounds = line.GlyphPaintBounds.AddX(origin.X).AddY(origin.Y);
+            bool lineFillChanged = UpdateLineFillMatrices();
+            bool drawHdrHalo = _hdr.IsEnabled && IsGlowEnabled;
+            var clusters = line.PrimaryGlyphClusters;
+            int regionIndex = -1;
+            for (int i = 0; i < clusters.Count; i++)
+            {
+                var cluster = clusters[i];
+                var region = renderRegions[cluster.RegionIndex];
+                if (regionIndex != cluster.RegionIndex)
                 {
-                    double playedWidth = ComputeRegionPlayedWidth(subLineRegion);
-                    progressInRegion = Math.Clamp((float)(playedWidth / subRect.Width), 0f, 1f);
-                    if (float.IsNaN(progressInRegion)) progressInRegion = 0f;
-                    if (subLineRegion.CharacterCount > 0 && subLineRegion.CharacterIndex < primaryChars.Count)
-                    {
-                        float firstCharProgress = Math.Clamp(
-                            (float)primaryChars[subLineRegion.CharacterIndex].GetPlayProgress(CurrentProgressMs), 0f, 1f);
-                        if (!float.IsNaN(firstCharProgress))
-                            fade = 0.5f * firstCharProgress / subLineRegion.CharacterCount;
-                    }
+                    // Clusters are in source order, making each region's timing run contiguous.
+                    regionIndex = cluster.RegionIndex;
+                    var textRegion = regions[regionIndex];
+                    var logicalBounds = textRegion.LayoutBounds.AddX(origin.X).AddY(origin.Y);
+                    var (progress, fade) = ComputeRegionSweep(textRegion, true);
+                    UpdateRegionFill(region, logicalBounds, progress, fade, lineFillChanged, paintBounds, cluster.IsRightToLeft);
                 }
-                UpdateRegionFill(renderRegion, subLineRect, progressInRegion, fade, lineFillChanged);
 
-                ICanvasImage finalOutputImage = renderRegion.FinalFillEffect;
-
-                if (!useWordAnimation || (!IsFloatEnabled && !IsGlowEnabled && !IsScaleEnabled))
+                if (drawHdrHalo)
                 {
-                    ds.DrawImage(finalOutputImage);
+                    var source = cluster.GetColoredInk(region, _hdr.IsEnabled);
+                    DrawGlyphGlow(ds, line, region, cluster, source, cluster.GetSourceInk(origin), origin);
                 }
                 else
                 {
-                    int endCharIndex = Math.Min(primaryChars.Count, subLineRegion.CharacterIndex + subLineRegion.CharacterCount);
-                    if (_hdr.IsEnabled && IsGlowEnabled)
-                    {
-                        // Finish the halos before drawing the glyphs to keep dark halos off the ink.
-                        for (int ci = subLineRegion.CharacterIndex; ci < endCharIndex; ci++)
-                            DrawCharacterGlow(ds, primaryChars[ci], finalOutputImage);
-                    }
-
-                    for (int ci = subLineRegion.CharacterIndex; ci < endCharIndex; ci++)
-                        DrawSingleCharacter(ds, ci, finalOutputImage);
+                    DrawGlyph(ds, line, region, cluster, origin);
                 }
+            }
+
+            if (!drawHdrHalo) return;
+
+            // Finish all HDR halos before the solid ink, including at run boundaries.
+            for (int i = 0; i < clusters.Count; i++)
+            {
+                var cluster = clusters[i];
+                DrawGlyph(ds, line, renderRegions[cluster.RegionIndex], cluster, origin);
             }
         }
 
@@ -236,11 +266,17 @@ namespace AnimatedWin2dControls.Controls.AnimatedLyricsLineControl.Advance
         /// 仅做属性写入，零资源创建；变化不足 DirtyEpsilonPx 时整体跳过。
         /// </summary>
         /// <param name="lineFillChanged">由调用方每 line 计算一次的矩阵脏标记（见 <see cref="UpdateLineFillMatrices"/>）。</param>
-        private void UpdateRegionFill(RenderLyricsRegion region, Rect rect, float p, float fade, bool lineFillChanged)
+        private void UpdateRegionFill(RenderLyricsRegion region, Rect rect, float p, float fade, bool lineFillChanged,
+            Rect? glyphPaintBounds = null, bool rightToLeft = false)
         {
             float rX = (float)rect.X, rY = (float)rect.Y;
             float rW = (float)rect.Width, rH = (float)rect.Height;
-            if (rW <= 0 || rH <= 0) return;
+
+            bool useGlyphMasks = glyphPaintBounds.HasValue;
+            if (!useGlyphMasks && rH <= 0) return;
+            bool hasPlayed = p > 0;
+            bool complete = p >= 1;
+            if (useGlyphMasks && (!hasPlayed || complete)) fade = 0;
 
             float playedW = Math.Max(0f, p * rW);
             float unplayedX = p + fade;
@@ -249,7 +285,9 @@ namespace AnimatedWin2dControls.Controls.AnimatedLyricsLineControl.Advance
 
             bool regionDirty =
                 Math.Abs(playedW - region.LastPlayedWidthPx) > DirtyEpsilonPx
-                || Math.Abs(fadeW - region.LastFadeWidthPx) > DirtyEpsilonPx;
+                || Math.Abs(fadeW - region.LastFadeWidthPx) > DirtyEpsilonPx
+                || useGlyphMasks != region.FillUsesGlyphMasks
+                || (useGlyphMasks && (hasPlayed != region.GlyphFillHasPlayed || complete != region.GlyphFillComplete));
 
             // 注意 !FillMatricesApplied：布局重建可能用同一 line 对象重建 region，
             // 此时 lineFillChanged 不会命中，但新 region 的 ColorMatrix 初始为透明矩阵，
@@ -263,11 +301,20 @@ namespace AnimatedWin2dControls.Controls.AnimatedLyricsLineControl.Advance
             {
                 region.LastPlayedWidthPx = playedW;
                 region.LastFadeWidthPx = fadeW;
+                region.FillUsesGlyphMasks = useGlyphMasks;
 
-                region.FillCropPlayed.SourceRectangle = new Rect(rX, rY, playedW, rH);
-                region.FillCropUnplayed.SourceRectangle = new Rect(rX + unplayedX * rW, rY, unplayedW, rH);
-                region.FillCropFade.SourceRectangle = new Rect(rX + p * rW, rY, fadeW, rH);
-                region.FillTransformFade.TransformMatrix = Matrix3x2.CreateTranslation(rX + p * rW, 0);
+                if (glyphPaintBounds is { } paint)
+                {
+                    double sweepX = rightToLeft ? rect.Right - playedW : rect.X + playedW;
+                    UpdateGlyphRegionGeometry(region, paint, sweepX, fadeW, hasPlayed, complete, rightToLeft);
+                }
+                else
+                {
+                    region.FillCropPlayed.SourceRectangle = new Rect(rX, rY, playedW, rH);
+                    region.FillCropUnplayed.SourceRectangle = new Rect(rX + unplayedX * rW, rY, unplayedW, rH);
+                    region.FillCropFade.SourceRectangle = new Rect(rX + p * rW, rY, fadeW, rH);
+                    region.FillTransformFade.TransformMatrix = Matrix3x2.CreateTranslation(rX + p * rW, 0);
+                }
             }
 
             if (lineFillChanged || !region.FillMatricesApplied)
@@ -277,7 +324,7 @@ namespace AnimatedWin2dControls.Controls.AnimatedLyricsLineControl.Advance
                 region.FillColorUnplayed.ColorMatrix = _unplayedMatrix;
             }
 
-            if (lineFillChanged || regionDirty)
+            if (lineFillChanged || needGeometry)
             {
                 region.SetHdr(_hdr,
                     new Vector4(_playedR, _playedG, _playedB, _playedA),
@@ -285,6 +332,43 @@ namespace AnimatedWin2dControls.Controls.AnimatedLyricsLineControl.Advance
                     Line!.FadeBandWidthMax / Math.Max(fadeW, DirtyEpsilonPx));
                 if (!_hdr.IsEnabled && fadeW >= DirtyEpsilonPx)
                     region.FillColorFade.ColorMatrix = BuildFadeMatrix(fadeW);
+            }
+        }
+
+        private static void UpdateGlyphRegionGeometry(RenderLyricsRegion region, Rect paint, double sweepX,
+            float fadeWidth, bool hasPlayed, bool complete, bool rightToLeft)
+        {
+            region.GlyphFillHasPlayed = hasPlayed;
+            region.GlyphFillComplete = complete;
+            region.GlyphFillSweepX = sweepX;
+
+            // The sweep follows logical advances. End colors extend to the full ink of
+            // each masked cluster, including marks and overhang outside its layout row.
+            var empty = new Rect(paint.X, paint.Y, 0, paint.Height);
+            if (!hasPlayed || complete)
+            {
+                region.FillCropPlayed.SourceRectangle = complete ? paint : empty;
+                region.FillCropUnplayed.SourceRectangle = complete ? empty : paint;
+                region.FillCropFade.SourceRectangle = empty;
+                return;
+            }
+
+            double edge = Math.Clamp(sweepX, paint.X, paint.Right);
+            if (rightToLeft)
+            {
+                double fadeLeft = Math.Max(paint.X, edge - fadeWidth);
+                region.FillCropPlayed.SourceRectangle = new Rect(edge, paint.Y, paint.Right - edge, paint.Height);
+                region.FillCropUnplayed.SourceRectangle = new Rect(paint.X, paint.Y, fadeLeft - paint.X, paint.Height);
+                region.FillCropFade.SourceRectangle = new Rect(fadeLeft, paint.Y, edge - fadeLeft, paint.Height);
+                region.FillTransformFade.TransformMatrix = new Matrix3x2(-1f, 0f, 0f, 1f, (float)edge, 0f);
+            }
+            else
+            {
+                double fadeRight = Math.Min(paint.Right, edge + fadeWidth);
+                region.FillCropPlayed.SourceRectangle = new Rect(paint.X, paint.Y, edge - paint.X, paint.Height);
+                region.FillCropUnplayed.SourceRectangle = new Rect(fadeRight, paint.Y, paint.Right - fadeRight, paint.Height);
+                region.FillCropFade.SourceRectangle = new Rect(edge, paint.Y, fadeRight - edge, paint.Height);
+                region.FillTransformFade.TransformMatrix = Matrix3x2.CreateTranslation((float)edge, 0f);
             }
         }
 
@@ -373,41 +457,58 @@ namespace AnimatedWin2dControls.Controls.AnimatedLyricsLineControl.Advance
             };
         }
 
-        private double ComputeRegionPlayedWidth(CanvasTextLayoutRegion subLineRegion)
+        private (float Progress, float Fade) ComputeRegionSweep(CanvasTextLayoutRegion region, bool useGlyphMasks)
         {
-            if (Line == null) return 0;
+            var characters = Line!.PrimaryRenderChars;
+            int start = region.CharacterIndex;
+            int end = Math.Min(characters.Count, start + region.CharacterCount);
+            if (start >= end) return default;
 
+            double firstProgress = characters[start].GetPlayProgress(CurrentProgressMs);
+            if (!double.IsFinite(firstProgress)) return default;
+
+            bool complete = true;
             double playedWidth = 0;
-            for (int ci = subLineRegion.CharacterIndex;
-                ci < subLineRegion.CharacterIndex + subLineRegion.CharacterCount; ci++)
+            for (int i = start; i < end; i++)
             {
-                if (ci >= Line.PrimaryRenderChars.Count) break;
-                var ch = Line.PrimaryRenderChars[ci];
-                double progress = ch.GetPlayProgress(CurrentProgressMs);
-                if (!double.IsFinite(progress)) break;
-                playedWidth += ch.LayoutRect.Width * progress;
-                if (progress < 1) break;
+                var character = characters[i];
+                double progress = i == start ? firstProgress : character.GetPlayProgress(CurrentProgressMs);
+                if (double.IsFinite(progress))
+                    playedWidth += character.Advance * progress;
+                if (progress >= 1) continue;
+                complete = false;
+                break;
             }
-            return playedWidth;
+
+            double width = region.LayoutBounds.Width;
+            float sweep = width > 0 ? (float)Math.Clamp(playedWidth / width, 0, 1) : (float)firstProgress;
+            if (useGlyphMasks && complete) sweep = 1;
+            return (sweep, 0.5f * (float)firstProgress / region.CharacterCount);
         }
 
-        private void DrawCharacterGlow(CanvasDrawContext ds, RenderLyricsChar character, ICanvasImage source)
+        private void DrawGlyphGlow(CanvasDrawContext ds, RenderLyricsLine line, RenderLyricsRegion region,
+            RenderLyricsGlyphCluster cluster, ICanvasImage source, Rect ink, Vector2 origin)
         {
+            var character = cluster.Character;
             double radius = character.GlowTransition.Value;
-            if (radius <= 0 || Line is null || character.ProgressPlayed <= 0) return;
+            if (radius <= 0 || character.ProgressPlayed <= 0 || !region.GlyphFillHasPlayed) return;
 
-            var rect = character.LayoutRect;
-            var sourceRect = new Rect(rect.X + Line.CachedPrimaryPosition.X, rect.Y + Line.CachedPrimaryPosition.Y,
-                rect.Width, rect.Height);
-            var destination = sourceRect.Scale(character.ScaleTransition.Value).AddY(character.FloatTransition.Value);
+            var litInk = ink;
+            if (!region.GlyphFillComplete && cluster.LayoutBounds.Width > 0)
+            {
+                double edge = Math.Clamp(region.GlyphFillSweepX, ink.X, ink.Right);
+                litInk = cluster.IsRightToLeft ? new Rect(edge, ink.Y, ink.Right - edge, ink.Height)
+                    : new Rect(ink.X, ink.Y, edge - ink.X, ink.Height);
+                if (litInk.Width <= 0) return;
+            }
+
             character.SetEffectPrecision(_hdr.IsEnabled);
-            character.Crop.Source = source;
-            character.Crop.SourceRectangle = new Rect(sourceRect.X, sourceRect.Y,
-                sourceRect.Width * character.ProgressPlayed, sourceRect.Height);
+            if (!ReferenceEquals(character.Crop.Source, source)) character.Crop.Source = source;
+            character.Crop.SourceRectangle = litInk;
             character.Glow.BlurAmount = (float)radius;
 
             // Reduce the light contribution as the outgoing blur approaches zero radius.
-            float opacity = Line.IsWordEffectsRetiring
+            float opacity = line.IsWordEffectsRetiring
                 ? (character.GlowExitStartAmount > 0 ? (float)Math.Clamp(radius / character.GlowExitStartAmount, 0, 1) : 0)
                 : 1;
             ICanvasImage glow = character.Glow;
@@ -419,8 +520,8 @@ namespace AnimatedWin2dControls.Controls.AnimatedLyricsLineControl.Advance
                 glow = halo;
             }
 
-            ds.DrawImage(glow, destination.ExtendForGaussianBlur(radius, character.ScaleTransition.Value),
-                sourceRect.ExtendForGaussianBlur(radius), opacity);
+            var sourceBounds = litInk.ExtendForGaussianBlur(radius);
+            cluster.DrawAnimated(ds, glow, sourceBounds, origin, opacity);
         }
 
         private float GetHdrGlowStrength(RenderLyricsChar character)
@@ -434,57 +535,42 @@ namespace AnimatedWin2dControls.Controls.AnimatedLyricsLineControl.Advance
             return start > 0 ? strength * (float)Math.Clamp(radius / start, 0d, 1d) : 0;
         }
 
-        private void DrawSingleCharacter(CanvasDrawContext ds, int charIndex, ICanvasImage source)
+        private void DrawGlyph(CanvasDrawContext ds, RenderLyricsLine line, RenderLyricsRegion region,
+            RenderLyricsGlyphCluster cluster, Vector2 origin)
         {
-            if (Line?.PrimaryRenderChars == null) return;
-            if (charIndex >= Line.PrimaryRenderChars.Count) return;
-
-            RenderLyricsChar renderChar = Line.PrimaryRenderChars[charIndex];
-
-            var rect = renderChar.LayoutRect;
-            var sourceCharRect = new Rect(
-                rect.X + Line.CachedPrimaryPosition.X,
-                rect.Y + Line.CachedPrimaryPosition.Y,
-                rect.Width, rect.Height);
-
-            double scale = renderChar.ScaleTransition.Value;
-            double glow = renderChar.GlowTransition.Value;
-            double floatOffset = renderChar.FloatTransition.Value;
-
-            var destCharRect = sourceCharRect.Scale(scale).AddY(floatOffset);
-
-            // 描边切片与填充共用同一 dest 映射，随字浮/字缩一起变换（见 IsStrokeEnabled 注释）
-            if (IsStrokeEnabled && Line.UnplayedStrokeTint is { } stroke)
-                ds.DrawImage(stroke, destCharRect, sourceCharRect);
-
-            if (!_hdr.IsEnabled && glow > 0)
-                DrawCharacterGlow(ds, renderChar, source);
-
-            double blur = Line.BlurAmountTransition.Value;
-            bool defocus = Line.IsWordEffectsRetiring && blur > 0;
-            if (!defocus && _hdr.IsEnabled && IsGlowEnabled && _hdrGlowPeak > _hdr.White && glow > 0
-                && renderChar.ProgressPlayed > 0)
+            var character = cluster.Character;
+            var ink = cluster.GetSourceInk(origin);
+            ICanvasImage source = cluster.GetColoredInk(region, _hdr.IsEnabled);
+            if (IsStrokeEnabled && cluster.StrokeMask is not null)
             {
-                var litInk = renderChar.GetHdrGlow();
+                var color = line.UnplayedStrokeTint?.Color ?? UnplayedFillColor;
+                cluster.DrawAnimated(ds, cluster.GetStroke(color, _hdr), ink, origin);
+            }
+
+            if (!_hdr.IsEnabled)
+                DrawGlyphGlow(ds, line, region, cluster, source, ink, origin);
+
+            double blur = line.BlurAmountTransition.Value;
+            if (line.IsWordEffectsRetiring && blur > 0)
+            {
+                // Retiring ink defocuses at paper white, independently of the fading halo.
+                var sourceBounds = ink.ExtendForGaussianBlur(blur);
+                cluster.DrawAnimated(ds, cluster.GetDefocus(source, (float)blur), sourceBounds, origin);
+                return;
+            }
+
+            if (_hdr.IsEnabled && IsGlowEnabled && _hdrGlowPeak > _hdr.White
+                && character.GlowTransition.Value > 0 && character.ProgressPlayed > 0)
+            {
+                var litInk = character.GetHdrGlow();
                 if (!ReferenceEquals(litInk.Sources[0], source))
                     litInk.Sources[0] = source;
-                float strength = GetHdrGlowStrength(renderChar) * (float)renderChar.ProgressPlayed;
+                float strength = GetHdrGlowStrength(character) * (float)character.ProgressPlayed;
                 litInk.ConstantBuffer = new PlaybackTextGlowCoreEffect(_hdr.White, _hdrGlowPeak, strength);
                 source = litInk;
             }
 
-            if (defocus)
-            {
-                // 普通退场散焦沿用纸白字形，额外亮度只留在单独绘制的余辉。
-                renderChar.SetEffectPrecision(_hdr.IsEnabled);
-                renderChar.Crop.Source = source;
-                renderChar.Crop.SourceRectangle = sourceCharRect;
-                renderChar.Glow.BlurAmount = (float)blur;
-                ds.DrawImage(renderChar.Glow, destCharRect.ExtendForGaussianBlur(blur, scale),
-                    sourceCharRect.ExtendForGaussianBlur(blur));
-            }
-            else
-                ds.DrawImage(source, destCharRect, sourceCharRect);
+            cluster.DrawAnimated(ds, source, ink, origin);
         }
     }
 }

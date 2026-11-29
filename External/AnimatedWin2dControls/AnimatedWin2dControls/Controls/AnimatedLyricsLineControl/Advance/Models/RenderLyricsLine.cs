@@ -11,6 +11,7 @@ using System;
 using System.Collections.Generic;
 using System.Numerics;
 using System.Runtime.InteropServices;
+using Windows.Foundation;
 
 namespace AnimatedWin2dControls.Controls.AnimatedLyricsLineControl.Advance
 {
@@ -18,6 +19,14 @@ namespace AnimatedWin2dControls.Controls.AnimatedLyricsLineControl.Advance
     {
         public List<RenderLyricsChar> PrimaryRenderChars { get; private set; } = [];
         public List<RenderLyricsSyllable> PrimaryRenderSyllables { get; private set; } = [];
+        public IReadOnlyList<RenderLyricsGlyphCluster> PrimaryGlyphClusters =>
+            _primaryGlyphClusters ?? (IReadOnlyList<RenderLyricsGlyphCluster>)Array.Empty<RenderLyricsGlyphCluster>();
+        private List<RenderLyricsGlyphCluster>? _primaryGlyphClusters;
+        private float? _glyphMaskStrokeWidth;
+        private float _cachedStrokeWidth;
+
+        /// <summary>The layout-relative extent of the paint shared by all glyph masks.</summary>
+        public Rect GlyphPaintBounds { get; private set; }
 
         public ValueTransition<double> BlurAmountTransition { get; set; }
         public ValueTransition<double> ScaleTransition { get; set; }
@@ -247,15 +256,16 @@ namespace AnimatedWin2dControls.Controls.AnimatedLyricsLineControl.Advance
             bool hasRealSyllable = false;
             foreach (var word in lyricLine.Words)
             {
+                var wordText = word.Word ?? "null";
                 var syllable = new RenderLyricsSyllable
                 {
-                    Text = word.Word,
+                    Text = wordText,
                     StartMs = word.StartMs,
                     StartIndex = charIndex,
                 };
                 syllable.EndMs = syllable.StartMs + word.DurationMs;
                 PrimaryRenderSyllables.Add(syllable);
-                charIndex += word.Word.Length;
+                charIndex += wordText.Length;
 
                 if (word.DurationMs > 0)
                     hasRealSyllable = true;
@@ -288,8 +298,12 @@ namespace AnimatedWin2dControls.Controls.AnimatedLyricsLineControl.Advance
 
         public void DisposeTextLayout()
         {
+            DisposeGlyphClusterMasks();
             PrimaryTextLayout?.Dispose();
             PrimaryTextLayout = null;
+            PrimaryTextRegions = null;
+            RenderCharsReady = false;
+            _cachedPrimaryLineHeight = 0;
 
             TranslationLayer.DisposeLayout();
             PronunciationLayer.DisposeLayout();
@@ -307,7 +321,6 @@ namespace AnimatedWin2dControls.Controls.AnimatedLyricsLineControl.Advance
             int fontWeight = 700)
         {
             DisposeTextLayout();
-            RenderCharsReady = false;
 
             var format = sharedFormat ?? new CanvasTextFormat
             {
@@ -356,62 +369,104 @@ namespace AnimatedWin2dControls.Controls.AnimatedLyricsLineControl.Advance
 
         public void RecreateRenderChars(int strokeWidth, bool preserveFloatTransitions = true)
         {
-            // Layout changes recreate the character geometry, but the float
-            // transition is independent of that geometry. Keep it attached to
-            // the same character index so a resize/settings redraw does not
-            // snap an active word back to its baseline.
+            DisposeGlyphClusterMasks();
+
+            // Keep timing and the float transition on the original UTF-16 cell across relayout.
             var previousChars = PrimaryRenderChars;
-            PrimaryRenderChars = [];
+            PrimaryRenderChars = new(PrimaryText.Length);
             foreach (var syllable in PrimaryRenderSyllables)
                 syllable.ChildrenRenderLyricsChars.Clear();
 
-            if (PrimaryTextLayout == null) return;
+            if (PrimaryTextLayout is not { } layout) return;
 
-            var textLength = PrimaryText.Length;
+            var metrics = layout.ClusterMetrics;
+            var syllables = PrimaryRenderSyllables;
             int syllableIdx = 0;
             int previousCharIdx = 0;
-            var syllables = PrimaryRenderSyllables;
-
-            for (int startCharIndex = 0; startCharIndex < textLength; startCharIndex++)
+            int metricIndex = 0;
+            int clusterEnd = 0;
+            var clusterBounds = new Rect();
+            double cellAdvance = 0;
+            double cellX = 0;
+            double cellStep = 0;
+            for (int charIndex = 0; charIndex < PrimaryText.Length; charIndex++)
             {
-                var region = PrimaryTextLayout.GetCharacterRegions(startCharIndex, 1)[0];
-                var bounds = region.LayoutBounds.Extend(
-                    startCharIndex == 0 ? strokeWidth : strokeWidth / 4f,
-                    strokeWidth / 2f,
-                    startCharIndex == textLength - 1 ? strokeWidth : strokeWidth / 4f,
-                    strokeWidth / 2f);
+                if (charIndex == clusterEnd)
+                {
+                    var metric = metricIndex < metrics.Length ? metrics[metricIndex++] : default;
+                    int cellCount = Math.Max(1, metric.CharacterCount);
+                    clusterEnd = charIndex + cellCount;
+                    layout.GetCaretPosition(charIndex, false, out CanvasTextLayoutRegion region);
+                    clusterBounds = region.LayoutBounds;
+                    cellAdvance = metric.Width / cellCount;
+                    // Divide a ligature's advance across its timing cells without counting
+                    // the same glyph width once for every UTF-16 code unit.
+                    bool rightToLeft = (metric.Properties & CanvasClusterProperties.RightToLeft) != 0;
+                    double cellWidth = clusterBounds.Width / cellCount;
+                    cellStep = rightToLeft ? -cellWidth : cellWidth;
+                    cellX = rightToLeft ? clusterBounds.Right - cellWidth : clusterBounds.X;
+                }
 
-                while (syllableIdx < syllables.Count && startCharIndex > syllables[syllableIdx].EndIndex)
+                while (syllableIdx < syllables.Count && charIndex > syllables[syllableIdx].EndIndex)
                     syllableIdx++;
                 if (syllableIdx >= syllables.Count) break;
                 var syllable = syllables[syllableIdx];
 
-                var avgCharDuration = syllable.DurationMs / syllable.Length;
-                var charStartMs = syllable.StartMs + (startCharIndex - syllable.StartIndex) * avgCharDuration;
-                var charEndMs = charStartMs + avgCharDuration;
-
+                var bounds = new Rect(cellX, clusterBounds.Y, Math.Abs(cellStep), clusterBounds.Height);
+                cellX += cellStep;
+                double avgCharDuration = syllable.DurationMs / syllable.Length;
+                double charStartMs = syllable.StartMs + (charIndex - syllable.StartIndex) * avgCharDuration;
                 var renderChar = new RenderLyricsChar(bounds)
                 {
                     StartMs = charStartMs,
-                    EndMs = charEndMs,
-                    StartIndex = startCharIndex,
+                    EndMs = charStartMs + avgCharDuration,
+                    StartIndex = charIndex,
+                    Advance = cellAdvance,
                 };
 
                 if (preserveFloatTransitions)
                 {
-                    while (previousCharIdx < previousChars.Count
-                        && previousChars[previousCharIdx].StartIndex < startCharIndex)
+                    while (previousCharIdx < previousChars.Count && previousChars[previousCharIdx].StartIndex < charIndex)
                         previousCharIdx++;
-                    if (previousCharIdx < previousChars.Count
-                        && previousChars[previousCharIdx].StartIndex == startCharIndex)
+                    if (previousCharIdx < previousChars.Count && previousChars[previousCharIdx].StartIndex == charIndex)
                         renderChar.FloatTransition = previousChars[previousCharIdx].FloatTransition;
                 }
 
                 syllable.ChildrenRenderLyricsChars.Add(renderChar);
                 PrimaryRenderChars.Add(renderChar);
             }
+
             RenderCharsReady = true;
-            _cachedPrimaryLineHeight = PrimaryRenderChars.Count > 0 ? PrimaryRenderChars[0].LayoutRect.Height : 0;
+            _cachedPrimaryLineHeight = PrimaryRenderChars.Count > 0 ? PrimaryRenderChars[0].LayoutRect.Height + strokeWidth : 0;
+        }
+
+        public bool EnsureGlyphClusterMasks(ICanvasResourceCreator resourceCreator)
+            => EnsureGlyphClusterMasks(resourceCreator, _cachedStrokeWidth);
+
+        public bool EnsureGlyphClusterMasks(ICanvasResourceCreator resourceCreator, double strokeWidth)
+        {
+            if (CachedFill is null || !RenderCharsReady || PrimaryTextLayout is not { } layout
+                || PrimaryTextRegions is not { } regions || PrimaryRenderChars.Count == 0)
+                return false;
+
+            float width = (float)Math.Max(0, strokeWidth);
+            if (_glyphMaskStrokeWidth != width)
+            {
+                DisposeGlyphClusterMasks();
+                _primaryGlyphClusters = LyricsGlyphClusterCapture.Capture(resourceCreator,
+                    layout, PrimaryRenderChars, regions, CachedPrimaryPosition, width);
+                _glyphMaskStrokeWidth = width;
+            }
+
+            return _primaryGlyphClusters is { Count: > 0 };
+        }
+
+        public void DisposeGlyphClusterMasks()
+        {
+            var clusters = _primaryGlyphClusters;
+            _primaryGlyphClusters = null;
+            _glyphMaskStrokeWidth = null;
+            RenderLyricsGlyphCluster.DisposeAllMasks(clusters);
         }
 
         public void EnsureCaches(ICanvasResourceCreator resourceCreator, double strokeWidth)
@@ -453,6 +508,7 @@ namespace AnimatedWin2dControls.Controls.AnimatedLyricsLineControl.Advance
             CachedBlurEffect ??= new GaussianBlurEffect { Source = CachedCropEffect, BorderMode = EffectBorderMode.Soft };
             CachedOpacityEffect ??= new OpacityEffect { Source = CachedBlurEffect };
 
+            _cachedStrokeWidth = (float)Math.Max(0, strokeWidth);
             EnsureRampFill(resourceCreator);
 
             if (PrimaryTextRegions != null && RampFillCommandList != null && BandFillCommandList != null
@@ -484,36 +540,43 @@ namespace AnimatedWin2dControls.Controls.AnimatedLyricsLineControl.Advance
             BandFillCommandList = null;
             if (PrimaryTextLayout == null || PrimaryTextRegions == null || PrimaryTextRegions.Length == 0) return;
 
-            // 渐变轴基准：主文本 LayoutBounds 左缘（fade 矩阵 v=1-xl/W 的 xl 基准，见 LyricsLineRenderer）。
+            // Preserve the layout's sweep axis while covering glyph overhang outside hit-test regions.
             var bounds = PrimaryTextLayout.LayoutBounds;
+            var ink = PrimaryTextLayout.DrawBounds;
             float x0 = (float)(PrimaryPosition.X + bounds.X);
-            float w = (float)bounds.Width;
-            if (w <= 0) return;
+            float w = Math.Max(1f, (float)bounds.Width);
 
-            // 填充范围：所有字符 region 的并集 + 安全边距。
-            const float pad = 4f;
-            float minX = float.MaxValue, minY = float.MaxValue, maxX = float.MinValue, maxY = float.MinValue;
+            float minX = (float)bounds.Left, minY = (float)bounds.Top;
+            float maxX = (float)bounds.Right, maxY = (float)bounds.Bottom;
+            if (!ink.IsEmpty)
+            {
+                minX = Math.Min(minX, (float)ink.Left);
+                minY = Math.Min(minY, (float)ink.Top);
+                maxX = Math.Max(maxX, (float)ink.Right);
+                maxY = Math.Max(maxY, (float)ink.Bottom);
+            }
+
             float fadeWMax = 0f;
             for (int i = 0; i < PrimaryTextRegions.Length; i++)
             {
                 var r = PrimaryTextRegions[i].LayoutBounds;
-                minX = Math.Min(minX, (float)r.X);
-                minY = Math.Min(minY, (float)r.Y);
-                maxX = Math.Max(maxX, (float)(r.X + r.Width));
-                maxY = Math.Max(maxY, (float)(r.Y + r.Height));
+                minX = Math.Min(minX, (float)r.Left);
+                minY = Math.Min(minY, (float)r.Top);
+                maxX = Math.Max(maxX, (float)r.Right);
+                maxY = Math.Max(maxY, (float)r.Bottom);
 
-                // 任一时刻都可切到逐字模式，预先覆盖各折行半个字符的淡出带。
                 float regionFadeMax = 0.5f * (float)r.Width / Math.Max(1, PrimaryTextRegions[i].CharacterCount);
                 fadeWMax = Math.Max(fadeWMax, regionFadeMax);
             }
-            if (maxX <= minX || maxY <= minY) return;
-            fadeWMax = Math.Max(1f, fadeWMax);
-            FadeBandWidthMax = fadeWMax;
 
-            float x = (float)(PrimaryPosition.X + minX) - pad;
-            float y = (float)(PrimaryPosition.Y + minY) - pad;
-            float fillW = (maxX - minX) + pad * 2;
-            float fillH = (maxY - minY) + pad * 2;
+            if (maxX <= minX || maxY <= minY) return;
+            FadeBandWidthMax = Math.Max(1f, fadeWMax);
+            float pad = 4f + _cachedStrokeWidth / 2;
+            float fillW = maxX - minX + pad * 2;
+            float fillH = maxY - minY + pad * 2;
+            GlyphPaintBounds = new Rect(minX - pad, minY - pad, fillW, fillH);
+            float x = PrimaryPosition.X + (float)GlyphPaintBounds.X;
+            float y = PrimaryPosition.Y + (float)GlyphPaintBounds.Y;
 
             RampFillCommandList = new CanvasCommandList(resourceCreator);
             using (var ds = RampFillCommandList.CreateDrawingSession())
@@ -537,14 +600,16 @@ namespace AnimatedWin2dControls.Controls.AnimatedLyricsLineControl.Advance
                 using var brush = new CanvasLinearGradientBrush(resourceCreator, s_rampStops)
                 {
                     StartPoint = new Vector2(0, y),
-                    EndPoint = new Vector2(fadeWMax, y)
+                    EndPoint = new Vector2(FadeBandWidthMax, y)
                 };
-                ds.FillRectangle(-pad, y, fadeWMax + pad * 2, fillH, brush);
+                ds.FillRectangle(-pad, y, FadeBandWidthMax + pad * 2, fillH, brush);
             }
         }
 
         public void DisposeCaches()
         {
+            DisposeGlyphClusterMasks();
+            GlyphPaintBounds = default;
             TranslationLayer.DisposeCache();
             PronunciationLayer.DisposeCache();
             _entryGlowHalo?.Dispose();

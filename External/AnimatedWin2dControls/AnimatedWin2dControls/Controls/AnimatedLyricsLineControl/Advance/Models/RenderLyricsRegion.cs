@@ -54,6 +54,12 @@ namespace AnimatedWin2dControls.Controls.AnimatedLyricsLineControl.Advance
         /// </summary>
         public bool FillMatricesApplied;
 
+        // A region can switch between the whole-line mask and independent cluster masks.
+        internal bool FillUsesGlyphMasks;
+        internal bool GlyphFillHasPlayed;
+        internal bool GlyphFillComplete;
+        internal double GlyphFillSweepX;
+
         /// <summary>初始全零矩阵：未赋值时输出透明，绝不透传 Ramp 渐变。</summary>
         private static readonly Matrix5x4 s_transparentMatrix = new();
 

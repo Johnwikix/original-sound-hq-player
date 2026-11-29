@@ -78,6 +78,8 @@ namespace AnimatedWin2dControls.Controls.AnimatedLyricsLineControl
         }
 
         private List<RenderLyricsLine> _renderLines = [];
+        private HashSet<RenderLyricsLine> _previousGlyphEffectLines = [];
+        private HashSet<RenderLyricsLine> _drawnGlyphEffectLines = [];
         // The UI publishes managed snapshots only. Native caches belong to the render loop;
         // shutdown waits for its current operation before releasing those caches.
         private readonly Lock _renderGate = new();
@@ -449,6 +451,7 @@ namespace AnimatedWin2dControls.Controls.AnimatedLyricsLineControl
             var previous = _renderLines;
             _renderLines = next;
             _lineRenderer.Line = null;
+            _previousGlyphEffectLines.Clear();
             DisposeLineList(previous);
             _currentLineIndex = -1;
             _lastCurrentLineIndex = -1;
@@ -899,7 +902,19 @@ namespace AnimatedWin2dControls.Controls.AnimatedLyricsLineControl
                         HandleHoverUpdates(_smoothedScrollY + _mouseYScrollTransition.Value, RegionH, _cachedPlayingLineTopOffset);
                 }
 
-                if (_renderLines.Count > 0 && _lyricsOpacity > 0) DrawCore(sender, ds, hdr);
+                try
+                {
+                    if (_renderLines.Count > 0 && _lyricsOpacity > 0) DrawCore(sender, ds, hdr);
+                }
+                finally
+                {
+                    foreach (var line in _previousGlyphEffectLines)
+                    {
+                        if (!_drawnGlyphEffectLines.Contains(line)) line.DisposeGlyphClusterMasks();
+                    }
+                    _previousGlyphEffectLines.Clear();
+                    (_previousGlyphEffectLines, _drawnGlyphEffectLines) = (_drawnGlyphEffectLines, _previousGlyphEffectLines);
+                }
             }
         }
 
@@ -1057,7 +1072,7 @@ namespace AnimatedWin2dControls.Controls.AnimatedLyricsLineControl
             {
                 var line = lines[i];
                 if (line == null || line.PrimaryTextLayout == null) continue;
-                if (line.PrimaryTextLayout.LayoutBounds.Width <= 0) continue;
+                if (line.PrimaryTextLayout.LayoutBounds.Width <= 0 && line.PrimaryTextLayout.DrawBounds.Width <= 0) continue;
 
                 double yOffset = UsesLineScroll
                     ? lineOrigin + line.ScrollMotion.Value + _mouseYScrollTransition.Value
@@ -1087,10 +1102,12 @@ namespace AnimatedWin2dControls.Controls.AnimatedLyricsLineControl
                 _lineRenderer.UnplayedFillColor = _unplayedColor;
                 _lineRenderer.IsScaleEnabled = _cachedCharScaleAmount > 0;
                 _lineRenderer.IsFloatEnabled = _cachedCharFloatAmount > 0;
+                _lineRenderer.IsStrokeEnabled = _cachedStrokeWidth > 0;
                 _lineRenderer.WordByWordEffectMode = _cachedWordByWordEffectMode;
 
                 try
                 {
+                    if (_lineRenderer.UsesGlyphEffects) _drawnGlyphEffectLines.Add(line);
                     _lineRenderer.Draw(sender, ds);
                 }
                 finally
@@ -1148,6 +1165,7 @@ namespace AnimatedWin2dControls.Controls.AnimatedLyricsLineControl
 
         private void DisposeRenderLines()
         {
+            _previousGlyphEffectLines.Clear();
             DisposeLineList(_renderLines);
         }
 

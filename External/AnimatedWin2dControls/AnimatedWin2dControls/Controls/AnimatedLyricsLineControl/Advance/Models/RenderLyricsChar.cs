@@ -12,6 +12,9 @@ namespace AnimatedWin2dControls.Controls.AnimatedLyricsLineControl.Advance
     {
         public Rect LayoutRect { get; set; }
 
+        /// <summary>The share of the shaped advance used by this UTF-16 timing cell.</summary>
+        public double Advance { get; internal set; }
+
         public ValueTransition<double> ScaleTransition { get; set; }
         public ValueTransition<double> GlowTransition { get; set; }
         public ValueTransition<double> FloatTransition { get; set; }
