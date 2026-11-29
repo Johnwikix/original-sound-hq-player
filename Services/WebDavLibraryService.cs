@@ -458,7 +458,7 @@ public sealed partial class WebDavLibraryService(MusicDatabaseService database, 
     private sealed record CachedLyrics(int SourceId, int ConfigurationRevision, long CheckedAt, string Order, string Signature, LyricsDocument? Document);
     private readonly Dictionary<int, CachedLyrics> _lyricsCache = [];
 
-    public async Task<(LyricsDocument? Document, bool SourceAvailable)> ReadLyricsDocumentAsync(
+    public async Task<(LyricsDocument? Document, bool SourceAvailable, bool RequestFailed, int SourceRevision)> ReadLyricsDocumentAsync(
         Music music, RemoteSourceKind expectedKind, string order, CancellationToken token)
     {
         using var linked = CancellationTokenSource.CreateLinkedTokenSource(_stop.Token, token);
@@ -476,14 +476,14 @@ public sealed partial class WebDavLibraryService(MusicDatabaseService database, 
             if (previous is not null && (previous.SourceId != source.Id || previous.ConfigurationRevision != source.ConfigurationRevision || previous.Order != order))
                 previous = null;
             if (previous is not null && Environment.TickCount64 - previous.CheckedAt < 300000)
-                return (previous.Document, true);
+                return (previous.Document, true, false, source.ConfigurationRevision);
             if (source.Kind == RemoteSourceKind.FeiNiu)
             {
                 linked.CancelAfter(TimeSpan.FromSeconds(15));
                 var catalogLyrics = await ReadFeiNiuLyricsAsync(source, track.Href, order, linked.Token).ConfigureAwait(false);
                 if (!await IsCurrentSourceAsync(source).ConfigureAwait(false)) return default;
                 CacheRemoteLyrics(music.Id, source, order, "", catalogLyrics);
-                return (catalogLyrics, true);
+                return (catalogLyrics, true, false, source.ConfigurationRevision);
             }
             var connection = Connect(source);
             string stem = Path.GetFileNameWithoutExtension(Uri.UnescapeDataString(track.Href));
@@ -500,7 +500,7 @@ public sealed partial class WebDavLibraryService(MusicDatabaseService database, 
             {
                 if (!await IsCurrentSourceAsync(source).ConfigureAwait(false)) return default;
                 _lyricsCache[music.Id] = previous with { CheckedAt = Environment.TickCount64 };
-                return (previous.Document, true);
+                return (previous.Document, true, false, source.ConfigurationRevision);
             }
             var parser = new LyricsParser();
             LyricsDocument? document = null;
@@ -550,7 +550,7 @@ public sealed partial class WebDavLibraryService(MusicDatabaseService database, 
             }
             if (!await IsCurrentSourceAsync(source).ConfigureAwait(false)) return default;
             CacheRemoteLyrics(music.Id, source, order, signature, document);
-            return (document, true);
+            return (document, true, false, source.ConfigurationRevision);
 
             async Task<string> ReadEntry(WebDavEntry entry)
             {
@@ -564,7 +564,7 @@ public sealed partial class WebDavLibraryService(MusicDatabaseService database, 
         catch (Exception ex) when (ex is IOException or System.Net.Http.HttpRequestException or OperationCanceledException or System.Xml.XmlException)
         {
             if (activeSource is null || !await IsCurrentSourceAsync(activeSource).ConfigureAwait(false)) return default;
-            return (previous?.Document, true);
+            return (previous?.Document, true, true, activeSource.ConfigurationRevision);
         }
         finally { _lyricsSlot.Release(); }
     }

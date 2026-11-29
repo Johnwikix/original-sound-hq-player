@@ -141,8 +141,8 @@ internal static class SourcePriorityChecks
             int onlineCalls = online.Calls;
             check(await Resolve(music) == "online" && online.Calls == onlineCalls + 1 && remote.Calls == remoteCalls,
                 "a new FeiNiu track tries online matching before server lyrics by default");
-            var automatic = await database.Lyrics.GetAsync(1);
-            check(automatic.SourceKind == "AutomaticOnline" && await Resolve(music) == "online" && online.Calls == onlineCalls + 1,
+            var automatic = (await database.Lyrics.GetAutomaticAsync(1, "AutomaticOnline"))!;
+            check(automatic.ReadDocument() is not null && await Resolve(music) == "online" && online.Calls == onlineCalls + 1,
                 "a previously matched original is cached as automatic online lyrics");
 
             AppSettings.IsAutoLyricsEnabled = false;
@@ -151,14 +151,15 @@ internal static class SourcePriorityChecks
             check(serverDisplay[0].Words[0].Word == "feiniu" && serverDisplay[0].TransLateText == "server translation" &&
                 remote.Calls == remoteCalls + 1 && remote.LastKind == RemoteSourceKind.FeiNiu,
                 "FeiNiu can outrank an automatic match and keeps its own translation");
-            check(await database.Lyrics.GetAsync(1) == automatic, "FeiNiu playback preserves the stored automatic match");
+            check((await database.Lyrics.GetAutomaticAsync(1, "AutomaticOnline"))?.Revision == automatic.Revision,
+                "FeiNiu playback preserves the stored automatic match");
 
             AppSettings.LyricsSourceOrder = LyricsSourcePriority.DefaultOrder;
             check(await Resolve(music) == "online" && online.Calls == onlineCalls + 1,
                 "turning off automatic lookup keeps the already matched lyrics available");
 
             string cachedLocalTrack = Path.Combine(folder, "cached-local.flac");
-            check(OneShotLyricsCache.TrySave(cachedLocalTrack, automatic.Document, 0, "AutomaticOnline"),
+            check(OneShotLyricsCache.TrySave(cachedLocalTrack, automatic.ReadDocument()!, 0, "AutomaticOnline"),
                 "external automatic match cache is stored with its own source tag");
             await File.WriteAllTextAsync(Path.ChangeExtension(cachedLocalTrack, ".lrc"), "[00:01.000]local");
             var cachedLocal = new Music { Path = cachedLocalTrack };
@@ -169,11 +170,45 @@ internal static class SourcePriorityChecks
             check(await Resolve(cachedLocal) == "online" && online.Calls == onlineCalls + 1,
                 "raising the automatic online source can still use its local cache while lookup is off");
 
+            await db.ExecuteAsync("DELETE FROM AutomaticLyrics WHERE SourceKind='AutomaticOnline'");
+            AppSettings.IsAutoLyricsEnabled = true;
+            check(await Resolve(music) == "online" && online.Calls == onlineCalls + 2,
+                "an existing server cache does not prevent storing a higher-priority online match");
+            check(await Resolve(music) == "online" && online.Calls == onlineCalls + 2, "replay reuses the separate stored match");
+            AppSettings.IsAutoLyricsEnabled = false;
+            check(await Resolve(music) == "online", "the cached match survives disabling new requests");
+            var editable = await database.Lyrics.GetForEditingAsync(1, music.Path, music.SourceId, preferOnline: true);
+            check(editable.Document.Original.Content.Contains("online") && editable.Revision == (await database.Lyrics.GetAsync(1)).Revision,
+                "the editor can open an automatic source without changing the authoritative revision");
+
+            AppSettings.LyricsSourceOrder = "feiniu,online,file,database";
+            remote.Result = null;
+            remote.RequestFailed = true;
+            check(await Resolve(music) == "feiniu", "transient failure uses its persistent original");
+            remote.RequestFailed = false;
+            remote.Handler = async token =>
+            {
+                var before = (await database.Lyrics.GetAutomaticAsync(1, "FeiNiu"))!;
+                var translated = before.ReadDocument()! with { TranslationLrc = "[00:01.000]concurrent translation" };
+                check(await database.Lyrics.SaveAutomaticAsync(1, "FeiNiu", music.Path, before.SourceRevision, translated,
+                    before.Revision, token), "a concurrent translation commits before the successful empty response");
+                return null;
+            };
+            check(await Resolve(music) == "online", "successful empty response falls through to the next source");
+            remote.Handler = null;
+            await db.CloseAsync();
+            remote.RequestFailed = true;
+            check(await Resolve(music) == "online" && (await database.Lyrics.GetAutomaticAsync(1, "FeiNiu"))?.ReadDocument() is null,
+                "reopening the database after invalidation cannot revive a removed server original");
+            remote.RequestFailed = false;
+            remote.Result = parser.Import("[00:01.000]feiniu");
+            await db.ExecuteAsync("DELETE FROM AutomaticLyrics WHERE SourceKind='AutomaticOnline'");
+            onlineCalls = online.Calls - 1;
             AppSettings.LyricsSourceOrder = LyricsSourcePriority.DefaultOrder;
             await Store(LyricsDocument.Empty, "Embedded");
             check(await Resolve(music) == "feiniu" && online.Calls == onlineCalls + 1,
                 "a FeiNiu track can still load server lyrics when online lookup is off");
-            check((await database.Lyrics.GetAsync(1)).SourceKind == "FeiNiu",
+            check((await database.Lyrics.GetAutomaticAsync(1, "FeiNiu"))?.ReadDocument() == remote.Result,
                 "an empty database can cache server lyrics with their own source tag");
 
             AppSettings.IsAutoLyricsEnabled = true;
@@ -195,8 +230,16 @@ internal static class SourcePriorityChecks
                 NullLogger<LyricsRefreshService>.Instance);
             var translatedServer = await translatingResolver.SetLyrics(music, default);
             check(llm.Original == remote.Result && translatedServer[0].TransLateText == "generated" &&
-                await database.Lyrics.GetAsync(1) == user,
+                await database.Lyrics.GetAsync(1) == user &&
+                (await database.Lyrics.GetAutomaticAsync(1, "FeiNiu"))?.ReadDocument()?.TranslationLrc?.Contains("generated") == true,
                 "automatic translation follows the winning FeiNiu original and preserves the independent database document");
+            check((await resolver.SetLyrics(music, default))[0].TransLateText == "generated",
+                "revalidating the same server original reuses its generated translation");
+            remote.SourceRevision++;
+            remote.RequestFailed = true;
+            remote.Result = null;
+            check(await Resolve(music) == "database", "changed source configuration cannot reuse the prior FeiNiu cache");
+            await db.ExecuteAsync("DELETE FROM AutomaticLyrics WHERE SourceKind='FeiNiu'");
 
             AppSettings.LyricsSourceOrder = LyricsSourcePriority.DefaultOrder;
             remote.Result = null;
@@ -208,6 +251,11 @@ internal static class SourcePriorityChecks
             remote.SourceAvailable = true;
             music.Path = "remote://2/track/other";
             check(await Resolve(music) == "", "legacy FeiNiu cache does not leak to another version's path");
+            music.Path = "remote://2/track/one";
+            remote.RequestFailed = false;
+            check(await Resolve(music) == "", "a confirmed empty response invalidates legacy FeiNiu lyrics");
+            remote.RequestFailed = true;
+            check(await Resolve(music) == "", "a subsequent failure cannot revive invalidated legacy lyrics");
 
             await Store(LyricsDocument.Empty, "Embedded");
             var onlineStarted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);

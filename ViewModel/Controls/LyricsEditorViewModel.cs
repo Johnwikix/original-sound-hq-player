@@ -103,7 +103,7 @@ public sealed class LyricsEditorViewModel : ObservableObject, IDisposable
             TranslateCommand.NotifyCanExecuteChanged();
             return;
         }
-        var snapshot = await _database.Lyrics.GetAsync(_music.Id, token);
+        var snapshot = await ReadLibraryDocumentAsync(token);
         token.ThrowIfCancellationRequested();
         _revision = snapshot.Revision;
         _ownerId = snapshot.OwnerId;
@@ -140,7 +140,7 @@ public sealed class LyricsEditorViewModel : ObservableObject, IDisposable
         if (_disposed) return;
         if (HasChanges)
         {
-            var saved = await _database.Lyrics.GetAsync(_music.Id);
+            var saved = await ReadLibraryDocumentAsync();
             if (saved.OwnerId != _ownerId)
             {
                 // 合并／拆分后旧的共享草稿不能再把输入传播到另一个所有者。
@@ -163,6 +163,11 @@ public sealed class LyricsEditorViewModel : ObservableObject, IDisposable
         _draft.PropertyChanged += DraftChanged;
         await LoadAsync();
     }
+
+    private Task<LyricsSnapshot> ReadLibraryDocumentAsync(CancellationToken token = default) =>
+        _database.Lyrics.GetForEditingAsync(_music.Id, _music.Path, _music.SourceId,
+            AppSettings.LyricsSourceOrder.IndexOf("online", StringComparison.Ordinal) <
+            AppSettings.LyricsSourceOrder.IndexOf("feiniu", StringComparison.Ordinal), token);
 
     public Task ReadEmbeddedAsync() => RunAsync(async token =>
     {

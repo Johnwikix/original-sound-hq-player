@@ -2,6 +2,8 @@ using SQLite;
 using WinUIMusicPlayer.Model;
 using WinUIMusicPlayer.Services.Lyrics;
 
+[assembly: System.Runtime.CompilerServices.InternalsVisibleTo("LyricsUiRegression")]
+
 // Only external providers/application storage are substituted. Parsing, local file IO,
 // SQLite repository, cache persistence and render models are production code.
 namespace WinUIMusicPlayer
@@ -13,6 +15,8 @@ namespace WinUIMusicPlayer.Model
     public class Music
     {
         [PrimaryKey] public int Id { get; set; }
+        public int SongId { get; set; }
+        [Ignore] public bool HasVersionLyrics { get; set; }
         public int SourceId { get; set; }
         [Ignore] public bool IsRemote => SourceId != 0;
         public string Path { get; set; } = "";
@@ -49,17 +53,19 @@ namespace WinUIMusicPlayer.Services
         public SQLiteAsyncConnection GetDbConnection() => db;
         public Task<WebDavSource?> GetRemoteSourceAsync(int id) => Task.FromResult(RemoteSources.GetValueOrDefault(id));
         public Func<Task>? BeforeSave;
-        public async Task SaveDetailsAsync(Music music, LyricsDocument document, long revision, CancellationToken token, bool lyricsChanged = true)
+        public async Task SaveDetailsAsync(Music music, LyricsDocument document, long revision, CancellationToken token,
+            bool lyricsChanged = true, int expectedOwnerId = 0, byte[]? cover = null)
         {
             if (BeforeSave is not null) await BeforeSave();
             await db.RunInTransactionAsync(connection =>
             {
                 token.ThrowIfCancellationRequested();
-                LyricsRepository.SaveInTransaction(connection, music.Id, document, revision, "User", lyricsChanged);
+                LyricsRepository.SaveInTransaction(connection, music.Id, document, revision, "User", lyricsChanged, expectedOwnerId);
                 connection.Execute("UPDATE Music SET Title=? WHERE Id=?", music.Title, music.Id);
             });
         }
-        public Task QueueMetadataWriteAsync(Music music, byte[]? cover, LyricsDocument document, long revision, CancellationToken token, bool lyricsChanged = true) => SaveDetailsAsync(music, document, revision, token, lyricsChanged);
+        public Task QueueMetadataWriteAsync(Music music, byte[]? cover, LyricsDocument document, long revision, CancellationToken token,
+            bool lyricsChanged = true, int expectedOwnerId = 0) => SaveDetailsAsync(music, document, revision, token, lyricsChanged, expectedOwnerId);
     }
     public class WebDavLibraryService
     {
@@ -68,8 +74,10 @@ namespace WinUIMusicPlayer.Services
         public string? LastOrder;
         public RemoteSourceKind? LastKind;
         public bool SourceAvailable = true;
+        public bool RequestFailed;
+        public int SourceRevision;
         public Func<CancellationToken, Task<LyricsDocument?>>? Handler;
-        public async Task<(LyricsDocument? Document, bool SourceAvailable)> ReadLyricsDocumentAsync(
+        public async Task<(LyricsDocument? Document, bool SourceAvailable, bool RequestFailed, int SourceRevision)> ReadLyricsDocumentAsync(
             Music music, RemoteSourceKind expectedKind, string order, CancellationToken token)
         {
             Calls++;
@@ -77,7 +85,7 @@ namespace WinUIMusicPlayer.Services
             LastKind = expectedKind;
             await Task.Yield();
             token.ThrowIfCancellationRequested();
-            return (Handler is not null ? await Handler(token) : Result, SourceAvailable);
+            return (Handler is not null ? await Handler(token) : Result, SourceAvailable, RequestFailed, SourceRevision);
         }
     }
     public static class OneShotLyricsCache

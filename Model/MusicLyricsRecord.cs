@@ -29,3 +29,18 @@ public sealed class LyricsSearchStateRecord
     public string QueryHash { get; set; } = "";
     public string Status { get; set; } = "";
 }
+
+public sealed class AutomaticLyricsRecord
+{
+    public int MusicId { get; set; }
+    public string SourceKind { get; set; } = "";
+    public string TrackPath { get; set; } = "";
+    public int SourceRevision { get; set; }
+    public long Revision { get; set; }
+    public string Lyrics { get; set; } = "";
+    public LyricsFormat LyricsFormat { get; set; }
+    public string? TranslatedLyrics { get; set; }
+    public string? PronunciationLyrics { get; set; }
+
+    public LyricsDocument? ReadDocument() => Lyrics.Length == 0 ? null : new(new(Lyrics, LyricsFormat), TranslatedLyrics, PronunciationLyrics);
+}

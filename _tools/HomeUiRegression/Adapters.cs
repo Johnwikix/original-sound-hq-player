@@ -38,6 +38,7 @@ namespace WinUIMusicPlayer.Model
 
     public static class AppSettings
     {
+        public static string LyricsSourceOrder => "file,database,online,feiniu";
         public static string[] ArtistSplitters { get; } = [";", "/"];
         public static string MusicCoverCache { get; set; } = Path.Combine(AppContext.BaseDirectory, "covers");
     }
@@ -104,13 +105,13 @@ namespace WinUIMusicPlayer.Utils
                     bytes[p + 2] = (byte)(x < 85 ? 220 : 20);
                 }
         }
-        public static async Task<byte[]?> GetRawImage(Music music, bool isManual = false, CancellationToken token = default)
+        public static async Task<byte[]?> GetRawImage(Music music, bool isManual = false, CancellationToken cancellationToken = default)
         {
             Interlocked.Increment(ref RawActive);
             try
             {
-                if (ReferenceEquals(music, EditorCoverTarget) && EditorCoverRead is { } read) return await read(token);
-                await Task.Delay(60, token);
+                if (ReferenceEquals(music, EditorCoverTarget) && EditorCoverRead is { } read) return await read(cancellationToken);
+                await Task.Delay(60, cancellationToken);
                 return Artwork.GetValueOrDefault(music.Id) ?? [];
             }
             finally { Interlocked.Decrement(ref RawActive); }

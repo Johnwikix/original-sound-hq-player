@@ -141,12 +141,19 @@ internal sealed partial class TestApplication : Application, IXamlMetadataProvid
             var saving = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
             var continueSave = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
             database.BeforeSave = () => { saving.TrySetResult(); return continueSave.Task; };
-            var save = editor.SaveAsync();
-            await saving.Task;
-            editor.OriginalText = "[00:01.000]Typed while SQLite commit was pending";
-            continueSave.SetResult();
-            Check(!await save && editor.OriginalText.Contains("Typed while"), "edits during save remain open as an unsaved draft");
-            database.BeforeSave = null;
+            var save = editor.SaveAsync(metadataDraft: music);
+            try
+            {
+                await saving.Task.WaitAsync(TimeSpan.FromSeconds(5));
+                editor.OriginalText = "[00:01.000]Typed while SQLite commit was pending";
+                continueSave.SetResult();
+                Check(!await save && editor.OriginalText.Contains("Typed while"), "edits during save remain open as an unsaved draft");
+            }
+            finally
+            {
+                continueSave.TrySetResult();
+                database.BeforeSave = null;
+            }
             Check(await editor.SaveAsync(), "retained draft saves against updated revision");
             await EditorRecoveryChecks.RunAsync(db, database, parser, tasks);
             File.WriteAllText(file, "PASS: real WinUI compiled binding, 3 tabs, 4 format/4 source dropdowns, 24 format permutations, 16 format swaps, 16 source swaps, invalid selection guards, late restoration, stale network draft, SQLite edit conflict and edits during save; unknown-lyrics metadata save, raw legacy recovery, external clear/manual refresh and late-download clear persistence; manual LLM draft save and late-result conflict protection.\nREADY for UI Automation");
