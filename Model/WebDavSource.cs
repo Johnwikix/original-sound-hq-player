@@ -3,7 +3,7 @@ using System;
 
 namespace WinUIMusicPlayer.Model;
 
-public enum RemoteSourceKind { WebDav, Jellyfin, Navidrome }
+public enum RemoteSourceKind { WebDav, Jellyfin, Navidrome, FeiNiu }
 
 /// <summary>远程来源的持久配置。密码单独保存在 Windows 凭据库。</summary>
 public sealed class WebDavSource

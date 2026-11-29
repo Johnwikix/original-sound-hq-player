@@ -56,6 +56,11 @@
                                         <FontIcon Glyph="&#xE753;" />
                                     </MenuFlyoutItem.Icon>
                                 </MenuFlyoutItem>
+                                <MenuFlyoutItem Click="AddFeiNiu_Click" Text="{x:Bind tools:ToolUtils.GetString('MusicSourcesFeiNiu')}">
+                                    <MenuFlyoutItem.Icon>
+                                        <FontIcon Glyph="&#xE753;" />
+                                    </MenuFlyoutItem.Icon>
+                                </MenuFlyoutItem>
                             </MenuFlyout>
                         </DropDownButton.Flyout>
                     </DropDownButton>

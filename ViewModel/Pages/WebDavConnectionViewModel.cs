@@ -32,7 +32,12 @@ public partial class WebDavConnectionViewModel(WebDavTransport transport, WebDav
     public bool IsWebDav => Kind == RemoteSourceKind.WebDav;
     public bool IsIdentityReadOnly => !IsWebDav && original is not null;
     public string SourceName => WebDavText.SourceName(Kind);
-    public string HelpText => ToolUtils.GetString(IsWebDav ? "WebDavConnectionHelp" : "MusicSourcesServerHelp");
+    public string HelpText => ToolUtils.GetString(Kind switch
+    {
+        RemoteSourceKind.WebDav => "WebDavConnectionHelp",
+        RemoteSourceKind.FeiNiu => "MusicSourcesFeiNiuHelp",
+        _ => "MusicSourcesServerHelp"
+    });
     public string AddressHeader => ToolUtils.GetString(IsWebDav ? "WebDavAddress" : "MusicSourcesServerAddress");
     public string ConnectLabel => ToolUtils.GetString(IsWebDav ? "WebDavConnectButton" : "MusicSourcesTestConnection");
     public string ScanOnStartupLabel => ToolUtils.GetString(IsWebDav ? "WebDavScanOnStartup" : "MusicSourcesSyncOnStartup");

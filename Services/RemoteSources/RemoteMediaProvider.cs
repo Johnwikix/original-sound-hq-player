@@ -18,7 +18,7 @@ internal sealed record CatalogTrack(string Id, string Title, string Artist, stri
     string Genre, int TrackNumber, int DiscNumber, int Year, TimeSpan Duration, string Extension, long Length,
     string CoverId, string CoverVersion, int BitRate = 0, int SampleRate = 0, int Channels = 0, int BitDepth = 0);
 
-internal sealed record CatalogSession(Uri Root, string UserName, string Secret, string AccountId = "", string Authorization = "")
+internal record CatalogSession(Uri Root, string UserName, string Secret, string AccountId = "", string Authorization = "")
 {
     public override string ToString() => "Music catalog connection";
 }

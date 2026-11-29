@@ -109,13 +109,20 @@ public sealed class LyricsRefreshService(MusicDatabaseService database, LyricsPa
                 bool accepted = true;
                 if (music.Id > 0 && stored is not null)
                 {
-                    bool saved = await database.Lyrics.SaveAsync(music.Id, translated, stored.Revision,
-                        "Llm", music.IsRemote ? music.Path : "", token, stored.OwnerId).ConfigureAwait(false);
-                    if (!saved)
+                    bool keepUserSource = music.IsRemote && stored.SourceKind == "User";
+                    // 文件优先时仍可显示远程歌词及翻译，但它们不能覆盖用户保存在数据库中的版本。
+                    if (!keepUserSource || document == stored.Document)
                     {
-                        var current = await database.Lyrics.GetAsync(music.Id, token).ConfigureAwait(false);
-                        translated = current.Document;
-                        accepted = false;
+                        bool saved = await database.Lyrics.SaveAsync(music.Id, translated, stored.Revision,
+                            keepUserSource ? stored.SourceKind : "Llm",
+                            keepUserSource ? stored.SourceKey : music.IsRemote ? music.Path : "",
+                            token, stored.OwnerId).ConfigureAwait(false);
+                        if (!saved)
+                        {
+                            var current = await database.Lyrics.GetAsync(music.Id, token).ConfigureAwait(false);
+                            translated = current.Document;
+                            accepted = false;
+                        }
                     }
                 }
                 if (accepted && !music.IsRemote)
