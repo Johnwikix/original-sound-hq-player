@@ -53,9 +53,9 @@ internal static class PlaybackChecks
         var playbackOnly = service.GetSettings(sourceId);
         await database.ExecuteAsync("INSERT INTO Music(Id,SongId,SourceId,Title) VALUES(15,1,1,'second FeiNiu version')");
         await database.InsertAsync(new RemoteTrack { MusicId = 15, SourceId = 1, Href = "second-version" });
-        Check(await FeiNiuTrackEligibility.ResolveMusicAsync(database, 1, 1, true, default) is null &&
-            await FeiNiuPlaybackStore.RecordTargetChoiceAsync(database, playbackOnly, 1, default),
-            "ambiguous local playback publishes a choice with only playback enabled");
+        var unresolved = await FeiNiuPlaybackStore.ResolveTargetsAsync(database, [playbackOnly], 0, 1, default);
+        Check(unresolved.Targets.Count == 0 && unresolved.ChoiceSourceIds.SequenceEqual([sourceId]),
+            "ambiguous local playback publishes a choice for the affected source with only playback enabled");
         Check(!await FeiNiuPlaybackStore.RecordTargetChoiceAsync(database, playbackOnly, 1, default) &&
             !await FeiNiuPlaybackStore.RecordTargetChoiceAsync(database, playbackOnly, 11, default),
             "choice is deduplicated and direct eligible remote versions need no choice");

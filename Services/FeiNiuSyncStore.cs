@@ -19,10 +19,13 @@ public sealed record FeiNiuSyncStatus(bool IsBusy = false, DateTime? LastSuccess
     int PlaybackPending = 0, int PlaybackUncertain = 0, int PlaybackUnsent = 0, int SourceId = 0);
 
 public sealed record FeiNiuLocalPlaylist(int Id, string Name, bool IsBound,
-    PlaylistCreationOrigin CreationOrigin = PlaylistCreationOrigin.Local, bool IsPendingCreate = false, string? RemoteGuid = null);
+    PlaylistCreationOrigin CreationOrigin = PlaylistCreationOrigin.Local, bool IsPendingCreate = false, string? RemoteGuid = null,
+    string Disambiguator = "");
 public sealed record FeiNiuPlaylistPreview(IReadOnlyList<string> LocalTracks, IReadOnlyList<string> RemoteTracks);
-public sealed record FeiNiuRemotePlaylist(string Guid, string Name, bool IsBound, bool IsOwned, bool IsEditable, bool CanPair = true);
-public sealed record FeiNiuSyncPlaylists(IReadOnlyList<FeiNiuLocalPlaylist> Local, IReadOnlyList<FeiNiuRemotePlaylist> Remote);
+public sealed record FeiNiuRemotePlaylist(string Guid, string Name, bool IsBound, bool IsOwned, bool IsEditable, bool CanPair = true,
+    string Disambiguator = "");
+public sealed record FeiNiuSyncPlaylists(IReadOnlyList<FeiNiuLocalPlaylist> Local, IReadOnlyList<FeiNiuRemotePlaylist> Remote,
+    string AccountKey = "");
 public sealed record FeiNiuTrackChoice(string Guid, string Name);
 public sealed record FeiNiuSyncIssue(long Id, string Kind, string Title, bool CanKeepLocal, bool CanUseRemote, bool CanRetry,
     int SongId = 0, int LocalPlaylistId = 0, string? RemoteGuid = null);

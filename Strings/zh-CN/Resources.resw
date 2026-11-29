@@ -3215,6 +3215,9 @@ SHA-256：{5}
   <data name="FeiNiuSyncReadOnlyPlaylistName" xml:space="preserve">
     <value>{0}（只读）</value>
   </data>
+  <data name="FeiNiuSyncRemotePlaylistPermissionPending" xml:space="preserve">
+    <value>{0}（编辑权限待确认）</value>
+  </data>
   <data name="FeiNiuSyncPublishPlaylist" xml:space="preserve">
     <value>发布到飞牛</value>
   </data>
@@ -3226,6 +3229,9 @@ SHA-256：{5}
   </data>
   <data name="FeiNiuSyncBindingPreview" xml:space="preserve">
     <value>本机「{0}」&#10;{1}&#10;&#10;飞牛音乐「{2}」&#10;{3}</value>
+  </data>
+  <data name="FeiNiuSyncPreviewPermissionPending" xml:space="preserve">
+    <value>飞牛未确认编辑权限。确认配对后，可能尝试添加符合条件的歌曲。</value>
   </data>
   <data name="FeiNiuSyncNoTracks" xml:space="preserve">
     <value>无曲目</value>

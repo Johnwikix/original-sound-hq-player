@@ -22,7 +22,7 @@ public sealed partial class FeiNiuSyncService
         SemaphoreSlim? acquiredAccountGate = null;
         try
         {
-            var run = await OpenPlaylistRunAsync(worker, token).ConfigureAwait(false);
+            var run = await OpenSyncRunAsync(worker, token).ConfigureAwait(false);
             var accountGate = GetAccountGate(run.Settings.AccountKey);
             await accountGate.WaitAsync(token).ConfigureAwait(false);
             acquiredAccountGate = accountGate;

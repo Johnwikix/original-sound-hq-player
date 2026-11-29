@@ -3213,6 +3213,9 @@ See the log for full details.</value></data>
   <data name="FeiNiuSyncReadOnlyPlaylistName" xml:space="preserve">
     <value>{0} (read-only)</value>
   </data>
+  <data name="FeiNiuSyncRemotePlaylistPermissionPending" xml:space="preserve">
+    <value>{0} (edit permission unconfirmed)</value>
+  </data>
   <data name="FeiNiuSyncPublishPlaylist" xml:space="preserve">
     <value>Publish to FeiNiu</value>
   </data>
@@ -3224,6 +3227,9 @@ See the log for full details.</value></data>
   </data>
   <data name="FeiNiuSyncBindingPreview" xml:space="preserve">
     <value>On this device — {0}&#10;{1}&#10;&#10;In FeiNiu Music — {2}&#10;{3}</value>
+  </data>
+  <data name="FeiNiuSyncPreviewPermissionPending" xml:space="preserve">
+    <value>FeiNiu has yet to confirm edit permission. After you confirm the pairing, the app may try to add eligible songs.</value>
   </data>
   <data name="FeiNiuSyncNoTracks" xml:space="preserve">
     <value>No songs</value>

@@ -100,7 +100,7 @@ internal sealed class FeiNiuPlaybackBridge(AppState state, PlaybackCoordinator c
             var resolution = await FeiNiuPlaybackStore.ResolveTargetsAsync(database.GetDbConnection(),
                 occurrence.Connections, occurrence.SourceId, occurrence.MusicId, _stop.Token);
             occurrence.Targets = resolution.Targets;
-            if (resolution.ChoiceAdded) sync.RequestSync();
+            foreach (int sourceId in resolution.ChoiceSourceIds) sync.RequestPlaybackSync(sourceId);
         }
         finally
         {
@@ -184,21 +184,20 @@ internal sealed class FeiNiuPlaybackBridge(AppState state, PlaybackCoordinator c
     private async Task EnqueueAsync(Occurrence occurrence)
     {
         var db = database.GetDbConnection();
-        bool changed = false;
         long now = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
         foreach (var target in occurrence.Targets)
         {
             var settings = target.Settings;
             if (!sync.IsPlaybackRouteCurrent(settings)) continue;
-            changed |= await FeiNiuPlaybackStore.EnqueueAsync(db, new()
+            bool added = await FeiNiuPlaybackStore.EnqueueAsync(db, new()
             {
                 EventId = FeiNiuPlaybackStore.EventKey(occurrence.EventId, settings.AccountKey),
                 RunId = _runId, SourceId = settings.SourceId, AccountKey = settings.AccountKey,
                 ConfigurationRevision = settings.Revision, MusicId = occurrence.MusicId, TrackGuid = target.TrackGuid,
                 OccurredAt = occurrence.OccurredAt, EnqueuedAt = now
             }, CancellationToken.None);
+            if (added) sync.RequestPlaybackSync(settings.SourceId);
         }
-        if (changed) sync.RequestSync();
     }
 
     private async Task DrainAsync(FeiNiuSyncSettings settings, WebDavSource source, FeiNiuIdentity identity, CancellationToken token)

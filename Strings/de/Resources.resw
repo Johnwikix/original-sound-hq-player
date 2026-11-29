@@ -3213,6 +3213,9 @@ Vollständige Details stehen im Protokoll.</value></data>
   <data name="FeiNiuSyncReadOnlyPlaylistName" xml:space="preserve">
     <value>{0} (schreibgeschützt)</value>
   </data>
+  <data name="FeiNiuSyncRemotePlaylistPermissionPending" xml:space="preserve">
+    <value>{0} (Bearbeitungsrechte noch ungeklärt)</value>
+  </data>
   <data name="FeiNiuSyncPublishPlaylist" xml:space="preserve">
     <value>In FeiNiu veröffentlichen</value>
   </data>
@@ -3224,6 +3227,9 @@ Vollständige Details stehen im Protokoll.</value></data>
   </data>
   <data name="FeiNiuSyncBindingPreview" xml:space="preserve">
     <value>Auf diesem Gerät — {0}&#10;{1}&#10;&#10;In FeiNiu Music — {2}&#10;{3}</value>
+  </data>
+  <data name="FeiNiuSyncPreviewPermissionPending" xml:space="preserve">
+    <value>FeiNiu hat die Bearbeitungsrechte noch nicht bestätigt. Nach dem Verknüpfen kann versucht werden, passende Titel hinzuzufügen.</value>
   </data>
   <data name="FeiNiuSyncNoTracks" xml:space="preserve">
     <value>Keine Titel</value>

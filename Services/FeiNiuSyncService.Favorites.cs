@@ -31,7 +31,8 @@ public sealed partial class FeiNiuSyncService
         }).ConfigureAwait(false);
 
         bool changed = false;
-        int writes = 0;
+        int attempts = 0;
+        bool wrote = false;
         var pairByTrack = pairs.Values.ToDictionary(pair => pair.TrackGuid, StringComparer.Ordinal);
         foreach (var group in tracks.GroupBy(track => track.SongId))
         {
@@ -69,17 +70,19 @@ public sealed partial class FeiNiuSyncService
                 explicitChange ? localLoved : remoteChanged ? remoteLoved : baseLoved;
             if (desired != remoteLoved)
             {
-                if (writes == 32) { RequestSync(run.Source.Id); break; }
+                if (attempts == 32) { RequestSync(run.Source.Id); break; }
                 string expected = remoteLoved ? "1" : "0";
                 string value = desired ? "1" : "0";
                 if (!await MarkAttemptAsync(run, "Favorite", songId, track.TrackGuid, local.Title, expected, value,
                     db => IsCurrentFavorite(db, run, track, local)).ConfigureAwait(false)) continue;
+                attempts++;
                 try
                 {
                     await _api.SetFavoriteAsync(run.Source, run.Settings.AccountKey, track.TrackGuid, desired, run.Token).ConfigureAwait(false);
-                    writes++;
+                    wrote = true;
                 }
-                catch (FeiNiuSyncException error) when (error.Failure is FeiNiuSyncFailure.Forbidden or FeiNiuSyncFailure.Rejected)
+                catch (FeiNiuSyncException error) when (error.Failure is FeiNiuSyncFailure.Forbidden or
+                    FeiNiuSyncFailure.Rejected or FeiNiuSyncFailure.NotFound)
                 {
                     await SaveIssueAsync(run, "Favorite", songId, track.TrackGuid, local.Title).ConfigureAwait(false);
                 }
@@ -98,7 +101,9 @@ public sealed partial class FeiNiuSyncService
                 {
                     if (local.HasRemoteOrigin)
                     {
-                        db.Execute("DELETE FROM FeiNiuFavoriteOrigin WHERE MusicId=? AND AccountKey=?", track.MusicId, run.Scope);
+                        db.Execute("""
+                            DELETE FROM FeiNiuFavoriteOrigin WHERE AccountKey=? AND MusicId IN(SELECT Id FROM Music WHERE SongId=?)
+                            """, run.Scope, songId);
                         db.Execute("INSERT OR IGNORE INTO FeiNiuFavoriteOrigin(MusicId,AccountKey) VALUES(?,?)",
                             peerFavorite.MusicId, peerFavorite.AccountKey);
                     }
@@ -124,7 +129,7 @@ public sealed partial class FeiNiuSyncService
             }).ConfigureAwait(false);
         }
 
-        if (writes != 0) RequestSync(run.Source.Id);
+        if (wrote) RequestSync(run.Source.Id);
         return changed;
     }
 
