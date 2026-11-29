@@ -1,4 +1,5 @@
 using System.Numerics;
+using System.Reflection;
 using AnimatedWin2dControls.Controls.AnimatedLyricsLineControl;
 using AnimatedWin2dControls.Controls.AnimatedLyricsLineControl.Advance;
 using AnimatedWin2dControls.Enums;
@@ -6,6 +7,8 @@ using AnimatedWin2dControls.Interop;
 using Microsoft.Graphics.Canvas;
 using Microsoft.Graphics.Canvas.Text;
 using Microsoft.UI;
+using Windows.Graphics.DirectX;
+using WinRT;
 using Windows.UI;
 
 internal static class GlyphClusterChecks
@@ -35,6 +38,7 @@ internal static class GlyphClusterChecks
         if (failures.Count > 0)
             throw new InvalidOperationException(string.Join(Environment.NewLine, failures));
         CheckLongLine(creator);
+        CheckHdrRetirement(creator);
     }
 
     private static void Verify(ICanvasResourceCreator creator, string text, int start, int count, int maxWidth, bool italic, bool ligature)
@@ -209,6 +213,96 @@ internal static class GlyphClusterChecks
 
         Check(line.PrimaryGlyphClusters.Count == 0 && line.CachedFill is null && line.PrimaryTextLayout is null,
             "retiring a long row must release its glyph masks and layout resources");
+    }
+
+    private static void CheckHdrRetirement(ICanvasResourceCreator creator)
+    {
+        const BindingFlags privateInstance = BindingFlags.Instance | BindingFlags.NonPublic;
+        var haloField = typeof(RenderLyricsChar).GetField("_hdrHalo", privateInstance)!;
+        var glowField = typeof(RenderLyricsChar).GetField("_hdrGlow", privateInstance)!;
+        var line = new RenderLyricsLine();
+        line.LoadFromLyricLine(CreateLine("у\u0301"), 10000);
+        using var target = new CanvasRenderTarget(creator, Width, Height, 144,
+            DirectXPixelFormat.R16G16B16A16Float, CanvasAlphaMode.Premultiplied);
+        var renderer = new LyricsLineRenderer
+        {
+            Line = line, IsPlaying = true, IsScaleEnabled = true, CurrentProgressMs = 9500,
+            WordByWordEffectMode = WordByWordEffectMode.Always,
+        };
+        var setColor = typeof(LyricsLineRenderer).GetMethod("SetPlaybackColor", privateInstance)!
+            .CreateDelegate<Action<PlaybackHdrColor, double>>(renderer);
+        setColor(PlaybackHdrColor.FromNits(200, 600), 7);
+        try
+        {
+            using var format = new CanvasTextFormat
+            {
+                FontFamily = Font, FontSize = 70, FontStyle = Windows.UI.Text.FontStyle.Italic,
+            };
+            line.PrimaryPosition = new Vector2(100, 140);
+            line.RecreateTextLayout(creator, 70, 0, Font, 620, 260, CanvasHorizontalAlignment.Left, format);
+            line.RecreateRenderChars(0);
+            line.EnsureCaches(creator, 0);
+            var character = line.PrimaryRenderChars[0];
+            line.PlayedPrimaryOpacityTransition.JumpTo(1);
+            line.UnplayedPrimaryOpacityTransition.JumpTo(1);
+            character.ScaleTransition.JumpTo(1.3);
+            character.FloatTransition.JumpTo(-25);
+            character.GlowTransition.JumpTo(7);
+            character.ProgressPlayed = 1;
+
+            var first = Draw();
+            Check(first.Any(value => value != 0), "HDR glyph lifetime fixture must paint scaled and floated native pixels.");
+            var halo = Reference(haloField, character);
+            var glow = Reference(glowField, character);
+
+            line.DisposeGlyphClusterMasks();
+            line.DisposeGlyphClusterMasks();
+            Check(haloField.GetValue(character) is null && glowField.GetValue(character) is null,
+                "Retiring the glyph cache must sever the retained HDR effect references.");
+            CheckDisposed(halo);
+            CheckDisposed(glow);
+
+            var restored = Draw();
+            Check(first.AsSpan().SequenceEqual(restored),
+                "The 144-DPI glyph, overhang, and HDR halo must match after mask retirement and recreation.");
+            Check(!ReferenceEquals(halo, Reference(haloField, character)) && !ReferenceEquals(glow, Reference(glowField, character)),
+                "Drawing a retired HDR glyph must own fresh native effect references.");
+        }
+        finally
+        {
+            renderer.ClearSharedResources();
+            line.DisposeCaches();
+            line.DisposeTextGeometry();
+            line.DisposeTextLayout();
+        }
+
+        byte[] Draw()
+        {
+            using (var drawing = target.CreateDrawingSession())
+            {
+                drawing.Clear(Colors.Transparent);
+                drawing.EffectBufferPrecision = CanvasBufferPrecision.Precision16Float;
+                using var scope = CanvasDrawingSessionScope.Borrow(drawing);
+                renderer.Draw(target, scope.Context);
+            }
+            return target.GetPixelBytes();
+        }
+
+        static IObjectReference Reference(FieldInfo field, RenderLyricsChar character)
+        {
+            object owner = field.GetValue(character)
+                ?? throw new InvalidOperationException("HDR glyph and halo must lazily retain their native effects.");
+            var reference = (IObjectReference)owner.GetType().GetProperty("Reference")!.GetValue(owner)!;
+            Check(reference.ThisPtr != 0, "A drawn HDR glyph must own a live native effect reference.");
+            return reference;
+        }
+
+        static void CheckDisposed(IObjectReference reference)
+        {
+            try { _ = reference.ThisPtr; }
+            catch (ObjectDisposedException) { return; }
+            throw new InvalidOperationException("Retiring the HDR glyph must dispose the owned COM reference.");
+        }
     }
 
     // A per-cluster effect can sample an antialiased edge slightly differently than a single DrawTextLayout.

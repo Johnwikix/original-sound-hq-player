@@ -11,6 +11,7 @@ using Microsoft.UI.Xaml;
 using System;
 using System.Collections.Generic;
 using System.Numerics;
+using System.Threading;
 using Windows.Foundation;
 using Windows.UI;
 
@@ -25,9 +26,8 @@ namespace WinUIMusicPlayer.DesktopLyrics
     /// 数据经 <see cref="IDesktopLyricsRenderer"/> 的 Set* 由宿主窗口推送（总线转发零改动）。
     /// 无描边（共享库描边入口恒传 0）；可读性三重保障：环境自适应取色（按背景切黑/白文字色）+
     /// 文字色反相的软阴影（主文本复用共享库的字形遮罩，发音和译文各用整行遮罩）。
-    /// 线程模型：CanvasAnimatedControl 的 Update/Draw 在渲染线程回调，Set* 在 UI 线程调用；
-    /// 与 LyricsRenderCoordinator 相同，仅依赖字段原子赋值传递状态，不持锁
-    /// （Set* 只写字段/标志，Win2D 资源的全部创建与释放都在 Update/Draw 回调内）。
+    /// UI 线程发布设置快照，CanvasAnimatedControl 在更新帧消费。
+    /// Win2D 资源由渲染线程持有，关闭和设备重建通过同一屏障等待渲染操作结束。
     /// </summary>
     public sealed class CanvasLyricsRenderer : IDesktopLyricsRenderer
     {
@@ -85,8 +85,14 @@ namespace WinUIMusicPlayer.DesktopLyrics
         private double _scaleFactor = 1.10;
         private double _shadowAmount = 50;
         private bool _disposed;
+        private StyleSnapshot? _pendingStyle;
 
-        // 反相软阴影（渲染线程持有，随行重建创建/释放，见 RebuildLine/DisposeCurrentLine）。
+        private sealed class StyleSnapshot(DesktopLyricsStyle value)
+        {
+            public DesktopLyricsStyle Value { get; } = value;
+        }
+
+        // 反相软阴影按需创建，随当前行或阴影设置释放。
         private ShadowMask? _primaryShadow;
         private ShadowMask? _secondaryShadow;
         private ShadowMask? _pronunciationShadow;
@@ -148,27 +154,53 @@ namespace WinUIMusicPlayer.DesktopLyrics
 
         public UIElement Content => _canvas;
 
-        public void SetStyle(DesktopLyricsStyle style)
+        public void SetStyle(DesktopLyricsStyle style) => Volatile.Write(ref _pendingStyle, new StyleSnapshot(style));
+
+        private void ApplyStyle(DesktopLyricsStyle style)
         {
-            _fontSize = Math.Clamp(style.FontSize, 8, 300);
-            _fontFamily = string.IsNullOrEmpty(style.FontFamily) ? DefaultFontFamily : style.FontFamily;
+            double fontSize = Math.Clamp(style.FontSize, 8, 300);
+            string fontFamily = string.IsNullOrEmpty(style.FontFamily) ? DefaultFontFamily : style.FontFamily;
+            int fontWeight = Math.Clamp(style.FontWeight, 100, 900);
+            double threshold = Math.Clamp(style.LongSyllableThreshold, 0, 5000);
+            double glow = Math.Clamp(style.GlowAmount, 0, 10);
+            double lift = Math.Clamp(style.CharFloatAmount, 0, 10);
+            double scale = Math.Clamp(style.CharScaleAmount, 50, 150) / 100.0;
+            double shadow = style.ShadowAmount > 0 ? Math.Min(style.ShadowAmount, 100) : 0;
+            // Zero disables these effects instead of requesting the animator's defaults.
+            bool glowEnabled = style.Glow && glow > 0;
+            bool liftEnabled = style.CharFloat && lift > 0;
+            bool scaleEnabled = style.CharScale && double.IsFinite(scale) && scale != 1;
+
+            // Animations restart on settings changes, while color and shadow can update the existing masks.
+            _layoutDirty |= fontSize != _fontSize || fontFamily != _fontFamily || fontWeight != _fontWeight
+                || _showTranslation != style.ShowTranslation || _showPronunciation != style.ShowPronunciation
+                || _wordByWordEffectMode != style.WordByWordEffectMode
+                || glowEnabled != _glow || liftEnabled != _charFloat || scaleEnabled != _charScale
+                || (glowEnabled && glow != _glowAmountPx) || (liftEnabled && lift != _floatAmountPx)
+                || (scaleEnabled && scale != _scaleFactor) || ((glowEnabled || scaleEnabled) && threshold != _longSyllableThreshold);
+
+            _fontSize = fontSize;
+            _fontFamily = fontFamily;
             _color = style.Color;
-            _fontWeight = Math.Clamp(style.FontWeight, 100, 900);
+            _fontWeight = fontWeight;
             _showTranslation = style.ShowTranslation;
             _showPronunciation = style.ShowPronunciation;
             _wordByWordEffectMode = style.WordByWordEffectMode;
-            _longSyllableThreshold = Math.Clamp(style.LongSyllableThreshold, 0, 5000);
-            _glowAmountPx = Math.Clamp(style.GlowAmount, 0, 10);
-            _floatAmountPx = Math.Clamp(style.CharFloatAmount, 0, 10);
-            _scaleFactor = Math.Clamp(style.CharScaleAmount, 50, 150) / 100.0;
-            // The desktop sliders use zero for no glow or lift. Pass the same effective
-            // switches to the animator, which otherwise applies its line-height defaults.
-            _glow = style.Glow && _glowAmountPx > 0;
-            _charFloat = style.CharFloat && _floatAmountPx > 0;
-            _charScale = style.CharScale && double.IsFinite(_scaleFactor) && _scaleFactor != 1;
-            _shadowAmount = Math.Clamp(style.ShadowAmount, 0, 100);
-            // 字体、辅助行和阴影资源在下一帧随行重建。
-            _layoutDirty = true;
+            _longSyllableThreshold = threshold;
+            _glowAmountPx = glow;
+            _floatAmountPx = lift;
+            _scaleFactor = scale;
+            _glow = glowEnabled;
+            _charFloat = liftEnabled;
+            _charScale = scaleEnabled;
+
+            bool releaseShadow = _shadowAmount > 0 && shadow <= 0;
+            _shadowAmount = shadow;
+            if (releaseShadow)
+            {
+                try { DisposeShadowResources(); }
+                finally { _currentLine?.DisposeGlyphClusterShadows(); }
+            }
         }
 
         public void SetLyrics(IList<LyricLine>? lyrics)
@@ -219,9 +251,9 @@ namespace WinUIMusicPlayer.DesktopLyrics
                 {
                     lock (_renderGate)
                     {
-                        DisposeCurrentLine();
-                        _lineRenderer.Line = null;
                         _lyrics = null;
+                        Interlocked.Exchange(ref _pendingStyle, null);
+                        DisposeCurrentLine();
                     }
                 }
                 finally { _canvas.RemoveFromVisualTree(); }
@@ -255,6 +287,9 @@ namespace WinUIMusicPlayer.DesktopLyrics
         {
             try
             {
+                if (Volatile.Read(ref _pendingStyle) is not null && Interlocked.Exchange(ref _pendingStyle, null) is { } style)
+                    ApplyStyle(style.Value);
+
                 if (_lyricsChanged)
                 {
                     DisposeCurrentLine();
@@ -283,7 +318,8 @@ namespace WinUIMusicPlayer.DesktopLyrics
                 }
                 double currentTimeMs = _internalTimeMs - _offsetMs;
 
-                int newIndex = FindCurrentLineIndex(currentTimeMs);
+                var lyrics = _lyrics;
+                int newIndex = FindCurrentLineIndex(lyrics, currentTimeMs);
                 bool lineChanged = newIndex != _currentIndex;
                 _currentIndex = newIndex;
 
@@ -291,7 +327,7 @@ namespace WinUIMusicPlayer.DesktopLyrics
                 double height = _canvas.Size.Height;
                 bool sizeChanged = Math.Abs(width - _lastLayoutWidth) > 0.5 || Math.Abs(height - _lastLayoutHeight) > 0.5;
                 if (_layoutDirty || lineChanged || sizeChanged)
-                    RebuildLine(sender, newIndex, width, height);
+                    RebuildLine(sender, newIndex >= 0 ? lyrics![newIndex] : null, width, height);
 
                 // 逐字动效（发光/字浮/字缩）、逐字符"正在播放"标记与透明度过渡统一交给
                 // LyricsAnimator 驱动（触发语义与主界面一致）：单元素列表 = 当前播放行。
@@ -428,7 +464,7 @@ namespace WinUIMusicPlayer.DesktopLyrics
         }
 
         /// <summary>重建当前行的数据与 Win2D 布局资源（切行/样式/尺寸/设备重建时调用）。</summary>
-        private void RebuildLine(ICanvasResourceCreator resourceCreator, int index, double width, double height)
+        private void RebuildLine(ICanvasResourceCreator resourceCreator, LyricLine? source, double width, double height)
         {
             DisposeCurrentLine();
             _lastLayoutWidth = width;
@@ -441,16 +477,17 @@ namespace WinUIMusicPlayer.DesktopLyrics
                 return;
             }
             _layoutDirty = false;   // 尺寸有效，本次布局已消费脏标记
-            if (index < 0 || _lyrics is null || index >= _lyrics.Count) return;
+            if (source is null) return;
 
             try
             {
                 var line = new RenderLyricsLine();
                 _currentLine = line;
-                line.LoadFromLyricLine(_lyrics[index], _lyrics[index].EndMs);
+                line.LoadFromLyricLine(source, source.EndMs);
+                _renderLineList.Add(line);
                 LyricsLayoutManager.MeasureAndArrange(
                     resourceCreator,
-                    [line],
+                    _renderLineList,
                     (int)_fontSize,
                     _showTranslation ? (int)(_fontSize * 0.7) : 0,   // 0 = 不建翻译布局（ShowTranslation 关）
                     _fontFamily,
@@ -465,8 +502,6 @@ namespace WinUIMusicPlayer.DesktopLyrics
                 line.PlayedPrimaryOpacityTransition.Start(1.0);
                 line.UnplayedPrimaryOpacityTransition.Start(1.0);
                 line.SecondaryOpacityTransition.Start(SecondaryOpacity);
-                RebuildShadowResources(resourceCreator);
-                _renderLineList.Add(line);
                 _lineJustRebuilt = true;
             }
             catch (ObjectDisposedException)
@@ -540,15 +575,6 @@ namespace WinUIMusicPlayer.DesktopLyrics
 
         // ── 反相软阴影 ───────────────────────────────────────────────────────
 
-        private void RebuildShadowResources(ICanvasResourceCreator resourceCreator)
-        {
-            var line = _currentLine;
-            if (line is null || _shadowAmount <= 0) return;
-
-            _pronunciationShadow = CreateAuxiliaryShadow(resourceCreator, line.PronunciationLayer);
-            _secondaryShadow = CreateAuxiliaryShadow(resourceCreator, line.TranslationLayer);
-        }
-
         private static ShadowMask? CreateAuxiliaryShadow(ICanvasResourceCreator resourceCreator, RenderLyricsAuxiliaryLayer layer)
         {
             if (layer.Layout is not { } layout) return null;
@@ -575,6 +601,12 @@ namespace WinUIMusicPlayer.DesktopLyrics
             bool useGlyphMasks = _lineRenderer.PrepareGlyphEffects(resourceCreator);
             if (!useGlyphMasks && line.CachedFill is { } mask)
                 _primaryShadow ??= new ShadowMask(mask, ownsSource: false);
+            var secondaryShadow = line.TranslationLayer.Reveal.Value > 0.001
+                ? _secondaryShadow ??= CreateAuxiliaryShadow(resourceCreator, line.TranslationLayer)
+                : null;
+            var pronunciationShadow = line.PronunciationLayer.Reveal.Value > 0.001
+                ? _pronunciationShadow ??= CreateAuxiliaryShadow(resourceCreator, line.PronunciationLayer)
+                : null;
 
             var (baseAlpha, extraAlpha) = DesktopLyricsShadow.SplitStrength(shadowAmount);
             for (int pass = 0; pass < 2; pass++)
@@ -587,10 +619,8 @@ namespace WinUIMusicPlayer.DesktopLyrics
                 else
                     _primaryShadow?.Draw(ds, color);
 
-                if (line.TranslationLayer.Reveal.Value > 0.001)
-                    _secondaryShadow?.Draw(ds, color);
-                if (line.PronunciationLayer.Reveal.Value > 0.001)
-                    _pronunciationShadow?.Draw(ds, color);
+                secondaryShadow?.Draw(ds, color);
+                pronunciationShadow?.Draw(ds, color);
             }
         }
 
@@ -611,9 +641,8 @@ namespace WinUIMusicPlayer.DesktopLyrics
         }
 
         /// <summary>二分查找当前行（StartMs &lt;= t 的最后一行；间隙期保持上一行，与文本渲染器行为一致）。</summary>
-        private int FindCurrentLineIndex(double effectiveMs)
+        private static int FindCurrentLineIndex(List<LyricLine>? lyrics, double effectiveMs)
         {
-            var lyrics = _lyrics;
             if (lyrics is null || lyrics.Count == 0) return -1;
 
             int lo = 0, hi = lyrics.Count - 1;

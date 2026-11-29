@@ -72,26 +72,46 @@ public readonly unsafe ref struct CanvasDrawContext
     public void DrawImage(ICanvasImage image, Vector2 offset)
     {
         using var source = new CanvasInterfaceReference<ICanvasImage>(image);
-        ExceptionHelpers.ThrowExceptionForHR(((delegate* unmanaged[Stdcall]<nint, nint, Vector2, int>)Method(10))(_session, source.GetAbi(), offset));
+        DrawImage(source.GetAbi(), offset);
         GC.KeepAlive(image);
     }
+
+    internal void DrawImage(nint imageAbi, Vector2 offset)
+        => ExceptionHelpers.ThrowExceptionForHR(((delegate* unmanaged[Stdcall]<nint, nint, Vector2, int>)Method(10))(_session, imageAbi, offset));
 
     /// <summary>Draws an image source rectangle into a destination rectangle.</summary>
     public void DrawImage(ICanvasImage image, Rect destination, Rect sourceRectangle)
     {
         using var source = new CanvasInterfaceReference<ICanvasImage>(image);
-        ExceptionHelpers.ThrowExceptionForHR(((delegate* unmanaged[Stdcall]<nint, nint, RectAbi, RectAbi, int>)Method(15))(
-            _session, source.GetAbi(), new(destination), new(sourceRectangle)));
+        DrawImage(source.GetAbi(), destination, sourceRectangle);
         GC.KeepAlive(image);
     }
+
+    internal void DrawImage(nint imageAbi, Rect destination, Rect sourceRectangle)
+        => ExceptionHelpers.ThrowExceptionForHR(((delegate* unmanaged[Stdcall]<nint, nint, RectAbi, RectAbi, int>)Method(15))(
+            _session, imageAbi, new(destination), new(sourceRectangle)));
 
     /// <summary>Draws an image rectangle with opacity.</summary>
     public void DrawImage(ICanvasImage image, Rect destination, Rect sourceRectangle, float opacity)
     {
         using var source = new CanvasInterfaceReference<ICanvasImage>(image);
-        ExceptionHelpers.ThrowExceptionForHR(((delegate* unmanaged[Stdcall]<nint, nint, RectAbi, RectAbi, float, int>)Method(18))(
-            _session, source.GetAbi(), new(destination), new(sourceRectangle), opacity));
+        DrawImage(source.GetAbi(), destination, sourceRectangle, opacity);
         GC.KeepAlive(image);
+    }
+
+    internal void DrawImage(nint imageAbi, Rect destination, Rect sourceRectangle, float opacity)
+        => ExceptionHelpers.ThrowExceptionForHR(((delegate* unmanaged[Stdcall]<nint, nint, RectAbi, RectAbi, float, int>)Method(18))(
+            _session, imageAbi, new(destination), new(sourceRectangle), opacity));
+
+    // The owner disposes this interface reference before disposing the retained shader.
+    internal static IObjectReference RetainImageReference(ICanvasImage image)
+    {
+        nint pointer = MarshalInterface<ICanvasImage>.FromManaged(image);
+        try { return ObjectReference<WinRT.Interop.IUnknownVftbl>.Attach(ref pointer)!; }
+        finally
+        {
+            if (pointer != 0) Marshal.Release(pointer);
+        }
     }
 
     /// <summary>Fills a rectangle with a color.</summary>
