@@ -4,6 +4,7 @@ using H.NotifyIcon.EfficiencyMode;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Microsoft.UI;
+using Microsoft.UI.Dispatching;
 using Microsoft.UI.Windowing;
 using Microsoft.UI.Xaml;
 using System;
@@ -18,6 +19,7 @@ using WinUIEx;
 using WinUIMusicPlayer.Helper;
 using WinUIMusicPlayer.Model;
 using WinUIMusicPlayer.Services;
+using WinUIMusicPlayer.State;
 using WinUIMusicPlayer.Taskbar;
 using WinUIMusicPlayer.Utils;
 using WinUIMusicPlayer.View;
@@ -40,7 +42,12 @@ namespace WinUIMusicPlayer
         private UISettings uiSettings;
         private IntPtr defaultWndProc;
         private WindowHelper.WndProcDelegate newWndProcDelegate;
-        private TaskbarHelper _taskbarHelper;
+        private TaskbarHelper? _taskbarHelper;
+        private readonly PlaybackState _playbackState;
+        private readonly DispatcherQueueHandler _updateTaskbarProgress;
+        private bool _taskbarButtonCreated;
+        private bool _taskbarProgressQueued;
+        private bool _disposed;
         private Controls.NotifyIconControl? _notifyIconControl;
         private ILogger<MainWindow> _logger;
         private readonly object _trimLock = new();
@@ -49,8 +56,15 @@ namespace WinUIMusicPlayer
         public MainWindow()
         {
             InitializeComponent();
+            _logger = App.GetLogger<MainWindow>();
+            _playbackState = ViewModel.State.Playback;
+            _updateTaskbarProgress = UpdateTaskbarProgress;
             WindowBackground.LoadFailed += OnWindowBackgroundLoadFailed;
             AppData.HWnd = WinRT.Interop.WindowNative.GetWindowHandle(this);
+            // 还原最大化状态可能显示窗口，需先接收任务栏按钮创建通知。
+            newWndProcDelegate = new WindowHelper.WndProcDelegate(NewWindowProc);
+            defaultWndProc = WindowHelper.GetWindowLongPtr(AppData.HWnd, WindowHelper.GWLP_WNDPROC);
+            WindowHelper.SetWindowLongPtr(AppData.HWnd, WindowHelper.GWLP_WNDPROC, System.Runtime.InteropServices.Marshal.GetFunctionPointerForDelegate(newWndProcDelegate));
             SetWindow();
             AppWindow.TitleBar.PreferredTheme = TitleBarTheme.UseDefaultAppMode;
             AppWindow.TitleBar.ExtendsContentIntoTitleBar = true;
@@ -60,12 +74,10 @@ namespace WinUIMusicPlayer
             {
                 overlapped.SetBorderAndTitleBar(hasBorder: true, hasTitleBar: false);
             }
-            _logger = App.GetLogger<MainWindow>();
             _hdrDisplay = new PlaybackHdrDisplay(AppWindow, DispatcherQueue, ViewModel.SetPlaybackHdrDisplay,
                 ex => _logger.LogDebug(ex, "Playback HDR display information unavailable"));
             ViewModel.PropertyChanged += OnPlaybackHdrPreferenceChanged;
             _hdrDisplay.SetEnabled(ViewModel.PlaybackHdrEnabled);
-            this.Activated += MainWindow_Activated;
             themeStyleHelper = new ThemeStyleHelper(this, AppWindow);
             themeStyleHelper.ThemeChanged += (s, e) => themeChanged?.Invoke(this, EventArgs.Empty);
             themeStyleHelper.StyleChanged += (s, e) => styleChanged?.Invoke(this, EventArgs.Empty);
@@ -73,19 +85,8 @@ namespace WinUIMusicPlayer
             InitializeApp();
             this.AppWindow.Closing += AppWindow_Closing;
             this.AppWindow.Changed += AppWindow_Changed;
-            // 原生窗口过程仅处理全局快捷键。
-            newWndProcDelegate = new WindowHelper.WndProcDelegate(NewWindowProc);
-            defaultWndProc = WindowHelper.GetWindowLongPtr(AppData.HWnd, WindowHelper.GWLP_WNDPROC);
-            WindowHelper.SetWindowLongPtr(AppData.HWnd, WindowHelper.GWLP_WNDPROC, System.Runtime.InteropServices.Marshal.GetFunctionPointerForDelegate(newWndProcDelegate));
             uiSettings = new UISettings();
             uiSettings.ColorValuesChanged += UiSettings_ColorValuesChanged;
-        }
-
-        private void MainWindow_Activated(object sender, WindowActivatedEventArgs args)
-        {
-            // 桌面歌词的详情页隐藏不看激活/焦点状态，仅由 AppWindow_Changed 的可见性变化驱动。
-            if (!App.Services.GetRequiredService<AppViewModel>().IsInitialized) return;
-            InitializeTaskbarHelper();
         }
 
         // 仅在 OverlappedPresenterState.Restored(普通窗口)时刷新此基准；
@@ -131,8 +132,11 @@ namespace WinUIMusicPlayer
             // 失焦、最小化到任务栏时窗口仍存在，AppWindow.IsVisible 保持 true，不恢复歌词。
             // 最小化只改 Presenter 状态不触发 DidVisibilityChange，无需单独处理。
             if (App.Services.GetRequiredService<AppViewModel>().IsInitialized && args.DidVisibilityChange)
+            {
                 App.Services.GetRequiredService<DesktopLyrics.DesktopLyricsViewModel>().IsMainWindowShown =
                     sender.IsVisible;
+                if (sender.IsVisible) QueueTaskbarProgressUpdate();
+            }
 
             // 状态切换瞬间 DidPositionChange/DidSizeChange 会先于 DidPresenterChange 到达,
             // 此时 op.State 仍是旧值(Restored), 但 AppWindow.Position/Size 已经是新状态
@@ -192,7 +196,6 @@ namespace WinUIMusicPlayer
                 }
             });
         }
-        // 全局快捷键；激活转发由命名管道接收。
         private IntPtr NewWindowProc(IntPtr hWnd, uint msg, IntPtr wParam, IntPtr lParam)
         {
             try
@@ -203,6 +206,8 @@ namespace WinUIMusicPlayer
                     Helper.GlobalHotKeyHook.TryInvokeAction(id);
                     return IntPtr.Zero;
                 }
+                if (msg != 0 && msg == TaskbarHelper.TaskbarButtonCreatedMessage)
+                    DispatcherQueue.TryEnqueue(OnTaskbarButtonCreated);
                 // 调用默认窗口过程处理其他消息
                 return WindowHelper.CallWindowProc(defaultWndProc, hWnd, msg, wParam, lParam);
             }
@@ -292,28 +297,62 @@ namespace WinUIMusicPlayer
 
         public void InitializeTaskbarHelper()
         {
-            if (!App.Services.GetRequiredService<AppViewModel>().IsInitialized) return;
+            if (_disposed || !_taskbarButtonCreated || !ViewModel.IsInitialized || _taskbarHelper is not null) return;
             try
             {
-                if (_taskbarHelper is null)
+                _taskbarHelper = new TaskbarHelper(AppData.HWnd, App.Services.GetRequiredService<PlaybackCommands>());
+                _taskbarHelper.ErrorOccurred += (_, e) =>
                 {
-                    _taskbarHelper = new TaskbarHelper(AppData.HWnd, App.Services.GetRequiredService<PlaybackCommands>());
-                    _taskbarHelper.ErrorOccurred += (_, e) =>
-                    {
-                        _logger.LogError(e.Exception, "任务栏助手发生错误");
-                    };
-                    _taskbarHelper.InitializeThumbButtons();
-                }
-                else
-                {
-                    _taskbarHelper.RecoverTaskbarHelper();
-                }
+                    _logger.LogError(e.Exception, "任务栏助手发生错误");
+                };
+                _taskbarHelper.InitializeThumbButtons();
+                _playbackState.PropertyChanged += OnTaskbarPlaybackChanged;
+                QueueTaskbarProgressUpdate();
             }
             catch (Exception ex)
             {
+                _taskbarHelper?.Dispose();
+                _taskbarHelper = null;
                 _logger.LogError(ex, "初始化任务栏助手失败");
             }
         }
+
+        private void OnTaskbarButtonCreated()
+        {
+            if (_disposed) return;
+            _taskbarButtonCreated = true;
+            if (_taskbarHelper is null)
+                InitializeTaskbarHelper();
+            else
+            {
+                _taskbarHelper.RecoverTaskbarHelper();
+                QueueTaskbarProgressUpdate();
+            }
+        }
+
+        private void OnTaskbarPlaybackChanged(object? sender, PropertyChangedEventArgs args)
+        {
+            if (args.PropertyName is nameof(PlaybackState.ProgressSlider) or nameof(PlaybackState.ProgressSliderMax)
+                or nameof(PlaybackState.IsPlaying) or nameof(PlaybackState.CurrentPlayingMusic))
+                QueueTaskbarProgressUpdate();
+        }
+
+        private void QueueTaskbarProgressUpdate()
+        {
+            if (_disposed || _taskbarHelper is null || _taskbarProgressQueued) return;
+            // 播放时钟在同一轮 UI 回调内分别发布滑块位置和时长。
+            _taskbarProgressQueued = DispatcherQueue.TryEnqueue(_updateTaskbarProgress);
+        }
+
+        private void UpdateTaskbarProgress()
+        {
+            _taskbarProgressQueued = false;
+            if (_disposed || !AppWindow.IsVisible) return;
+            var playback = _playbackState;
+            double duration = playback.CurrentPlayingMusic is null ? 0 : playback.ProgressSliderMax;
+            _taskbarHelper?.UpdatePlaybackProgress(playback.ProgressSlider, duration, playback.IsPlaying);
+        }
+
         public void ToggleShowHide()
         {
             if (this.Visible)
@@ -340,14 +379,16 @@ namespace WinUIMusicPlayer
 
         private void Dispose(bool dispose)
         {
-            if (dispose)
+            if (dispose && !_disposed)
             {
+                _disposed = true;
+                _playbackState.PropertyChanged -= OnTaskbarPlaybackChanged;
+                _taskbarHelper?.Dispose();
                 ViewModel.PropertyChanged -= OnPlaybackHdrPreferenceChanged;
                 _hdrDisplay.Dispose();
                 WindowBackground.LoadFailed -= OnWindowBackgroundLoadFailed;
                 WindowBackground.Dispose();
                 _notifyIconControl?.Dispose();
-                _taskbarHelper?.Dispose();
             }
         }
 
