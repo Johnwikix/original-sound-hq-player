@@ -18,19 +18,23 @@ namespace PlaybackHdrProbe;
 
 public sealed partial class ProbeApp
 {
-    private static async Task CheckLyricsAcrylicAsync(Window window)
+    private static async Task CheckLyricsAcrylicAsync(Window window, bool layoutOnly)
     {
         var vm = new AppViewModel();
         WinUIMusicPlayer.App.MainWindow = window;
         using var page = new PlayingDetailPage(vm);
         window.Content = page;
         window.SystemBackdrop = new CustomAcrylicSystemBackdrop(window) { TintOpacity = 0, LuminosityOpacity = .4 };
-        if (window.AppWindow.Presenter is OverlappedPresenter presenter) presenter.IsAlwaysOnTop = true;
+        if (layoutOnly) window.AppWindow.Move(new PointInt32(-30000, -30000));
+        else if (window.AppWindow.Presenter is OverlappedPresenter presenter) presenter.IsAlwaysOnTop = true;
         window.Activate();
         nint hwnd = WinRT.Interop.WindowNative.GetWindowHandle(window);
-        ShowWindow(hwnd, 5);
-        var workArea = DisplayArea.GetFromWindowId(window.AppWindow.Id, DisplayAreaFallback.Primary).WorkArea;
-        window.AppWindow.Move(new PointInt32(workArea.X + workArea.Width / 3, workArea.Y + workArea.Height / 6));
+        if (!layoutOnly)
+        {
+            ShowWindow(hwnd, 5);
+            var workArea = DisplayArea.GetFromWindowId(window.AppWindow.Id, DisplayAreaFallback.Primary).WorkArea;
+            window.AppWindow.Move(new PointInt32(workArea.X + workArea.Width / 3, workArea.Y + workArea.Height / 6));
+        }
         double scale = GetDpiForWindow(hwnd) / 96d;
         SizeInt32 Pixels(double width, double height) => new((int)(width * scale), (int)(height * scale));
 
@@ -49,15 +53,47 @@ public sealed partial class ProbeApp
             await WaitUntilAsync(() => lyrics.UseTransparentPresentation && lyrics.ActualWidth > originalWidth * 1.4,
                 "Widened landscape lyric surface");
             PublishLyrics(fan: true);
-            nint landscapeBackdrop = ShowBackdrop(hwnd);
+            nint landscapeBackdrop = layoutOnly ? 0 : ShowBackdrop(hwnd);
             try { await CheckSurfaceAndDwm("landscape with fan", portrait: false, landscapeBackdrop); }
             finally { if (landscapeBackdrop != 0) DestroyWindow(landscapeBackdrop); }
             vm.IsFanLyricsEnabled = false;
+            PublishAcrylicSettings();
             await WaitUntilAsync(() => lyrics.UseTransparentPresentation && Math.Abs(lyrics.ActualWidth - originalWidth) < 2,
                 "Untransformed landscape restored");
             PublishLyrics(fan: false);
             await Task.Delay(300);
             CheckLyricInk(originalWidth, page.ActualWidth, page.ActualHeight);
+            vm.GlowAmount = 10;
+            await Task.Delay(100);
+            if (Math.Abs(lyrics.ActualWidth - originalWidth) >= 2)
+                throw new InvalidOperationException("The lyric surface changed before the renderer received the new glow setting.");
+            PublishAcrylicSettings(glow: 10);
+            await WaitUntilAsync(() => lyrics.ActualWidth > originalWidth + 10, "Untransformed glow expands the lyric surface");
+            var layoutField = typeof(AdvanceLyricsCanvasControl).GetField("_lyricsLayoutRegion",
+                System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!;
+            var effectRegion = (Rect)layoutField.GetValue(lyrics)!;
+            var effectOrigin = lyrics.TransformToVisual(page).TransformPoint(new Point(effectRegion.X, effectRegion.Y));
+            if (Math.Abs(effectOrigin.X - page.LyricsPane.Left) > 1 || Math.Abs(effectRegion.Width - originalWidth) > 1)
+                throw new InvalidOperationException($"Glow moved or resized the lyric layout: origin {effectOrigin}, layout {effectRegion}.");
+            vm.GlowAmount = 5;
+            vm.LyricsBlurAmount = 5;
+            vm.CharScaleAmount = 110;
+            PublishAcrylicSettings(glow: 5, blur: 5, charScale: 110);
+            await Task.Delay(100);
+            if (lyrics.ActualWidth <= originalWidth + 10)
+                throw new InvalidOperationException("Default lyric effects require space outside the text column.");
+            vm.GlowAmount = 0;
+            vm.LyricsBlurAmount = 0;
+            PublishAcrylicSettings(charScale: 110);
+            await Task.Delay(100);
+            if (lyrics.ActualWidth <= originalWidth + 10)
+                throw new InvalidOperationException("Scaled glyphs still need overflow space after disabling glow and blur.");
+            vm.CharScaleAmount = 100;
+            await Task.Delay(100);
+            if (lyrics.ActualWidth <= originalWidth + 10)
+                throw new InvalidOperationException("The lyric surface shrank before the renderer received the final effect change.");
+            PublishAcrylicSettings();
+            await WaitUntilAsync(() => Math.Abs(lyrics.ActualWidth - originalWidth) < 2, "Disabling the final effect restores the plain lyric surface");
             vm.IsFluidBackgroundEnabled = true;
             await WaitUntilAsync(() => !lyrics.IsActive && FindLyricImage(lyrics)?.Source is null && page.BackgroundCanvas is not null,
                 "Colored scene releases the acrylic lyric image");
@@ -68,21 +104,24 @@ public sealed partial class ProbeApp
             window.AppWindow.ResizeClient(Pixels(445, 665));
             await WaitUntilAsync(() => vm.IsPortraitLayout && lyrics.UseTransparentPresentation, "Portrait acrylic presentation");
             PublishLyrics(fan: false);
-            nint portraitBackdrop = ShowBackdrop(hwnd);
+            nint portraitBackdrop = layoutOnly ? 0 : ShowBackdrop(hwnd);
             try
             {
                 await CheckSurfaceAndDwm("portrait zero margin", portrait: true, portraitBackdrop);
-                ChangeBackdrop(portraitBackdrop);
+                if (portraitBackdrop != 0) ChangeBackdrop(portraitBackdrop);
                 vm.LyricsMargin = new Thickness(.5, 0, .5, 0);
                 await CheckSurfaceAndDwm("portrait 0.5 DIP margin", portrait: true, portraitBackdrop);
             }
             finally { if (portraitBackdrop != 0) DestroyWindow(portraitBackdrop); }
+            vm.GlowAmount = 10;
+            PublishAcrylicSettings(glow: 10);
             vm.LyricsMargin = new Thickness(1200, 0, 1200, 0);
             await WaitUntilAsync(() => lyrics.ActualWidth is > 0 and < 4,
                 "Oversized margins keep a valid local surface");
             vm.LyricsMargin = new Thickness();
             await WaitUntilAsync(() => FindLyricImage(lyrics)?.Source is CanvasImageSource && lyrics.ActualWidth > 400,
                 "Normal portrait margins recover");
+            Console.WriteLine("PASS lyric surface layout, committed settings and clamped margins");
         }
         finally
         {
@@ -93,6 +132,7 @@ public sealed partial class ProbeApp
 
         void CheckLyricInk(double paneWidth, double pageWidth, double pageHeight)
         {
+            if (layoutOnly) return;
             var points = (from y in Enumerable.Range(0, 21)
                           from x in Enumerable.Range(0, 31)
                           select new PointInt32(
@@ -118,6 +158,8 @@ public sealed partial class ProbeApp
                 || (!portrait && bounds.Left >= page.LyricsPane.Left - 25))
                 throw new InvalidOperationException($"{label}: render surface {bounds} did not fit the local viewport");
             Console.WriteLine($"{label}: {GetDpiForWindow(hwnd)} DPI, surface={bounds}, page={page.ActualWidth:F1}x{page.ActualHeight:F1}");
+
+            if (layoutOnly) return;
 
             if (backing == 0) throw new InvalidOperationException("Could not create desktop color reference.");
             await Task.Delay(400);
@@ -162,9 +204,7 @@ public sealed partial class ProbeApp
 
     private static void PublishLyrics(bool fan)
     {
-        LyricsSettingsBus.Publish(new LyricsSettingsBus.Settings("Segoe UI", CanvasHorizontalAlignment.Left,
-            true, 1, 0, 0, 0, 100, 1200, false, false, .8, .8, 0, EasingType.Sine,
-            EaseMode.Out, .45, 60, true, Colors.White, isFanLyricsEnabled: fan, fanLyricsAngle: 65));
+        PublishAcrylicSettings(fan: fan);
         LyricsFontSizeBus.Publish(42);
         UILyricsBus.Publish(Enumerable.Range(0, 9).Select(i =>
         {
@@ -175,6 +215,11 @@ public sealed partial class ProbeApp
         IsPlayingBus.Publish(false);
         TimeProgressBus.Publish(9150);
     }
+
+    private static void PublishAcrylicSettings(bool fan = false, double glow = 0, double blur = 0, double charScale = 100)
+        => LyricsSettingsBus.Publish(new LyricsSettingsBus.Settings("Segoe UI", CanvasHorizontalAlignment.Left,
+            true, 1, blur, glow, 0, charScale, 1200, false, false, .8, .8, 0, EasingType.Sine,
+            EaseMode.Out, .45, 60, true, Colors.White, isFanLyricsEnabled: fan, fanLyricsAngle: 65));
 
     private static Image? FindLyricImage(DependencyObject node)
     {

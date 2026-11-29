@@ -41,14 +41,13 @@ namespace AnimatedWin2dControls.Controls.AnimatedLyricsLineControl
         }
 
         /// <summary>
-        /// 歌词渲染区域（相对画布的矩形）。当 Width/Height &lt;= 0 时退化为整块画布，
-        /// 用于独立 AdvanceLyricsCanvasControl（其画布本身已被布局到歌词单元格）。
-        /// 合成宿主（全屏画布）通过设置此区域把歌词限制在右栏。
+        /// 歌词排版区域（相对画布的矩形）。当 Width/Height &lt;= 0 时退化为整块画布。
+        /// 宽度决定换行，位置用于滚动和输入坐标。
         /// </summary>
         public Rect LyricsRegion { get; set; }
 
         /// <summary>
-        /// 可选的完整绘制表面，坐标与歌词区域相同。变换可以越过排版栏，最终裁剪仍使用此表面。
+        /// 可选的完整绘制表面，坐标与歌词区域相同。辉光和空间变换可绘制到排版栏两侧。
         /// </summary>
         public Rect LyricsViewport { get; set; }
 

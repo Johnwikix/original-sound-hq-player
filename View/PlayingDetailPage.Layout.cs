@@ -1,3 +1,4 @@
+using AnimatedWin2dControls.Messages;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using WinUIMusicPlayer.ViewModel;
@@ -8,6 +9,7 @@ public sealed partial class PlayingDetailPage
 {
     private Windows.Foundation.Size _playbackViewport;
     private bool _isPortraitLayout;
+    private bool? _lastPublishedLyricsOverhang;
     private const double PortraitEnterRatio = 1.15;
     private const double PortraitExitRatio = 1.10;
     private const double PortraitTopVerticalMargin = 20;
@@ -64,11 +66,30 @@ public sealed partial class PlayingDetailPage
         var origin = LyricsRegionHost.TransformToVisual(PlayingDetail).TransformPoint(default);
         var bounds = new Windows.Foundation.Rect(origin.X, origin.Y,
             LyricsRegionHost.ActualWidth, LyricsRegionHost.ActualHeight);
+        _lastPublishedLyricsOverhang = LyricsSettingsBus.PublishedHorizontalOverhang;
+        // The page's spatial projection can start before the lyric settings are broadcast.
+        bool expandSurface = ViewModel.HasTransformedLyrics
+            || (_lastPublishedLyricsOverhang ?? ViewModel.NeedsExpandedLyricsSurface);
         var (surfaceMargin, layoutRegion) = PlaybackLyricsLayout.Calculate(
-            bounds, ViewModel.AppViewModel.LyricsMargin, _isPortraitLayout, ViewModel.HasTransformedLyrics);
+            bounds, ViewModel.AppViewModel.LyricsMargin, _isPortraitLayout, expandSurface);
         if (lyrics.Margin != surfaceMargin) lyrics.Margin = surfaceMargin;
         lyrics.SetLyricsLayoutRegion(layoutRegion);
         if (lyrics.Visibility != Visibility.Visible) lyrics.Visibility = Visibility.Visible;
+    }
+
+    private void OnPlaybackLyricsSettingsChanged(LyricsSettingsBus.Settings _)
+    {
+        if (DispatcherQueue.HasThreadAccess)
+            ScheduleLyricsSurfaceUpdate();
+        else
+            DispatcherQueue.TryEnqueue(ScheduleLyricsSurfaceUpdate);
+    }
+
+    private void ScheduleLyricsSurfaceUpdate()
+    {
+        if (_isLoaded && !_disposed && LyricsView is not null
+            && _lastPublishedLyricsOverhang != LyricsSettingsBus.PublishedHorizontalOverhang)
+            ScheduleLyricsRegionUpdate();
     }
 
     private void ApplyAspectRatioLayout(bool portrait, double topHeight)

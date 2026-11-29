@@ -59,7 +59,11 @@ public sealed partial class LyricsRenderCoordinator
 
     private Rect GetLyricsPaintBounds(Rect layout)
     {
-        if (!HasTransformedLyrics) return layout;
+        // The text column sets wrapping and hit testing. Effects can paint into
+        // the available surface even when the lyric plane has no transform.
+        bool allowOverhang = HasTransformedLyrics || _cachedGlowAmount > 0
+            || _cachedLyricsBlurAmount > 0 || _cachedCharScaleAmount > 100;
+        if (!allowOverhang) return layout;
         if (LyricsViewport.Width > 0 && LyricsViewport.Height > 0) return LyricsViewport;
 
         var host = HostSize;

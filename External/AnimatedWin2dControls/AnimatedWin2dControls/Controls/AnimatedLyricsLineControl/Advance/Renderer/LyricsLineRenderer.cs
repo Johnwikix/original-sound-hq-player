@@ -547,7 +547,7 @@ namespace AnimatedWin2dControls.Controls.AnimatedLyricsLineControl.Advance
                 cluster.DrawAnimated(ds, cluster.GetStroke(color, _hdr), ink, origin);
             }
 
-            if (!_hdr.IsEnabled)
+            if (!_hdr.IsEnabled && IsGlowEnabled)
                 DrawGlyphGlow(ds, line, region, cluster, source, ink, origin);
 
             double blur = line.BlurAmountTransition.Value;

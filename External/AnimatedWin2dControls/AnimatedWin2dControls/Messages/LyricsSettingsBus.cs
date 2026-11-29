@@ -1,5 +1,6 @@
 using AnimatedWin2dControls.Enums;
 using System;
+using System.Threading;
 using AnimatedWin2dControls.Controls.AnimatedLyricsLineControl.Advance;
 using Microsoft.Graphics.Canvas.Text;
 using Windows.UI;
@@ -115,6 +116,26 @@ public static class LyricsSettingsBus
         }
     }
 
+    // -1 means that the presentation service has not published settings yet.
+    private static int _publishedHorizontalOverhang = -1;
+
+    public static bool? PublishedHorizontalOverhang
+    {
+        get
+        {
+            int overhang = Volatile.Read(ref _publishedHorizontalOverhang);
+            return overhang < 0 ? null : overhang != 0;
+        }
+    }
+
     public static event Action<Settings>? SyncRequested;
-    public static void Publish(in Settings value) => SyncRequested?.Invoke(value);
+
+    public static void Publish(in Settings value)
+    {
+        bool allowOverhang = value.IsFanLyricsEnabled || value.Is3DLyricsEnabled
+            || (double.IsFinite(value.GlowAmount) && value.GlowAmount > 0)
+            || value.LyricsBlurAmount > 0 || value.CharScaleAmount > 100;
+        Volatile.Write(ref _publishedHorizontalOverhang, allowOverhang ? 1 : 0);
+        SyncRequested?.Invoke(value);
+    }
 }
