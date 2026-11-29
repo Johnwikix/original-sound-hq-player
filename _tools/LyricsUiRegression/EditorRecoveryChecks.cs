@@ -37,7 +37,7 @@ internal static class EditorRecoveryChecks
             {
                 var next = new Music { Id = music.Id, SourceId = music.SourceId, Path = music.Path, Title = "Committed while typing" };
                 var save = editor.SaveAsync(metadataDraft: next);
-                await entered.Task;
+                await entered.Task.WaitAsync(TimeSpan.FromSeconds(5));
                 editor.OriginalText = "[00:01.000]Newer lyric draft";
                 release.TrySetResult();
                 Check(!await save && ReferenceEquals(editor.LastCommittedMetadata, next) &&
@@ -61,12 +61,12 @@ internal static class EditorRecoveryChecks
             await editor.LoadAsync();
             var before = await database.Lyrics.GetAsync(2);
             music.Title = "Only the title changed";
-            Check(await editor.SaveAsync(), "metadata save must succeed");
+            Check(await editor.SaveAsync(metadataDraft: music), "metadata save must succeed");
             Check((await db.FindAsync<Music>(2)).Title == music.Title, "edited title must be persisted");
             var after = await database.Lyrics.GetAsync(2);
             Check(after.Document == before.Document && after.SourceKind == before.SourceKind && after.Diagnostic == before.Diagnostic,
                 "unchanged raw lyrics, provenance and diagnostic must survive metadata save");
-            Check(await editor.SaveAsync(), "a second metadata save uses the new revision");
+            Check(await editor.SaveAsync(metadataDraft: music), "a second metadata save uses the new revision");
             editor.OriginalText = "New invalid draft";
             Check(!await editor.SaveAsync() && editor.OriginalText == "New invalid draft", "new invalid lyrics must still be rejected without losing the draft");
         });

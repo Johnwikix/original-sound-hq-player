@@ -73,7 +73,7 @@ internal sealed class FeiNiuProvider(RemoteMediaHttp http) : IRemoteMediaProvide
 
     public Task<WebDavResponse> OpenAudioAsync(CatalogSession session, string id, long? start, long? end, bool foreground,
         CancellationToken token) =>
-        OpenMediaAsync((FeiNiuSession)session, "track/stream?guid=" + CatalogJson.Escape(id), start, end, foreground, token);
+        OpenMediaAsync((FeiNiuSession)session, "track/stream?guid=" + CatalogJson.Escape(id), start, end, foreground, token, followAudioRedirects: true);
 
     public Task<WebDavResponse> OpenCoverAsync(CatalogSession session, string id, CancellationToken token) =>
         OpenMediaAsync((FeiNiuSession)session, "static/cover?coverId=" + CatalogJson.Escape(id) + "&size=800", null, null, false, token);
@@ -159,9 +159,9 @@ internal sealed class FeiNiuProvider(RemoteMediaHttp http) : IRemoteMediaProvide
         }, token);
 
     private Task<WebDavResponse> OpenMediaAsync(FeiNiuSession session, string path, long? start, long? end, bool foreground,
-        CancellationToken token) => WithSessionAsync(session, async cookie =>
+        CancellationToken token, bool followAudioRedirects = false) => WithSessionAsync(session, async cookie =>
     {
-        var response = await http.SendAsync(Request(session.Root, path, cookie), start, end, foreground, token).ConfigureAwait(false);
+        var response = await http.SendAsync(Request(session.Root, path, cookie), start, end, foreground, token, followAudioRedirects).ConfigureAwait(false);
         string? mediaType = response.Message.Content.Headers.ContentType?.MediaType;
         bool isJson = string.Equals(mediaType, "application/json", StringComparison.OrdinalIgnoreCase) ||
             string.Equals(mediaType, "text/json", StringComparison.OrdinalIgnoreCase);

@@ -20,6 +20,14 @@ public sealed class LyricsRepository(SQLiteAsyncConnection database, LyricsParse
         if (!columns.Any(column => string.Equals(column.Name, nameof(MusicLyricsRecord.PronunciationLyrics), StringComparison.OrdinalIgnoreCase)))
             await database.ExecuteAsync("ALTER TABLE MusicLyricsV2 ADD COLUMN PronunciationLyrics TEXT NULL");
         await database.CreateTableAsync<LyricsSearchStateRecord>();
+        await database.ExecuteAsync("""
+            CREATE TABLE IF NOT EXISTS AutomaticLyrics (
+                MusicId INTEGER NOT NULL, SourceKind TEXT NOT NULL, TrackPath TEXT NOT NULL,
+                SourceRevision INTEGER NOT NULL, Revision INTEGER NOT NULL,
+                Lyrics TEXT NOT NULL, LyricsFormat INTEGER NOT NULL, TranslatedLyrics TEXT, PronunciationLyrics TEXT,
+                PRIMARY KEY (MusicId, SourceKind)
+            )
+            """);
         _hasSongs = await database.ExecuteScalarAsync<int>("SELECT COUNT(*) FROM sqlite_master WHERE type='table' AND name='Song'") != 0;
     }
 
@@ -27,6 +35,62 @@ public sealed class LyricsRepository(SQLiteAsyncConnection database, LyricsParse
     {
         if (_hasSongs && await database.FindAsync<VersionLyricsOverrideRecord>(musicId) is { } own) return own.Snapshot();
         return await GetSharedAsync(musicId, token);
+    }
+
+    public async Task<LyricsSnapshot> GetForEditingAsync(int musicId, string trackPath, int sourceId, bool preferOnline,
+        CancellationToken token = default)
+    {
+        var snapshot = await GetAsync(musicId, token).ConfigureAwait(false);
+        if (!snapshot.IsAutomaticCache && (snapshot.SourceKind == "User" || snapshot.Document.Original.Content.Length != 0))
+            return snapshot;
+
+        var online = await GetAutomaticAsync(musicId, LyricsSnapshot.AutomaticOnlineKind).ConfigureAwait(false);
+        var onlineDocument = online?.TrackPath == trackPath ? online.ReadDocument() : null;
+        if (online is null && snapshot.SourceKind == LyricsSnapshot.AutomaticOnlineKind) onlineDocument = snapshot.Document;
+        if (preferOnline && onlineDocument is not null) return snapshot with { Document = onlineDocument };
+
+        LyricsDocument? serverDocument = null;
+        if (sourceId > 0 && trackPath.StartsWith("remote://", StringComparison.Ordinal))
+        {
+            var server = await GetAutomaticAsync(musicId, LyricsSnapshot.FeiNiuKind).ConfigureAwait(false);
+            int sourceRevision = await database.ExecuteScalarAsync<int>("""
+                SELECT COALESCE((SELECT ConfigurationRevision FROM WebDavSource WHERE Id=? AND Enabled=1), -1)
+                """, sourceId).ConfigureAwait(false);
+            if (sourceRevision >= 0)
+            {
+                if (server?.TrackPath == trackPath && server.SourceRevision == sourceRevision) serverDocument = server.ReadDocument();
+                else if (server is null && snapshot.IsFeiNiuCache && snapshot.SourceKey == trackPath) serverDocument = snapshot.Document;
+            }
+        }
+        token.ThrowIfCancellationRequested();
+        // Keep the real owner and revision so opening or saving metadata cannot replace its lyrics.
+        return snapshot with { Document = serverDocument ?? onlineDocument ?? LyricsDocument.Empty };
+    }
+
+    internal async Task<AutomaticLyricsRecord?> GetAutomaticAsync(int musicId, string sourceKind) =>
+        await database.FindWithQueryAsync<AutomaticLyricsRecord>("SELECT * FROM AutomaticLyrics WHERE MusicId=? AND SourceKind=?",
+            musicId, sourceKind).ConfigureAwait(false);
+
+    internal async Task<bool> SaveAutomaticAsync(int musicId, string sourceKind, string trackPath, int sourceRevision,
+        LyricsDocument document, long expectedRevision, CancellationToken token)
+    {
+        token.ThrowIfCancellationRequested();
+        if (expectedRevision == 0)
+        {
+            return await database.ExecuteAsync("""
+                INSERT OR IGNORE INTO AutomaticLyrics
+                (MusicId, SourceKind, TrackPath, SourceRevision, Revision, Lyrics, LyricsFormat, TranslatedLyrics, PronunciationLyrics)
+                SELECT ?,?,?,?,1,?,?,?,? WHERE EXISTS (SELECT 1 FROM Music WHERE Id=?)
+                """, musicId, sourceKind, trackPath, sourceRevision, document.Original.Content, (int)document.Original.Format,
+                document.TranslationLrc, document.PronunciationLrc, musicId).ConfigureAwait(false) == 1;
+        }
+
+        return await database.ExecuteAsync("""
+            UPDATE AutomaticLyrics SET TrackPath=?, SourceRevision=?, Revision=Revision+1,
+                Lyrics=?, LyricsFormat=?, TranslatedLyrics=?, PronunciationLyrics=?
+            WHERE MusicId=? AND SourceKind=? AND Revision=?
+            """, trackPath, sourceRevision, document.Original.Content, (int)document.Original.Format,
+            document.TranslationLrc, document.PronunciationLrc, musicId, sourceKind, expectedRevision).ConfigureAwait(false) == 1;
     }
 
     /// <summary>按有界批次迁移自动关联所需的默认歌词，避免每个候选多次异步查询。</summary>
@@ -232,6 +296,7 @@ public sealed class LyricsRepository(SQLiteAsyncConnection database, LyricsParse
     public static void DeleteInTransaction(SQLiteConnection db, int id)
     {
         db.Delete<MusicLyricsRecord>(id);
+        db.Execute("DELETE FROM AutomaticLyrics WHERE MusicId=?", id);
         db.Execute("DELETE FROM LyricsSearchState WHERE MusicId=?", id);
         db.Delete<MusicLyrics>(id);
     }

@@ -328,8 +328,8 @@ static void TestTransitionProtocol(DspSettings settings)
     Check(DspProtocol.ReadSettings(settingsPayload) is { TransitionStyle: TrackTransitionStyle.Gapless, CrossfadeMilliseconds: 300 },
         "Invalid sender settings must normalize before conversion to bytes.");
     settingsPayload[legacyDspSize] = byte.MaxValue;
-    settingsPayload[^2] = byte.MaxValue;
-    settingsPayload[^1] = byte.MaxValue;
+    settingsPayload[legacyDspSize + 1] = byte.MaxValue;
+    settingsPayload[legacyDspSize + 2] = byte.MaxValue;
     Check(DspProtocol.ReadSettings(settingsPayload) is { TransitionStyle: TrackTransitionStyle.Gapless, CrossfadeMilliseconds: 3000 },
         "Invalid received settings must use a supported style and duration.");
 
@@ -338,7 +338,7 @@ static void TestTransitionProtocol(DspSettings settings)
     preview.Write(previewPayload);
     Check(DspPreview.Read(previewPayload) == preview, "The v9 preview misplaced its output identity or settings.");
 
-    byte[] v8Preview = new byte[DspPreview.Size - 1];
+    byte[] v8Preview = new byte[DspPreview.Size - (DspProtocol.SettingsSize - v8DspSize)];
     previewPayload.AsSpan(0, v8DspSize).CopyTo(v8Preview);
     previewPayload.AsSpan(DspProtocol.SettingsSize).CopyTo(v8Preview.AsSpan(v8DspSize));
     v8Preview[0] = 8;
@@ -346,7 +346,7 @@ static void TestTransitionProtocol(DspSettings settings)
     Check(DspPreview.Read(v8Preview) == (preview with { Settings = settings with { CrossfadeMilliseconds = 2000 } }),
         "The v8 preview no longer decodes a seconds duration and its device identity.");
 
-    byte[] legacyPreview = new byte[DspPreview.Size - 3];
+    byte[] legacyPreview = new byte[DspPreview.Size - (DspProtocol.SettingsSize - legacyDspSize)];
     previewPayload.AsSpan(0, legacyDspSize).CopyTo(legacyPreview);
     previewPayload.AsSpan(DspProtocol.SettingsSize).CopyTo(legacyPreview.AsSpan(legacyDspSize));
     legacyPreview[0] = 7;

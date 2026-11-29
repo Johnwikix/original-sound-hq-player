@@ -23,8 +23,8 @@ public sealed class LyricsRefreshService(MusicDatabaseService database, LyricsPa
     LyricsRomanizer romanizer, ILogger<LyricsRefreshService> logger)
 {
     private const double LineEndOffsetMs = 300;
-    private const string AutomaticOnline = "AutomaticOnline";
-    private const string FeiNiu = "FeiNiu";
+    private const string AutomaticOnline = LyricsSnapshot.AutomaticOnlineKind;
+    private const string FeiNiu = LyricsSnapshot.FeiNiuKind;
     private const string RemoteSidecar = "RemoteSidecar";
 
     // 保留回归工具和外部宿主的旧构造入口；没有翻译服务时仅执行原有歌词解析链。
@@ -42,25 +42,26 @@ public sealed class LyricsRefreshService(MusicDatabaseService database, LyricsPa
         LyricsDocument? storedDocument = stored?.Document;
         string? storedKind = stored?.SourceKind;
         bool? hasStoredLyrics = null;
-        bool isFeiNiuCache = storedKind == FeiNiu || storedKind == RemoteSidecar
-            && stored!.SourceKey.StartsWith("remote://", StringComparison.Ordinal);
         WebDavSource? remoteSource = null;
         bool remoteSourceResolved = false;
         LyricsDocument? document = null;
         LyricsSource selectedSource = LyricsSource.Database;
-        string? saveKind = null;
+        string? automaticKind = null;
+        int automaticSourceRevision = 0;
+        long automaticRevision = 0;
+        bool saveRemoteSidecar = false;
         for (int priority = 0; priority < LyricsSourcePriority.Count && document is null; priority++)
         {
             token.ThrowIfCancellationRequested();
             selectedSource = LyricsSourcePriority.GetSource(sourceOrder, priority);
             if (music.Id <= 0 && !readOneShotCache && selectedSource is LyricsSource.Database or LyricsSource.Online)
             {
-                // 一次性播放用磁盘缓存替代数据库，只在该来源需要时读取。
                 cached = OneShotLyricsCache.Load(music.LocalTrackKey);
                 readOneShotCache = true;
                 storedDocument = cached?.Document;
                 storedKind = cached?.SourceKind;
             }
+
             switch (selectedSource)
             {
                 case LyricsSource.File when !music.IsRemote:
@@ -69,58 +70,35 @@ public sealed class LyricsRefreshService(MusicDatabaseService database, LyricsPa
                         document = TryImport(music.EmbeddedLyrics, null, token);
                     break;
                 case LyricsSource.File:
-                case LyricsSource.FeiNiu when music.IsRemote:
-                    if (!remoteSourceResolved)
-                    {
-                        remoteSource = await database.GetRemoteSourceAsync(music.SourceId).ConfigureAwait(false);
-                        remoteSourceResolved = true;
-                    }
-                    bool feiNiu = selectedSource == LyricsSource.FeiNiu;
-                    RemoteSourceKind expectedKind = feiNiu ? RemoteSourceKind.FeiNiu : RemoteSourceKind.WebDav;
-                    if (remoteSource?.Kind != expectedKind) break;
-                    // WebDAV 侧车请求期间可先显示已保存的歌词，飞牛仍按所选顺序使用。
-                    if (!feiNiu && remoteSource is { Enabled: true } && publishCached is not null && GetDatabaseDocument() is { } databaseDocument)
+                    if ((await GetRemoteSourceAsync().ConfigureAwait(false)) is not { Kind: RemoteSourceKind.WebDav } davSource) break;
+                    if (davSource.Enabled && publishCached is not null && GetDatabaseDocument() is { } databaseDocument)
                         publishCached(Project(databaseDocument, music.Duration.TotalMilliseconds, token));
-                    var remoteLyrics = await webDav.ReadLyricsDocumentAsync(music, expectedKind, formatOrder, token).ConfigureAwait(false);
-                    if (!remoteLyrics.SourceAvailable) break;
-                    document = remoteLyrics.Document;
-                    bool hasFeiNiuCache = feiNiu && isFeiNiuCache && stored?.SourceKey == music.Path && HasStoredLyrics();
-                    if (hasFeiNiuCache)
-                    {
-                        if (document is null) document = storedDocument;
-                        else if (document.Original == storedDocument!.Original && string.IsNullOrWhiteSpace(document.TranslationLrc))
-                            document = document with { TranslationLrc = storedDocument.TranslationLrc };
-                    }
-                    if (document is not null && (!HasStoredLyrics() || hasFeiNiuCache ||
-                        !feiNiu && storedKind == RemoteSidecar && stored?.SourceKey == music.Path))
-                        saveKind = feiNiu ? FeiNiu : RemoteSidecar;
+                    var sidecar = await webDav.ReadLyricsDocumentAsync(music, RemoteSourceKind.WebDav, formatOrder, token).ConfigureAwait(false);
+                    if (!sidecar.SourceAvailable) break;
+                    document = sidecar.Document;
+                    saveRemoteSidecar = document is not null && stored is not null && storedKind != "User" &&
+                        (!HasStoredLyrics() || storedKind == RemoteSidecar && stored.SourceKey == music.Path);
+                    break;
+                case LyricsSource.FeiNiu when music.IsRemote:
+                    if ((await GetRemoteSourceAsync().ConfigureAwait(false)) is { Kind: RemoteSourceKind.FeiNiu })
+                        document = await ResolveFeiNiuAsync().ConfigureAwait(false);
                     break;
                 case LyricsSource.Database:
                     document = GetDatabaseDocument();
                     break;
                 case LyricsSource.Online:
-                    // 已匹配的缓存保持可离线使用，开关只控制新的在线请求。
-                    if (storedKind == AutomaticOnline && HasStoredLyrics()) document = storedDocument;
-                    else if (AppSettings.IsAutoLyricsEnabled && (storedKind != "User" || HasStoredLyrics()))
-                        document = await online.SearchAsync(music, false, token).ConfigureAwait(false);
-                    if (document is not null && !HasStoredLyrics()) saveKind = AutomaticOnline;
+                    document = await ResolveOnlineAsync().ConfigureAwait(false);
                     break;
             }
         }
 
         token.ThrowIfCancellationRequested();
-        // 自动取词只填空缺或更新同一远程来源的缓存，保留其他来源和用户已保存的歌词。
-        if (document is not null && saveKind is not null && storedKind != "User" && document != storedDocument)
+        if (saveRemoteSidecar && document != storedDocument)
         {
-            if (stored is not null)
-            {
-                bool saved = await database.Lyrics.SaveAsync(music.Id, document, stored.Revision, saveKind,
-                    music.Path, token, stored.OwnerId).ConfigureAwait(false);
-                stored = await database.Lyrics.GetAsync(music.Id, token).ConfigureAwait(false);
-                if (!saved) document = stored.Document;
-            }
-            else if (saveKind == AutomaticOnline && !OneShotLyricsCache.TrySave(music.LocalTrackKey, document, cached?.Revision ?? 0, AutomaticOnline))
-                document = OneShotLyricsCache.Load(music.LocalTrackKey)?.Document ?? document;
+            bool saved = await database.Lyrics.SaveAsync(music.Id, document!, stored!.Revision, RemoteSidecar,
+                music.Path, token, stored.OwnerId).ConfigureAwait(false);
+            stored = await database.Lyrics.GetAsync(music.Id, token).ConfigureAwait(false);
+            if (!saved) document = stored.Document;
         }
 
         if (llm is not null && document is not null && string.IsNullOrWhiteSpace(document.TranslationLrc) && parser.HasLyrics(document, token))
@@ -132,7 +110,13 @@ public sealed class LyricsRefreshService(MusicDatabaseService database, LyricsPa
             {
                 var translated = document with { TranslationLrc = translation };
                 bool accepted = true;
-                if (stored is not null && document == stored.Document)
+                if (automaticKind is not null)
+                {
+                    if (automaticRevision > 0)
+                        await database.Lyrics.SaveAutomaticAsync(music.Id, automaticKind, music.Path, automaticSourceRevision,
+                            translated, automaticRevision, token).ConfigureAwait(false);
+                }
+                else if (stored is not null && !stored.IsAutomaticCache && document == stored.Document)
                 {
                     // 补译只更新对应的原文，保留来源标记和排序语义。
                     bool saved = await database.Lyrics.SaveAsync(music.Id, translated, stored.Revision,
@@ -179,7 +163,118 @@ public sealed class LyricsRefreshService(MusicDatabaseService database, LyricsPa
 
         bool HasStoredLyrics() => hasStoredLyrics ??= storedDocument is not null && parser.HasLyrics(storedDocument, token);
 
-        LyricsDocument? GetDatabaseDocument() => !isFeiNiuCache && storedKind != AutomaticOnline && HasStoredLyrics() ? storedDocument : null;
+        LyricsDocument? GetDatabaseDocument() => stored?.IsAutomaticCache != true && storedKind != AutomaticOnline && HasStoredLyrics()
+            ? storedDocument : null;
+
+        async Task<WebDavSource?> GetRemoteSourceAsync()
+        {
+            if (!remoteSourceResolved)
+            {
+                remoteSource = await database.GetRemoteSourceAsync(music.SourceId).ConfigureAwait(false);
+                remoteSourceResolved = true;
+            }
+            return remoteSource;
+        }
+
+        async Task<LyricsDocument?> ResolveOnlineAsync()
+        {
+            // An explicitly cleared user document continues to suppress automatic lookup.
+            if (storedKind == "User" && !HasStoredLyrics()) return null;
+            if (music.Id <= 0)
+            {
+                if (storedKind == AutomaticOnline && HasStoredLyrics()) return storedDocument;
+                if (!AppSettings.IsAutoLyricsEnabled) return null;
+                var found = await online.SearchAsync(music, false, token).ConfigureAwait(false);
+                if (found is not null && !HasStoredLyrics() &&
+                    !OneShotLyricsCache.TrySave(music.LocalTrackKey, found, cached?.Revision ?? 0, AutomaticOnline))
+                    return OneShotLyricsCache.Load(music.LocalTrackKey)?.Document ?? found;
+                return found;
+            }
+
+            var previous = await database.Lyrics.GetAutomaticAsync(music.Id, AutomaticOnline).ConfigureAwait(false);
+            if (previous?.TrackPath == music.Path && previous.ReadDocument() is { } saved)
+            {
+                automaticKind = AutomaticOnline;
+                automaticRevision = previous.Revision;
+                return saved;
+            }
+            if (previous is null && storedKind == AutomaticOnline && HasStoredLyrics())
+            {
+                await SaveAutomaticAsync(AutomaticOnline, null, 0, storedDocument!).ConfigureAwait(false);
+                return storedDocument;
+            }
+            if (!AppSettings.IsAutoLyricsEnabled) return null;
+
+            var match = await online.SearchAsync(music, false, token).ConfigureAwait(false);
+            if (match is not null) await SaveAutomaticAsync(AutomaticOnline, previous, 0, match).ConfigureAwait(false);
+            return match;
+        }
+
+        async Task<LyricsDocument?> ResolveFeiNiuAsync()
+        {
+            var previous = await database.Lyrics.GetAutomaticAsync(music.Id, FeiNiu).ConfigureAwait(false);
+            var result = await webDav.ReadLyricsDocumentAsync(music, RemoteSourceKind.FeiNiu, formatOrder, token).ConfigureAwait(false);
+            if (!result.SourceAvailable) return null;
+
+            bool matches = previous?.TrackPath == music.Path && previous.SourceRevision == result.SourceRevision;
+            bool hasLegacy = previous is null && stored?.IsFeiNiuCache == true &&
+                stored.SourceKey == music.Path && HasStoredLyrics();
+            var cachedDocument = matches ? previous!.ReadDocument() : hasLegacy ? storedDocument : null;
+            var current = result.Document;
+            if (result.RequestFailed)
+            {
+                current ??= cachedDocument;
+                if (current is not null) automaticKind = FeiNiu;
+                if (matches && current == cachedDocument)
+                {
+                    automaticSourceRevision = result.SourceRevision;
+                    automaticRevision = previous!.Revision;
+                }
+            }
+            else if (current is null)
+            {
+                // A successful miss invalidates the cached original, including any legacy copy.
+                await InvalidateFeiNiuAsync(previous, result.SourceRevision).ConfigureAwait(false);
+                return null;
+            }
+
+            if (current is not null && cachedDocument is not null && current.Original == cachedDocument.Original &&
+                string.IsNullOrWhiteSpace(current.TranslationLrc))
+                current = current with { TranslationLrc = cachedDocument.TranslationLrc };
+            if (!result.RequestFailed && current is not null)
+                await SaveAutomaticAsync(FeiNiu, previous, result.SourceRevision, current).ConfigureAwait(false);
+            return current;
+        }
+
+        async Task InvalidateFeiNiuAsync(AutomaticLyricsRecord? previous, int sourceRevision)
+        {
+            while (previous is not { Lyrics.Length: 0 } || previous.TrackPath != music.Path || previous.SourceRevision != sourceRevision)
+            {
+                if (await database.Lyrics.SaveAutomaticAsync(music.Id, FeiNiu, music.Path, sourceRevision,
+                    LyricsDocument.Empty, previous?.Revision ?? 0, token).ConfigureAwait(false)) return;
+
+                var current = await database.Lyrics.GetAutomaticAsync(music.Id, FeiNiu).ConfigureAwait(false);
+                // An in-flight translation can advance the revision without changing the removed original.
+                if (current is null || current.TrackPath != music.Path || current.SourceRevision != sourceRevision ||
+                    previous is not null && (current.Lyrics != previous.Lyrics || current.LyricsFormat != previous.LyricsFormat)) return;
+                previous = current;
+            }
+        }
+
+        async Task SaveAutomaticAsync(string kind, AutomaticLyricsRecord? previous, int sourceRevision, LyricsDocument value)
+        {
+            automaticKind = kind;
+            automaticSourceRevision = sourceRevision;
+            automaticRevision = 0;
+            if (previous?.TrackPath == music.Path && previous.SourceRevision == sourceRevision && previous.ReadDocument() == value)
+            {
+                automaticRevision = previous.Revision;
+                return;
+            }
+            long expected = previous?.Revision ?? 0;
+            if (await database.Lyrics.SaveAutomaticAsync(music.Id, kind, music.Path, sourceRevision, value, expected, token).ConfigureAwait(false))
+                automaticRevision = expected + 1;
+        }
     }
 
     private async Task<LyricsDocument?> ReadLocalAsync(string musicPath, string order, CancellationToken token)

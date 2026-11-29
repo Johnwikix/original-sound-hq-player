@@ -118,10 +118,10 @@ internal sealed partial class CatalogServiceApp : Application
                     return song;
                 }
 
-                Task<(LyricsDocument? Document, bool SourceAvailable)> ReadAsync(Music song) =>
+                Task<(LyricsDocument? Document, bool SourceAvailable, bool RequestFailed, int SourceRevision)> ReadAsync(Music song) =>
                     service.ReadLyricsDocumentAsync(song, RemoteSourceKind.WebDav, "lrc,krc,qrc,ttml", token);
 
-                async Task<(LyricsDocument? Document, bool SourceAvailable)> ReadWhileChangingSourceAsync(Fixture activeServer, Action update)
+                async Task<(LyricsDocument? Document, bool SourceAvailable, bool RequestFailed, int SourceRevision)> ReadWhileChangingSourceAsync(Fixture activeServer, Action update)
                 {
                     var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
                     var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);

@@ -13,6 +13,7 @@ internal static class Fixtures
     {
         await VerifyJellyfinAsync(token);
         await VerifyNavidromeAsync(token);
+        await VerifyFeiNiuRedirectsAsync(token);
         await CatalogDatabaseChecks.RunAsync(token);
         Console.WriteLine("PASS authenticated paged catalog, raw media Range, redirect rejection, SQLite migration, stable identity, and interrupted sync");
     }
@@ -108,6 +109,75 @@ internal static class Fixtures
             throw new CheckException("A credential-bearing Navidrome request followed a redirect.");
         }
         catch (WebDavException ex) when (ex.Code == "InvalidRedirect") { }
+    }
+
+    private static async Task VerifyFeiNiuRedirectsAsync(CancellationToken token)
+    {
+        int logins = 0;
+        int loopRequests = 0;
+        using var http = new RemoteMediaHttp(new FixtureHandler((request, _) =>
+        {
+            var uri = request.RequestUri!;
+            if (uri.AbsolutePath.EndsWith("/user/password-login", StringComparison.Ordinal))
+            {
+                logins++;
+                return Task.FromResult(Json("""{"code":0,"data":{"userToken":"fixture-cookie"}}"""));
+            }
+
+            Program.Check(request.Method == HttpMethod.Get && request.Headers.Range?.Ranges.Single() is { From: 128, To: 255 },
+                "FeiNiu audio redirect lost its byte range");
+            bool carriesCookie = request.Headers.TryGetValues("Cookie", out var cookies) && cookies.Single() == "music-token=fixture-cookie";
+            HttpResponseMessage response;
+            if (uri.AbsolutePath.EndsWith("/track/stream", StringComparison.Ordinal))
+            {
+                Program.Check(carriesCookie, "The first FeiNiu audio request was not authenticated");
+                response = ParseQuery(uri, "guid") switch
+                {
+                    "mounted" => Redirect("/download"),
+                    "denied" => Redirect("https://cdn.example.test/denied"),
+                    "downgrade" => Redirect("http://cdn.example.test/unsafe"),
+                    "loop" => Redirect("/loop"),
+                    _ => throw new CheckException("Unexpected FeiNiu track"),
+                };
+            }
+            else
+            {
+                response = uri.AbsolutePath switch
+                {
+                    "/download" when carriesCookie => Redirect("https://cdn.example.test/media?ticket=fixture"),
+                    "/media" when !carriesCookie && ParseQuery(uri, "ticket") == "fixture" => Redirect(new Uri(Root, "/anonymous").AbsoluteUri),
+                    "/anonymous" when !carriesCookie => new(HttpStatusCode.PartialContent) { Content = new ByteArrayContent([42]) },
+                    "/denied" when !carriesCookie => new(HttpStatusCode.Unauthorized),
+                    "/loop" when ++loopRequests <= 5 => Redirect("/loop"),
+                    _ => throw new CheckException("Unexpected redirect or credential forwarding"),
+                };
+            }
+            return Task.FromResult(response);
+        }));
+
+        var provider = new FeiNiuProvider(http);
+        var session = await provider.AuthenticateAsync(Root, "test", "secret", token);
+        await using (var media = await provider.OpenAudioAsync(session, "mounted", 128, 255, true, token))
+            Program.Check(media.IsRedirected && media.Message.StatusCode == HttpStatusCode.PartialContent && media.Stream.ReadByte() == 42,
+                "FeiNiu redirects did not return the final audio response");
+        await CheckFailureAsync("denied", "RequestFailed");
+        await CheckFailureAsync("downgrade", "InvalidRedirect");
+        await CheckFailureAsync("loop", "InvalidRedirect");
+        Program.Check(logins == 1 && loopRequests == 5, "CDN auth failure refreshed the NAS session or a redirect loop exceeded its limit");
+        Console.WriteLine("PASS FeiNiu audio redirects, Range, cookie isolation, downgrade rejection and hop limit");
+
+        async Task CheckFailureAsync(string track, string code)
+        {
+            try
+            {
+                await using var unexpected = await provider.OpenAudioAsync(session, track, 128, 255, true, token);
+                throw new CheckException("Expected FeiNiu request to fail safely");
+            }
+            catch (WebDavException ex) when (ex.Code == code) { }
+        }
+
+        static HttpResponseMessage Redirect(string target) =>
+            new(HttpStatusCode.Found) { Headers = { Location = new Uri(target, UriKind.RelativeOrAbsolute) } };
     }
 
     private static string ParseQuery(Uri uri, string name)

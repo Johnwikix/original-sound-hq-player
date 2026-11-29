@@ -94,7 +94,7 @@ internal sealed class RemoteMediaHttp : IDisposable
     }
 
     public async Task<WebDavResponse> SendAsync(HttpRequestMessage request, long? start, long? end, bool foreground,
-        CancellationToken token)
+        CancellationToken token, bool followAudioRedirects = false)
     {
         using (request)
         using (var deadline = CancellationTokenSource.CreateLinkedTokenSource(token))
@@ -112,14 +112,36 @@ internal sealed class RemoteMediaHttp : IDisposable
                 }
                 await _all.WaitAsync(deadline.Token).ConfigureAwait(false);
                 held = true;
-                request.Headers.AcceptEncoding.ParseAdd("identity");
-                if (start.HasValue) request.Headers.Range = new RangeHeaderValue(start, end);
-                response = await _client.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, deadline.Token).ConfigureAwait(false);
+                var origin = request.RequestUri!;
+                var target = origin;
+                bool sendCookie = true;
+                int redirects = 0;
+                while (true)
+                {
+                    using var redirected = redirects == 0 ? null : new HttpRequestMessage(HttpMethod.Get, target);
+                    var current = redirected ?? request;
+                    if (redirected is not null && sendCookie && request.Headers.TryGetValues("Cookie", out var cookies))
+                        current.Headers.TryAddWithoutValidation("Cookie", cookies);
+                    current.Headers.AcceptEncoding.ParseAdd("identity");
+                    if (start.HasValue) current.Headers.Range = new RangeHeaderValue(start, end);
+                    response = await _client.SendAsync(current, HttpCompletionOption.ResponseHeadersRead, deadline.Token).ConfigureAwait(false);
+                    if (!followAudioRedirects || (int)response.StatusCode is not (301 or 302 or 303 or 307 or 308)) break;
+
+                    if (redirects == 5 || response.Headers.Location is not { } location ||
+                        !Uri.TryCreate(target, location, out var next) || next.Scheme is not ("http" or "https") ||
+                        next.UserInfo.Length != 0 || (target.Scheme == "https" && next.Scheme != "https"))
+                        throw new WebDavException("InvalidRedirect", response.StatusCode);
+                    sendCookie &= WebDavTransport.SameOrigin(origin, next);
+                    target = next;
+                    redirects++;
+                    response.Dispose();
+                    response = null;
+                }
                 var status = response.StatusCode;
                 if (!response.IsSuccessStatusCode)
                     throw new WebDavException(status switch
                     {
-                        HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden => "AuthenticationFailed",
+                        HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden when sendCookie => "AuthenticationFailed",
                         HttpStatusCode.NotFound => "ResourceMissing",
                         >= HttpStatusCode.MultipleChoices and < HttpStatusCode.BadRequest => "InvalidRedirect",
                         _ => "RequestFailed"
@@ -128,7 +150,7 @@ internal sealed class RemoteMediaHttp : IDisposable
                     if (!encoding.Equals("identity", StringComparison.OrdinalIgnoreCase))
                         throw new WebDavException("UnexpectedContentEncoding");
                 var stream = await response.Content.ReadAsStreamAsync(deadline.Token).ConfigureAwait(false);
-                var result = new WebDavResponse(response, stream, _all, background ? _background : null);
+                var result = new WebDavResponse(response, stream, _all, background ? _background : null, isRedirected: redirects != 0);
                 response = null;
                 held = background = false;
                 return result;

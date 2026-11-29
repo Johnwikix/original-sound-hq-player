@@ -148,13 +148,13 @@ internal static class MigrationBackupChecks
                 check(upgrading, "v7 still uses the versioned backup path");
                 await InitializeLibraryAsync(db);
                 await db.ExecuteAsync("CREATE TABLE InterruptedFixtureStep(Id INTEGER)");
-                throw new InvalidOperationException("Interrupted v8 compatibility upgrade");
+                throw new InvalidOperationException("Interrupted v9 upgrade");
             }, path => backup = path);
             throw new Exception("Expected migration interruption");
         }
-        catch (InvalidOperationException ex) when (ex.Message == "Interrupted v8 compatibility upgrade") { }
+        catch (InvalidOperationException ex) when (ex.Message == "Interrupted v9 upgrade") { }
 
-        check(Path.GetFileName(backup).StartsWith("MusicDatabase.v7-to-v8.", StringComparison.Ordinal), "v7 snapshot records original and target generations");
+        check(Path.GetFileName(backup).StartsWith("MusicDatabase.v7-to-v9.", StringComparison.Ordinal), "v7 snapshot records original and target generations");
         string backupCopy = Path.Combine(fromV7, "restored-v7.db");
         File.Copy(backup, backupCopy);
         using (var restored = new SQLiteConnection(backupCopy, SQLiteOpenFlags.ReadOnly))
@@ -172,9 +172,9 @@ internal static class MigrationBackupChecks
         }, path => check(path == backup, "v7 retry validates and reuses the original snapshot"));
         try
         {
-            check(await upgraded.ExecuteScalarAsync<int>("PRAGMA user_version") == 8 &&
+            check(await upgraded.ExecuteScalarAsync<int>("PRAGMA user_version") == 9 &&
                 await upgraded.ExecuteScalarAsync<int>("SELECT COUNT(*) FROM sqlite_master WHERE name='PlaybackStartHistory'") == 0 &&
-                (await upgraded.FindAsync<Music>(1)).Title == "Preserved song", "v7 advances to v8 and retains songs without adding a playback history table");
+                (await upgraded.FindAsync<Music>(1)).Title == "Preserved song", "v7 advances to v9 and retains songs without adding a playback history table");
         }
         finally { await upgraded.CloseAsync(); }
 
@@ -182,7 +182,7 @@ internal static class MigrationBackupChecks
         {
             check(!upgrading && Directory.GetFiles(Path.Combine(fromV7, "Backups")).Length == 1, "same-version reopen creates no additional snapshot");
             return InitializeLibraryAsync(db);
-        }, _ => throw new Exception("Unexpected v8 snapshot"));
+        }, _ => throw new Exception("Unexpected v9 snapshot"));
         await reopened.CloseAsync();
 
         string existingV8 = Directory.CreateDirectory(Path.Combine(root, "library-existing-v8")).FullName;
@@ -199,16 +199,37 @@ internal static class MigrationBackupChecks
             existing.Execute("CREATE INDEX IX_PlaybackStartHistory_StartedAt ON PlaybackStartHistory(StartedAt)");
             existing.Execute("INSERT INTO PlaybackStartHistory VALUES(11,1,1,'Historical song','Artist','Album',15)");
         }
-        var retained = await LibraryDatabaseMigration.OpenAsync(null, existingV8, (db, upgrading) =>
+        string v8Backup = "";
+        try
         {
-            check(!upgrading, "the existing v8 database opens at its current generation");
-            return InitializeLibraryAsync(db);
-        }, _ => throw new Exception("Unexpected backup for existing v8"));
+            await LibraryDatabaseMigration.OpenAsync(null, existingV8, async (db, upgrading) =>
+            {
+                check(upgrading, "the existing v8 database takes a pre-upgrade snapshot");
+                await InitializeLibraryAsync(db);
+                throw new InvalidOperationException("Interrupted automatic lyrics migration");
+            }, path => v8Backup = path);
+            throw new Exception("Expected the v8 upgrade to fail once");
+        }
+        catch (InvalidOperationException ex) when (ex.Message == "Interrupted automatic lyrics migration") { }
+
+        var restoredV8 = Path.Combine(existingV8, "restored-v8.db");
+        File.Copy(v8Backup, restoredV8);
+        using (var backupDb = new SQLiteConnection(restoredV8, SQLiteOpenFlags.ReadOnly))
+            check(backupDb.ExecuteScalar<int>("PRAGMA user_version") == 8 && backupDb.ExecuteScalar<string>("PRAGMA quick_check") == "ok" &&
+                backupDb.ExecuteScalar<int>("SELECT COUNT(*) FROM sqlite_master WHERE name='AutomaticLyrics'") == 0 &&
+                backupDb.Find<PlayListMusic>(1).Order == 17, "the v8 backup opens independently at the original generation");
+
+        var retained = await LibraryDatabaseMigration.OpenAsync(null, existingV8, async (db, upgrading) =>
+        {
+            check(upgrading && await db.ExecuteScalarAsync<int>("PRAGMA user_version") == 8, "retry keeps v8 until migration completes");
+            await InitializeLibraryAsync(db);
+        }, path => check(path == v8Backup, "v8 retry reuses the verified snapshot"));
         try
         {
             var lyrics = new LyricsRepository(retained, new LyricsParser());
             await lyrics.InitializeAsync();
-            check(!Directory.Exists(Path.Combine(existingV8, "Backups")) &&
+            check(await retained.ExecuteScalarAsync<int>("PRAGMA user_version") == 9 &&
+                await retained.ExecuteScalarAsync<int>("SELECT COUNT(*) FROM sqlite_master WHERE name='AutomaticLyrics'") == 1 &&
                 (await retained.FindAsync<Music>(1)).Title == "Preserved song" && (await retained.FindAsync<PlayListMusic>(1)).Order == 17 &&
                 (await lyrics.GetAsync(1)).Document.Original.Content.Contains("Preserved lyrics", StringComparison.Ordinal),
                 "the existing v8 database preserves songs, playlists and lyrics");
@@ -218,11 +239,19 @@ internal static class MigrationBackupChecks
         }
         finally { await retained.CloseAsync(); }
 
-        using (var future = new SQLiteConnection(existingPath)) future.Execute("PRAGMA user_version=9");
-        await ExpectFailureAsync(existingV8, check, "the next unreleased database generation v9 is rejected", future: true);
+        var latest = await LibraryDatabaseMigration.OpenAsync(null, existingV8, (db, upgrading) =>
+        {
+            check(!upgrading && Directory.GetFiles(Path.Combine(existingV8, "Backups")).Length == 1,
+                "reopening upgraded v8 does not create another backup");
+            return InitializeLibraryAsync(db);
+        }, _ => throw new Exception("Unexpected v9 snapshot"));
+        await latest.CloseAsync();
+
+        using (var future = new SQLiteConnection(existingPath)) future.Execute("PRAGMA user_version=10");
+        await ExpectFailureAsync(existingV8, check, "the next unreleased database generation v10 is rejected", future: true);
         using (var future = new SQLiteConnection(existingPath, SQLiteOpenFlags.ReadOnly))
-            check(future.ExecuteScalar<int>("PRAGMA user_version") == 9 && future.ExecuteScalar<int>("SELECT COUNT(*) FROM PlaybackStartHistory") == 1,
-                "rejecting v9 leaves the newer source untouched");
+            check(future.ExecuteScalar<int>("PRAGMA user_version") == 10 && future.ExecuteScalar<int>("SELECT COUNT(*) FROM PlaybackStartHistory") == 1,
+                "rejecting v10 leaves the newer source untouched");
 
         static async Task SeedLibraryAsync(string directory, int version)
         {
@@ -235,6 +264,7 @@ internal static class MigrationBackupChecks
                 await db.InsertAsync(new PlayListMusic { PlayListId = 1, MusicId = song.Id, Order = 17 });
                 await db.InsertAsync(new MusicLyrics { MusicId = song.Id, Lyrics = "[00:01.000]Preserved lyrics" });
                 await new SongVersionStore(db).InitializeAsync();
+                await db.ExecuteAsync("DROP TABLE AutomaticLyrics");
                 await db.ExecuteAsync($"PRAGMA user_version={version}");
             }
             finally { await db.CloseAsync(); }

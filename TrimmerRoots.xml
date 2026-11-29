@@ -18,6 +18,7 @@
 		<type fullname="WinUIMusicPlayer.Model.SubFolder" preserve="all"/>
 		<type fullname="WinUIMusicPlayer.Model.UsbDeviceMusic" preserve="all"/>
 		<type fullname="WinUIMusicPlayer.Model.MusicLyrics" preserve="all"/>
+		<type fullname="WinUIMusicPlayer.Model.AutomaticLyricsRecord" preserve="all"/>
 	</assembly>
 	<!-- PlaybackHdrProbe subscribes to these existing events against the published controls assembly. -->
 	<assembly fullname="AnimatedWin2dControls">

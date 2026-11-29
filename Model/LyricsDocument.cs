@@ -17,4 +17,12 @@ public sealed record ParsedLyricLine(string Text, double StartMs, double EndMs,
     ImmutableArray<ParsedLyricWord> Words, string Translation, string Pronunciation = "");
 
 public sealed record LyricsSnapshot(LyricsDocument Document, long Revision, string SourceKind,
-    string SourceKey, string Diagnostic = "", int OwnerId = 0);
+    string SourceKey, string Diagnostic = "", int OwnerId = 0)
+{
+    internal const string AutomaticOnlineKind = "AutomaticOnline";
+    internal const string FeiNiuKind = "FeiNiu";
+
+    internal bool IsFeiNiuCache => SourceKind == FeiNiuKind || SourceKind == "RemoteSidecar" &&
+        SourceKey.StartsWith("remote://", System.StringComparison.Ordinal);
+    internal bool IsAutomaticCache => SourceKind == AutomaticOnlineKind || IsFeiNiuCache;
+}

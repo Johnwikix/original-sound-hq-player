@@ -50,7 +50,7 @@ public sealed class WebDavTransport : IDisposable
     public static bool IsWithin(Uri root, Uri candidate) =>
         SameOrigin(root, candidate) && candidate.AbsolutePath.StartsWith(root.AbsolutePath, StringComparison.Ordinal);
 
-    private static bool SameOrigin(Uri left, Uri right) =>
+    internal static bool SameOrigin(Uri left, Uri right) =>
         left.Scheme == right.Scheme && left.IdnHost.Equals(right.IdnHost, StringComparison.OrdinalIgnoreCase) && left.Port == right.Port;
 
     public static Uri Resolve(WebDavConnection source, string href)
