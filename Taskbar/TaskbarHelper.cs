@@ -92,8 +92,13 @@ namespace WinUIMusicPlayer.Taskbar
         // ── 消息常量 ────────────────────────────────────────────────────────────
         private const int WM_COMMAND = 0x0111;
         private const int THBN_CLICKED = 0x1800;
+        private const ulong ProgressUnits = 1000;
+        internal static readonly uint TaskbarButtonCreatedMessage = RegisterWindowMessage("TaskbarButtonCreated");
 
         // ── P/Invoke ────────────────────────────────────────────────────────────
+
+        [LibraryImport("user32.dll", EntryPoint = "RegisterWindowMessageW", StringMarshalling = StringMarshalling.Utf16)]
+        private static partial uint RegisterWindowMessage(string message);
 
         [LibraryImport("Comctl32.dll", SetLastError = true)]
         [return: MarshalAs(UnmanagedType.Bool)]
@@ -151,6 +156,8 @@ namespace WinUIMusicPlayer.Taskbar
         //                 20=SetThumbnailClip
         private const int SLOT_Release = 2;
         private const int SLOT_HrInit = 3;
+        private const int SLOT_SetProgressValue = 9;
+        private const int SLOT_SetProgressState = 10;
         private const int SLOT_ThumbBarAddButtons = 15;
         private const int SLOT_ThumbBarUpdateButtons = 16;
 
@@ -177,6 +184,9 @@ namespace WinUIMusicPlayer.Taskbar
         private bool _buttonsAdded = false;
         private bool _isDisposed = false;
         private bool _isCurrentPlaying = false;
+        private TaskbarProgressState _appliedProgressState;
+        private ulong? _appliedProgress;
+        private long _retryProgressAfter;
 
         private PlaybackCommands _playback;
 
@@ -220,9 +230,7 @@ namespace WinUIMusicPlayer.Taskbar
         // ── 公共方法 ─────────────────────────────────────────────────────────────
 
         /// <summary>
-        /// 任务栏重建后调用（如 Explorer 重启）。
-        /// 必须使用 UpdateButtons 而非 AddButtons，因为 AddButtons 在同一窗口只能调用一次。
-        /// 任务栏重建后需重新 AddButtons，所以这里先重置标记再重新初始化。
+        /// 收到 TaskbarButtonCreated 后，为新建的任务栏按钮重新注册缩略图按钮和进度。
         /// </summary>
         public void RecoverTaskbarHelper()
         {
@@ -238,6 +246,9 @@ namespace WinUIMusicPlayer.Taskbar
             }
 
             _buttonsAdded = false;
+            _appliedProgressState = TaskbarProgressState.NoProgress;
+            _appliedProgress = null;
+            _retryProgressAfter = 0;
 
             // 缺口②：_nativeButtons 为 null 时（InitializeThumbButtons 从未成功过），
             //         AddButtons 传入 null 会立刻 NullReferenceException，直接退出恢复流程
@@ -253,9 +264,15 @@ namespace WinUIMusicPlayer.Taskbar
                     CLSID_TaskbarList, IntPtr.Zero,
                     CLSCTX_INPROC_SERVER, IID_ITaskbarList3,
                     out _pTaskbarList);
-                if (hr != 0) Marshal.ThrowExceptionForHR(hr);
+                Marshal.ThrowExceptionForHR(hr);
 
-                CallHrInit(_pTaskbarList);
+                try { CallHrInit(_pTaskbarList); }
+                catch
+                {
+                    CallRelease(_pTaskbarList);
+                    _pTaskbarList = IntPtr.Zero;
+                    throw;
+                }
 
                 // 任务栏重建后必须重新 AddButtons（不能用 UpdateButtons）
                 CallThumbBarAddButtons(_pTaskbarList, _hwnd, _nativeButtons);
@@ -271,14 +288,6 @@ namespace WinUIMusicPlayer.Taskbar
         {
             try
             {
-                int hr = CoCreateInstance(
-                    CLSID_TaskbarList, IntPtr.Zero,
-                    CLSCTX_INPROC_SERVER, IID_ITaskbarList3,
-                    out _pTaskbarList);
-                if (hr != 0) Marshal.ThrowExceptionForHR(hr);
-
-                CallHrInit(_pTaskbarList);
-
                 _isCurrentPlaying = AppData.IsPlaying;
 
                 string appDir = AppDomain.CurrentDomain.BaseDirectory;
@@ -308,9 +317,6 @@ namespace WinUIMusicPlayer.Taskbar
                 _nativeButtons[2].dwFlags = _playback.NextCommand.CanExecute(null) ? ThumbButtonFlags.Enabled : ThumbButtonFlags.Disabled;
                 _nativeButtons[2].SetTip(ToolUtils.GetString("NextSong"));
 
-                CallThumbBarAddButtons(_pTaskbarList, _hwnd, _nativeButtons);
-                _buttonsAdded = true;
-
                 _selfHandle = GCHandle.Alloc(this);
                 _isSubclassed = SetWindowSubclass(
                     _hwnd, &WindowSubclassProc, (IntPtr)1,
@@ -322,11 +328,53 @@ namespace WinUIMusicPlayer.Taskbar
                     OnError(new InvalidOperationException($"SetWindowSubclass 失败，Win32 错误码: {win32Err}"),
                             isRecoverable: false);
                 }
+
+                RecoverTaskbarHelper();
             }
             catch (Exception ex)
             {
                 OnError(ex, isRecoverable: false);
                 throw;
+            }
+        }
+
+        internal void UpdatePlaybackProgress(double position, double duration, bool isPlaying)
+        {
+            if (_isDisposed || _pTaskbarList == IntPtr.Zero) return;
+
+            TaskbarProgressState state = TaskbarProgressState.NoProgress;
+            ulong progress = 0;
+            if (double.IsFinite(duration) && duration > 0 && double.IsFinite(position)
+                && (isPlaying || (position > 0 && position < duration)))
+            {
+                state = isPlaying ? TaskbarProgressState.Normal : TaskbarProgressState.Paused;
+                // 任务栏按钮只需千分比。去重可省去短时间内没有可见变化的 COM 调用。
+                progress = (ulong)Math.Round(Math.Clamp(position / duration, 0, 1) * ProgressUnits);
+            }
+
+            bool stateChanged = state != _appliedProgressState;
+            if (!stateChanged && (state == TaskbarProgressState.NoProgress || progress == _appliedProgress)) return;
+            if (Environment.TickCount64 < _retryProgressAfter) return;
+
+            try
+            {
+                if (stateChanged)
+                {
+                    CallSetProgressState(_pTaskbarList, _hwnd, state);
+                    _appliedProgressState = state;
+                    _appliedProgress = null;
+                }
+                if (state != TaskbarProgressState.NoProgress)
+                {
+                    CallSetProgressValue(_pTaskbarList, _hwnd, progress, ProgressUnits);
+                    _appliedProgress = progress;
+                }
+                _retryProgressAfter = 0;
+            }
+            catch (Exception ex)
+            {
+                _retryProgressAfter = Environment.TickCount64 + 1000;
+                OnError(ex, isRecoverable: true);
             }
         }
 
@@ -481,6 +529,20 @@ namespace WinUIMusicPlayer.Taskbar
             if (hr != 0) Marshal.ThrowExceptionForHR(hr);
         }
 
+        private static void CallSetProgressState(IntPtr pUnk, IntPtr hwnd, TaskbarProgressState state)
+        {
+            var fn = (delegate* unmanaged[Stdcall]<IntPtr, IntPtr, TaskbarProgressState, int>)
+                (*(IntPtr**)pUnk)[SLOT_SetProgressState];
+            Marshal.ThrowExceptionForHR(fn(pUnk, hwnd, state));
+        }
+
+        private static void CallSetProgressValue(IntPtr pUnk, IntPtr hwnd, ulong completed, ulong total)
+        {
+            var fn = (delegate* unmanaged[Stdcall]<IntPtr, IntPtr, ulong, ulong, int>)
+                (*(IntPtr**)pUnk)[SLOT_SetProgressValue];
+            Marshal.ThrowExceptionForHR(fn(pUnk, hwnd, completed, total));
+        }
+
         private static void CallThumbBarAddButtons(
             IntPtr pUnk, IntPtr hwnd, NativeThumbButton[] buttons)
         {
@@ -563,6 +625,8 @@ namespace WinUIMusicPlayer.Taskbar
             {
                 _playback.ToggleCommand.CanExecuteChanged -= PlaybackAvailabilityChanged;
                 _playback.NextCommand.CanExecuteChanged -= PlaybackAvailabilityChanged;
+                _retryProgressAfter = 0;
+                UpdatePlaybackProgress(0, 0, isPlaying: false);
             }
 
             // 缺口⑦：Dispose 路径上任何一步抛出异常都会跳过后续的清理，

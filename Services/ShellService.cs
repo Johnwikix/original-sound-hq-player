@@ -19,7 +19,6 @@ public sealed class ShellService(AppState state) : IDisposable
         if (window is null) { _activationPending = true; return; }
         _activationPending = false;
         WindowActivationHelper.Restore(window.AppWindow);
-        window.InitializeTaskbarHelper();
         window.Activate();
         WindowActivationHelper.RequestForeground(WinRT.Interop.WindowNative.GetWindowHandle(window));
     }
