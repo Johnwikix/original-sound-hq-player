@@ -26,15 +26,17 @@
                     SelectedItem="{x:Bind ViewModel.LocalPlaylist, Mode=TwoWay}">
                     <ComboBox.ItemTemplate>
                         <DataTemplate x:DataType="service:FeiNiuLocalPlaylist">
-                            <Grid ColumnDefinitions="Auto,*" ColumnSpacing="6"
-                                AutomationProperties.Name="{x:Bind tool:PlaylistPresentation.AccessibleName(Name, CreationOrigin)}">
+                            <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="6"
+                                AutomationProperties.Name="{x:Bind vm:FeiNiuSyncViewModel.LocalPlaylistChoiceName(Name, CreationOrigin, Disambiguator)}">
                                 <FontIcon FontSize="14" AutomationProperties.AccessibilityView="Raw"
                                     FontFamily="{ThemeResource SymbolThemeFontFamily}"
                                     Foreground="{ThemeResource TextFillColorSecondaryBrush}"
                                     Glyph="{x:Bind tool:PlaylistPresentation.OriginGlyph(CreationOrigin)}" />
                                 <TextBlock Grid.Column="1" TextTrimming="CharacterEllipsis"
                                     Text="{x:Bind vm:FeiNiuSyncViewModel.LocalPlaylistName(Name, IsBound, IsPendingCreate)}"
-                                    ToolTipService.ToolTip="{x:Bind Name}" />
+                                    ToolTipService.ToolTip="{x:Bind vm:FeiNiuSyncViewModel.PlaylistChoiceName(Name, Disambiguator)}" />
+                                <TextBlock Grid.Column="2" Text="{x:Bind Disambiguator}"
+                                    AutomationProperties.AccessibilityView="Raw" />
                             </Grid>
                         </DataTemplate>
                     </ComboBox.ItemTemplate>
@@ -51,9 +53,14 @@
                     SelectedItem="{x:Bind ViewModel.RemotePlaylist, Mode=TwoWay}">
                     <ComboBox.ItemTemplate>
                         <DataTemplate x:DataType="service:FeiNiuRemotePlaylist">
-                            <TextBlock TextTrimming="CharacterEllipsis"
-                                Text="{x:Bind vm:FeiNiuSyncViewModel.RemotePlaylistName(Name, IsBound, IsOwned, IsEditable)}"
-                                ToolTipService.ToolTip="{x:Bind Name}" />
+                            <Grid ColumnDefinitions="*,Auto" ColumnSpacing="6"
+                                AutomationProperties.Name="{x:Bind vm:FeiNiuSyncViewModel.RemotePlaylistChoiceName(Name, IsBound, IsOwned, IsEditable, CanPair, Disambiguator)}">
+                                <TextBlock TextTrimming="CharacterEllipsis"
+                                    Text="{x:Bind vm:FeiNiuSyncViewModel.RemotePlaylistName(Name, IsBound, IsOwned, IsEditable, CanPair)}"
+                                    ToolTipService.ToolTip="{x:Bind vm:FeiNiuSyncViewModel.PlaylistChoiceName(Name, Disambiguator)}" />
+                                <TextBlock Grid.Column="1" Text="{x:Bind Disambiguator}"
+                                    AutomationProperties.AccessibilityView="Raw" />
+                            </Grid>
                         </DataTemplate>
                     </ComboBox.ItemTemplate>
                 </ComboBox>
@@ -84,6 +91,10 @@
                 <ScrollViewer MaxHeight="220" VerticalScrollBarVisibility="Auto">
                     <TextBlock Text="{x:Bind ViewModel.BindingPreview, Mode=OneWay}" TextWrapping="Wrap" />
                 </ScrollViewer>
+                <TextBlock TextWrapping="Wrap"
+                    AutomationProperties.AutomationId="FeiNiuSyncPreviewPermissionPending"
+                    Text="{x:Bind tool:ToolUtils.GetString('FeiNiuSyncPreviewPermissionPending')}"
+                    Visibility="{x:Bind tool:BindUtils.BoolToVisibilityConverter(ViewModel.HasUnverifiedRemotePlaylist), Mode=OneWay}" />
                 <CheckBox IsChecked="{x:Bind ViewModel.UseCloudName, Mode=TwoWay}">
                     <TextBlock TextWrapping="Wrap" MaxLines="2" TextTrimming="CharacterEllipsis"
                         Text="{x:Bind ViewModel.BindingNameChoiceText, Mode=OneWay}"

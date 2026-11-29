@@ -237,6 +237,8 @@ try
     await SameNameChecks.RunAsync(database, service, api);
     await MultiSourceChecks.RunAsync(directory, Initialize);
     await PlaybackChecks.RunAsync(database, service);
+    await DeleteConfirmationChecksAsync(database, service, api);
+    await MissingFavoriteDoesNotBlockOthersAsync(database, service, api);
 
     int existingWrites = api.FavoriteWrites;
     api.Identity = new("server", "other-user");
@@ -249,6 +251,63 @@ finally
 {
     if (database is not null) await database.CloseAsync();
     Directory.Delete(directory, recursive: true);
+}
+
+static async Task DeleteConfirmationChecksAsync(SQLiteAsyncConnection database, FeiNiuSyncService service, RemoteFixture api)
+{
+    var local = new PlayList { Name = "confirmed target" };
+    await database.InsertAsync(local);
+    api.Playlists.Add("original-target", new(new("original-target", local.Name, true, true), []));
+    api.Playlists.Add("new-target", new(new("new-target", local.Name, true, true), []));
+    await service.BindPlaylistAsync(1, local.Id, "original-target", null);
+    var initial = await service.GetPlaylistsAsync(1);
+    Check(initial.AccountKey == api.Identity.AccountKey && initial.Local.Single(item => item.Id == local.Id).RemoteGuid == "original-target",
+        "the confirmation snapshot contains the verified identity and bound remote id");
+
+    await service.DetachPlaylistAsync(1, local.Id, false);
+    await service.BindPlaylistAsync(1, local.Id, "new-target", null);
+    await service.SyncNowAsync(1);
+    try
+    {
+        await service.DeletePlaylistPairAsync(1, local.Id, "original-target", initial.AccountKey);
+        throw new InvalidOperationException("A stale dialog accepted deletion after rebinding");
+    }
+    catch (FeiNiuSyncException error) when (error.Failure == FeiNiuSyncFailure.NotFound) { }
+    try
+    {
+        await service.DeletePlaylistPairAsync(1, local.Id, "new-target", new FeiNiuIdentity("server", "another-user").AccountKey);
+        throw new InvalidOperationException("A stale dialog accepted deletion with another account");
+    }
+    catch (FeiNiuSyncException error) when (error.Failure == FeiNiuSyncFailure.AccountChanged) { }
+    await service.SyncNowAsync(1);
+    Check(api.Playlists.ContainsKey("original-target") && api.Playlists.ContainsKey("new-target") &&
+        await database.FindAsync<PlayList>(local.Id) is not null, "stale confirmation leaves both remote tracks and the local playlist untouched");
+
+    await service.DeletePlaylistPairAsync(1, local.Id, "new-target", initial.AccountKey);
+    await service.SyncNowAsync(1);
+    Check(api.Playlists.ContainsKey("original-target") && !api.Playlists.ContainsKey("new-target") &&
+        await database.FindAsync<PlayList>(local.Id) is null, "unchanged explicit confirmation deletes only the confirmed pair");
+}
+
+static async Task MissingFavoriteDoesNotBlockOthersAsync(SQLiteAsyncConnection database, FeiNiuSyncService service, RemoteFixture api)
+{
+    await database.RunInTransactionAsync(db =>
+    {
+        db.Execute("INSERT INTO Song(Id,Title,IsFavorite) VALUES(2001,'missing remote',1),(2002,'second write',1)");
+        db.Execute("INSERT INTO Music(Id,SongId,SourceId,Title,IsFavorite) VALUES(2001,2001,1,'missing remote',1),(2002,2002,1,'second write',1)");
+        db.Insert(new RemoteTrack { MusicId = 2001, SourceId = 1, Href = "first-missing" });
+        db.Insert(new RemoteTrack { MusicId = 2002, SourceId = 1, Href = "second-valid" });
+    });
+    api.MissingFavoriteTarget = "first-missing";
+    await service.SyncNowAsync(1);
+    Check(!api.Favorites.Contains("first-missing") && api.Favorites.Contains("second-valid"), "one stale favorite GUID does not block eligible songs");
+    var issue = (await service.GetIssuesAsync(1)).Single(item => item.Kind == "Favorite" && item.SongId == 2001);
+    Check(issue.CanRetry && await database.ExecuteScalarAsync<bool>("SELECT IsFavorite FROM Song WHERE Id=2001"),
+        "a favorite whose remote track is missing remains locally liked with explicit retry");
+    api.MissingFavoriteTarget = null;
+    await service.ResolveIssueAsync(1, issue.Id, FeiNiuIssueResolution.Retry);
+    await service.SyncNowAsync(1);
+    Check(api.Favorites.Contains("first-missing"), "the durable favorite can be retried after catalog recovery");
 }
 
 static void Check(bool condition, string description)

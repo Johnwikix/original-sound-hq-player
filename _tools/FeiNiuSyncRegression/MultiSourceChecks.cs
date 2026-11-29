@@ -59,6 +59,7 @@ internal static class MultiSourceChecks
                 await WaitUntilAsync(() => worker.GetStatus(1).LastSuccessUtc is not null && worker.GetStatus(2).LastSuccessUtc is not null);
                 Check(await database.ExecuteScalarAsync<bool>("SELECT IsFavorite FROM Song WHERE Id=1"), "A boot worker imports favorite");
                 Check(api.B.FavoriteWrites == 0 && api.B.Favorites.Count == 0, "A favorite never pushes to B on cold start");
+                await VerifyPlaybackWakeAsync(worker, databaseService, api.A, api.B);
                 using (var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(5)))
                     await worker.ConfigureAsync(3, false, false, false, timeout.Token);
                 Check(!worker.GetSettings(3).Enabled && worker.GetSettings(2).Enabled,
@@ -108,12 +109,14 @@ internal static class MultiSourceChecks
             finally { await worker.StopAsync(); }
 
             var restarted = new FeiNiuSyncService(databaseService, library, api, NullLogger<FeiNiuSyncService>.Instance);
+            int aliasId = 0;
             await restarted.StartAsync();
             try
             {
                 Check(restarted.GetSettings(1).Enabled && !restarted.GetSettings(2).Enabled, "explicit off survives service restart");
                 var newSource = new WebDavSource { Kind = RemoteSourceKind.FeiNiu };
                 await database.InsertAsync(newSource);
+                aliasId = newSource.Id;
                 library.PublishSourcesChanged();
                 await WaitUntilAsync(() => restarted.GetStatus(newSource.Id).LastSuccessUtc is not null);
                 var seeded = restarted.GetSettings(newSource.Id);
@@ -140,9 +143,110 @@ internal static class MultiSourceChecks
                 Check(api.A.Favorites.Contains("a"), "remaining alias keeps the same account synchronized when preferred connection is off");
             }
             finally { await restarted.StopAsync(); }
+
+            var aliasReview = new FeiNiuSyncService(databaseService, library, api, NullLogger<FeiNiuSyncService>.Instance);
+            try
+            {
+                await aliasReview.ConfigureAsync(1, true, false, false);
+                await aliasReview.ConfigureAsync(2, true, false, false);
+                await VerifyAliasCommandGateAsync(aliasReview, aliasId, api.A);
+                await VerifyAliasFavoriteOriginAsync(database, aliasReview, aliasId, api);
+            }
+            finally { await aliasReview.StopAsync(); }
         }
         finally { await database.CloseAsync(); }
         Console.WriteLine("PASS FeiNiu multiple sources: v10 preference migration, independent startup, cross-account reception, local propagation and persisted opt-out");
+    }
+
+    private static async Task VerifyAliasCommandGateAsync(FeiNiuSyncService service, int aliasId, RemoteFixture api)
+    {
+        var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        api.BeforeFavoritesRead = token =>
+        {
+            entered.TrySetResult();
+            return release.Task.WaitAsync(token);
+        };
+        var active = service.SyncNowAsync(1);
+        try
+        {
+            await entered.Task.WaitAsync(TimeSpan.FromSeconds(5));
+            using var timeout = new CancellationTokenSource(TimeSpan.FromMilliseconds(150));
+            try
+            {
+                await service.ChooseTrackAsync(aliasId, 1, "a", timeout.Token);
+                throw new InvalidOperationException("a conflicting alias command bypassed the active account gate");
+            }
+            catch (OperationCanceledException) when (timeout.IsCancellationRequested) { }
+        }
+        finally
+        {
+            release.TrySetResult();
+            await active;
+        }
+        await service.ChooseTrackAsync(aliasId, 1, "a");
+    }
+
+    private static async Task VerifyAliasFavoriteOriginAsync(SQLiteAsyncConnection database, FeiNiuSyncService service,
+        int aliasId, MultiRemote api)
+    {
+        await database.RunInTransactionAsync(db =>
+        {
+            db.Execute("INSERT INTO Song(Id,Title) VALUES(100,'across aliases')");
+            foreach (int id in new[] { 1, 2, aliasId })
+            {
+                int musicId = 100 + id;
+                db.Execute("INSERT INTO Music(Id,SourceId,SongId,Title) VALUES(?,?,100,'across aliases')", musicId, id);
+                db.Insert(new RemoteTrack { MusicId = musicId, SourceId = id, Href = id == 2 ? "peer-transfer" : "alias-transfer" });
+            }
+        });
+        api.A.Favorites.Add("alias-transfer");
+        api.B.Favorites.Add("peer-transfer");
+        await service.SyncNowAsync(1);
+        await service.SyncNowAsync(2);
+        Check(await database.ExecuteScalarAsync<int>("SELECT COUNT(*) FROM FeiNiuFavoriteOrigin WHERE MusicId=101") == 1,
+            "the originating alias stores the remote heart on its own version");
+        api.A.Favorites.Remove("alias-transfer");
+        await service.SyncNowAsync(aliasId);
+        Check(await database.ExecuteScalarAsync<bool>("SELECT IsFavorite FROM Song WHERE Id=100"),
+            "the peer account still holds the local favorite after another alias observes removal");
+        api.B.Favorites.Remove("peer-transfer");
+        await service.SyncNowAsync(2);
+        Check(!await database.ExecuteScalarAsync<bool>("SELECT IsFavorite FROM Song WHERE Id=100"),
+            "last remote favorite clears the heart across a change of aliases");
+    }
+
+    private static async Task VerifyPlaybackWakeAsync(FeiNiuSyncService worker, MusicDatabaseService database,
+        RemoteFixture target, RemoteFixture other)
+    {
+        await WaitUntilAsync(() => !worker.GetStatus(1).IsBusy && !worker.GetStatus(2).IsBusy);
+        int targetFavorites = target.FavoriteReads;
+        int targetPlaylists = target.PlaylistListReads;
+        int otherFavorites = other.FavoriteReads;
+        int otherPlaylists = other.PlaylistListReads;
+        var fullCompleted = worker.GetStatus(1).LastSuccessUtc;
+        var delivered = new TaskCompletionSource<int>(TaskCreationOptions.RunContinuationsAsynchronously);
+        Task RecordDrain(FeiNiuSyncSettings settings, WebDavSource _, FeiNiuIdentity __, CancellationToken ___)
+        {
+            delivered.TrySetResult(settings.SourceId);
+            return Task.CompletedTask;
+        }
+        worker.PlaybackDrain += RecordDrain;
+        try
+        {
+            worker.RequestPlaybackSync(1);
+            Check(await delivered.Task.WaitAsync(TimeSpan.FromSeconds(5)) == 1, "playback wakes its exact source worker");
+            await WaitUntilAsync(() => !worker.GetStatus(1).IsBusy);
+            Check(target.FavoriteReads == targetFavorites && target.PlaylistListReads == targetPlaylists &&
+                other.FavoriteReads == otherFavorites && other.PlaylistListReads == otherPlaylists,
+                "playback delivery avoids full list snapshots for every source");
+            Check(worker.GetStatus(1).LastSuccessUtc == fullCompleted, "playback delivery does not set the library reconciliation timestamp");
+        }
+        finally { worker.PlaybackDrain -= RecordDrain; }
+        database.PublishLocalEdit();
+        await WaitUntilAsync(() => target.FavoriteReads > targetFavorites && target.PlaylistListReads > targetPlaylists &&
+            other.FavoriteReads > otherFavorites && other.PlaylistListReads > otherPlaylists &&
+            !worker.GetStatus(1).IsBusy && !worker.GetStatus(2).IsBusy);
     }
 
     private static Task EditAsync(SQLiteAsyncConnection database, bool loved) => database.RunInTransactionAsync(db =>

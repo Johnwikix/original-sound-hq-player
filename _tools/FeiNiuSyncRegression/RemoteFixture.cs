@@ -11,27 +11,38 @@ internal sealed class RemoteFixture : IFeiNiuSyncApi
     internal int CreateCalls { get; private set; }
     internal int RemoveCalls { get; private set; }
     internal int FavoriteWrites { get; private set; }
+    internal int FavoriteReads { get; private set; }
     internal int TrackWriteCalls { get; private set; }
     internal int UnverifiedWriteCalls { get; private set; }
     internal string? AmbiguousVerificationTarget { get; set; }
     internal bool LoseCreateResponse { get; set; }
     internal bool LoseTrackResponseWithStaleRead { get; set; }
     internal bool AlternateFavorites { get; set; }
+    internal string? MissingFavoriteTarget { get; set; }
     internal Func<Task>? AfterTrackWrite { get; set; }
+    internal Func<CancellationToken, Task>? BeforeFavoritesRead { get; set; }
     private int _favoriteReads;
 
     public Task<FeiNiuIdentity> GetIdentityAsync(WebDavSource source, CancellationToken token) => Task.FromResult(Identity);
-    public Task<IReadOnlySet<string>> GetFavoritesAsync(WebDavSource source, CancellationToken token, string? expectedAccountKey = null)
+    public async Task<IReadOnlySet<string>> GetFavoritesAsync(WebDavSource source, CancellationToken token, string? expectedAccountKey = null)
     {
         Require(expectedAccountKey);
+        FavoriteReads++;
+        if (BeforeFavoritesRead is { } beforeRead)
+        {
+            BeforeFavoritesRead = null;
+            await beforeRead(token);
+        }
         var result = Favorites.ToHashSet(StringComparer.Ordinal);
         if (AlternateFavorites && ++_favoriteReads % 2 == 0) result.Add("unstable");
-        return Task.FromResult<IReadOnlySet<string>>(result);
+        return result;
     }
 
     public Task SetFavoriteAsync(WebDavSource source, string expectedAccountKey, string guid, bool favorite, CancellationToken token)
     {
         Require(expectedAccountKey);
+        if (string.Equals(guid, MissingFavoriteTarget, StringComparison.Ordinal))
+            throw new FeiNiuSyncException(FeiNiuSyncFailure.NotFound);
         if (favorite) Favorites.Add(guid);
         else Favorites.Remove(guid);
         FavoriteWrites++;

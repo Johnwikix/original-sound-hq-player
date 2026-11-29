@@ -16,6 +16,7 @@ public sealed record FeiNiuSyncPreview(int LocalFavorites, int RemoteFavorites, 
 
 public sealed partial class FeiNiuSyncService
 {
+    private const long FullSyncIntervalMilliseconds = 120_000;
     private readonly MusicDatabaseService _database;
     private readonly WebDavLibraryService _library;
     private readonly IFeiNiuSyncApi _api;
@@ -68,7 +69,6 @@ public sealed partial class FeiNiuSyncService
             _sourceLoop = Task.Run(WatchSourcesAsync);
         }
         await RefreshSourcesAsync(_stop.Token).ConfigureAwait(false);
-        RequestSync();
     }
 
     internal async Task StopAsync()
@@ -94,14 +94,30 @@ public sealed partial class FeiNiuSyncService
 
     private void RequestSync(int sourceId)
     {
-        if (!_stop.IsCancellationRequested && _workers.TryGetValue(sourceId, out var worker)) Signal(worker.Wake);
+        if (!_stop.IsCancellationRequested && _workers.TryGetValue(sourceId, out var worker)) RequestFullSync(worker);
     }
 
     internal void RequestSync()
     {
         if (_stop.IsCancellationRequested) return;
         foreach (var worker in _workers.Values)
-            if (worker.Enabled && worker.Settings.Enabled) Signal(worker.Wake);
+            if (worker.Enabled && worker.Settings.Enabled) RequestFullSync(worker);
+    }
+
+    internal void RequestPlaybackSync(int sourceId)
+    {
+        if (!_stop.IsCancellationRequested && _workers.TryGetValue(sourceId, out var worker) &&
+            worker.Enabled && worker.Settings.PlaybackEnabled)
+        {
+            Interlocked.Exchange(ref worker.PlaybackRequested, 1);
+            Signal(worker.Wake);
+        }
+    }
+
+    private static void RequestFullSync(SourceWorker worker)
+    {
+        Interlocked.Exchange(ref worker.FullSyncRequested, 1);
+        Signal(worker.Wake);
     }
 
     private void OnSourcesChanged() => Signal(_sourceChanges);
@@ -166,7 +182,7 @@ public sealed partial class FeiNiuSyncService
                     if (row.LastSuccessUnixMs > 0)
                         worker.Status = worker.Status with { LastSuccessUtc = DateTimeOffset.FromUnixTimeMilliseconds(row.LastSuccessUnixMs).UtcDateTime };
                     worker.Loop = Task.Run(() => RunAsync(worker));
-                    Signal(worker.Wake);
+                    RequestFullSync(worker);
                 }
             }
         }
@@ -202,7 +218,7 @@ public sealed partial class FeiNiuSyncService
             Publish(worker, worker.Status with { Problem = null });
         }
         finally { worker.Gate.Release(); }
-        Signal(worker.Wake);
+        RequestFullSync(worker);
     }
 
     public async Task SyncNowAsync(int sourceId, CancellationToken token = default)
@@ -226,16 +242,23 @@ public sealed partial class FeiNiuSyncService
     {
         try
         {
+            long nextFullSync = Environment.TickCount64 + FullSyncIntervalMilliseconds;
             while (!_stop.IsCancellationRequested && !worker.Removed)
             {
-                await worker.Wake.WaitAsync(TimeSpan.FromMinutes(2), _stop.Token).ConfigureAwait(false);
-                if (worker.Enabled && worker.Settings.Enabled) await RunOnceAsync(worker, _stop.Token).ConfigureAwait(false);
+                var wait = TimeSpan.FromMilliseconds(Math.Max(0, nextFullSync - Environment.TickCount64));
+                bool woke = await worker.Wake.WaitAsync(wait, _stop.Token).ConfigureAwait(false);
+                bool fullSync = Interlocked.Exchange(ref worker.FullSyncRequested, 0) != 0 || !woke ||
+                    Environment.TickCount64 >= nextFullSync;
+                bool playback = Interlocked.Exchange(ref worker.PlaybackRequested, 0) != 0;
+                if ((fullSync || playback) && worker.Enabled && !worker.Removed && worker.Settings.Enabled)
+                    await RunOnceAsync(worker, _stop.Token, fullSync).ConfigureAwait(false);
+                if (fullSync) nextFullSync = Environment.TickCount64 + FullSyncIntervalMilliseconds;
             }
         }
         catch (OperationCanceledException) when (_stop.IsCancellationRequested) { }
     }
 
-    private async Task RunOnceAsync(SourceWorker worker, CancellationToken token)
+    private async Task RunOnceAsync(SourceWorker worker, CancellationToken token, bool fullSync = true)
     {
         using var linked = CancellationTokenSource.CreateLinkedTokenSource(_stop.Token, token);
         token = linked.Token;
@@ -246,8 +269,8 @@ public sealed partial class FeiNiuSyncService
         try
         {
             var settings = worker.Settings;
-            if (!worker.Enabled || !settings.Enabled) return;
-            Publish(worker, worker.Status with { IsBusy = true, Problem = null });
+            if (!worker.Enabled || !settings.Enabled || !fullSync && !settings.PlaybackEnabled) return;
+            Publish(worker, worker.Status with { IsBusy = true, Problem = fullSync ? null : worker.Status.Problem });
             var source = await GetSourceAsync(settings.SourceId).ConfigureAwait(false);
             var identity = await _api.GetIdentityAsync(source, token).ConfigureAwait(false);
             settings = await VerifyOrEnrollAsync(worker, source, identity, token).ConfigureAwait(false);
@@ -262,13 +285,14 @@ public sealed partial class FeiNiuSyncService
                 try { await drain(settings, source, identity, token).ConfigureAwait(false); }
                 catch (FeiNiuSyncException error) when (error.Failure != FeiNiuSyncFailure.AccountChanged) { featureError = error; }
             }
-            if (settings.FavoritesEnabled)
+            if (fullSync && settings.FavoritesEnabled)
             {
                 try { await SyncFavoritesAsync(run).ConfigureAwait(false); }
                 catch (FeiNiuSyncException error) when (error.Failure != FeiNiuSyncFailure.AccountChanged) { featureError ??= error; }
             }
-            if (settings.PlaylistsEnabled) await SyncPlaylistsAsync(run).ConfigureAwait(false);
+            if (fullSync && settings.PlaylistsEnabled) await SyncPlaylistsAsync(run).ConfigureAwait(false);
             if (featureError is not null) throw featureError;
+            if (!fullSync) return;
             var completed = DateTimeOffset.UtcNow;
             await InTransactionAsync(run, db => db.Execute("UPDATE FeiNiuSyncSource SET LastSuccessUnixMs=? WHERE SourceId=?",
                 completed.ToUnixTimeMilliseconds(), source.Id)).ConfigureAwait(false);
@@ -372,6 +396,8 @@ public sealed partial class FeiNiuSyncService
         public volatile bool Enabled;
         public volatile bool Removed;
         public int SourceRevision;
+        public int FullSyncRequested;
+        public int PlaybackRequested;
         public SemaphoreSlim Gate { get; } = new(1, 1);
         public SemaphoreSlim Wake { get; } = new(0, 1);
         public Task? Loop { get; set; }
@@ -446,38 +472,25 @@ public sealed partial class FeiNiuSyncService
             row.Kind is "Create" or "Delete" or "Unavailable" or "Verification" ? row.ItemKey : null)).ToArray();
     }
 
-    public async Task ResolveIssueAsync(int sourceId, long id, FeiNiuIssueResolution resolution, CancellationToken token = default)
-    {
-        using var linked = CancellationTokenSource.CreateLinkedTokenSource(_stop.Token, token);
-        token = linked.Token;
-        var worker = await GetWorkerAsync(sourceId, token).ConfigureAwait(false);
-        await worker.Gate.WaitAsync(token).ConfigureAwait(false);
-        try
+    public Task ResolveIssueAsync(int sourceId, long id, FeiNiuIssueResolution resolution, CancellationToken token = default) =>
+        ChangeAccountStateAsync(sourceId, run => InTransactionAsync(run, db =>
         {
-            if (worker.Settings.AccountKey.Length == 0) return;
-            string scope = FeiNiuSyncStore.Scope(worker.Settings);
-            await Db.RunInTransactionAsync(db =>
+            var row = db.FindWithQuery<FeiNiuSyncOperation>(
+                "SELECT * FROM FeiNiuSyncOperation WHERE AccountKey=? AND Id=? AND Conflict=1", run.Scope, id);
+            if (row is null) return;
+            if (resolution == FeiNiuIssueResolution.KeepLocal && row.Kind is "Unavailable" or "Create" or "Delete" or "Verification")
             {
-                var row = db.FindWithQuery<FeiNiuSyncOperation>(
-                    "SELECT * FROM FeiNiuSyncOperation WHERE AccountKey=? AND Id=? AND Conflict=1", scope, id);
-                if (row is null) return;
-                if (resolution == FeiNiuIssueResolution.KeepLocal && row.Kind is "Unavailable" or "Create" or "Delete" or "Verification")
-                {
-                    db.Execute("UPDATE FeiNiuPlaylistBinding SET Detached=1,DeleteRequested=0 WHERE AccountKey=? AND LocalId=?", scope, row.LocalId);
-                    db.Execute("DELETE FROM FeiNiuSyncOperation WHERE AccountKey=? AND LocalId=? AND Kind NOT IN ('TrackChoice','Favorite')",
-                        scope, row.LocalId);
-                }
-                else if (row.Kind is "Rename" or "Member" && resolution is FeiNiuIssueResolution.KeepLocal or FeiNiuIssueResolution.UseRemote ||
-                    row.Kind is "Create" or "Delete" or "Favorite" or "Member" && resolution == FeiNiuIssueResolution.Retry)
-                {
-                    db.Execute("UPDATE FeiNiuSyncOperation SET Conflict=0,Resolution=?,Attempted=0 WHERE Id=?", resolution, row.Id);
-                }
-            }).ConfigureAwait(false);
-            if (resolution == FeiNiuIssueResolution.UseRemote) await _database.PublishFeiNiuChangesAsync(token).ConfigureAwait(false);
-        }
-        finally { worker.Gate.Release(); }
-        RequestSync(sourceId);
-    }
+                db.Execute("UPDATE FeiNiuPlaylistBinding SET Detached=1,DeleteRequested=0 WHERE AccountKey=? AND LocalId=?",
+                    run.Scope, row.LocalId);
+                db.Execute("DELETE FROM FeiNiuSyncOperation WHERE AccountKey=? AND LocalId=? AND Kind NOT IN ('TrackChoice','Favorite')",
+                    run.Scope, row.LocalId);
+            }
+            else if (row.Kind is "Rename" or "Member" && resolution is FeiNiuIssueResolution.KeepLocal or FeiNiuIssueResolution.UseRemote ||
+                row.Kind is "Create" or "Delete" or "Favorite" or "Member" && resolution == FeiNiuIssueResolution.Retry)
+            {
+                db.Execute("UPDATE FeiNiuSyncOperation SET Conflict=0,Resolution=?,Attempted=0 WHERE Id=?", resolution, row.Id);
+            }
+        }), requireIdentity: false, requirePlaylists: false, token);
 
     public async Task<IReadOnlyList<FeiNiuTrackChoice>> GetTrackChoicesAsync(int sourceId, int songId, CancellationToken token = default)
     {
@@ -486,34 +499,20 @@ public sealed partial class FeiNiuSyncService
         return tracks.Select(track => new FeiNiuTrackChoice(track.TrackGuid, track.Title)).ToArray();
     }
 
-    public async Task ChooseTrackAsync(int sourceId, int songId, string guid, CancellationToken token = default)
-    {
-        using var linked = CancellationTokenSource.CreateLinkedTokenSource(_stop.Token, token);
-        token = linked.Token;
-        var worker = await GetWorkerAsync(sourceId, token).ConfigureAwait(false);
-        await worker.Gate.WaitAsync(token).ConfigureAwait(false);
-        try
+    public Task ChooseTrackAsync(int sourceId, int songId, string guid, CancellationToken token = default) =>
+        ChangeAccountStateAsync(sourceId, run => InTransactionAsync(run, db =>
         {
-            var settings = worker.Settings;
-            if (settings.AccountKey.Length == 0) throw new FeiNiuSyncException(FeiNiuSyncFailure.Authentication);
-            var tracks = await FeiNiuTrackEligibility.ReadSongAsync(Db, settings.SourceId, songId).ConfigureAwait(false);
-            if (!tracks.Any(track => track.TrackGuid == guid)) throw new ArgumentException(nameof(guid));
-            await Db.RunInTransactionAsync(db =>
-            {
-                string scope = FeiNiuSyncStore.Scope(settings);
-                db.Execute("""
-                    INSERT INTO FeiNiuTrackSelection(AccountKey,SongId,TrackGuid) VALUES(?,?,?)
-                    ON CONFLICT(AccountKey,SongId) DO UPDATE SET TrackGuid=excluded.TrackGuid
-                    """, scope, songId, guid);
-                db.Execute("DELETE FROM FeiNiuFavoritePair WHERE AccountKey=? AND SongId=? AND TrackGuid<>?", scope, songId, guid);
-                db.Execute("DELETE FROM FeiNiuSyncOperation WHERE AccountKey=? AND Kind IN ('TrackChoice','Favorite') AND LocalId=?",
-                    scope, songId);
-                FeiNiuSyncStore.AdvanceRevision(db);
-            }).ConfigureAwait(false);
-        }
-        finally { worker.Gate.Release(); }
-        RequestSync(sourceId);
-    }
+            if (songId <= 0 || !FeiNiuTrackEligibility.IsEligible(db, run.Source.Id, guid, songId))
+                throw new ArgumentException(nameof(guid));
+            db.Execute("""
+                INSERT INTO FeiNiuTrackSelection(AccountKey,SongId,TrackGuid) VALUES(?,?,?)
+                ON CONFLICT(AccountKey,SongId) DO UPDATE SET TrackGuid=excluded.TrackGuid
+                """, run.Scope, songId, guid);
+            db.Execute("DELETE FROM FeiNiuFavoritePair WHERE AccountKey=? AND SongId=? AND TrackGuid<>?", run.Scope, songId, guid);
+            db.Execute("DELETE FROM FeiNiuSyncOperation WHERE AccountKey=? AND Kind IN ('TrackChoice','Favorite') AND LocalId=?",
+                run.Scope, songId);
+            FeiNiuSyncStore.AdvanceRevision(db);
+        }), requireIdentity: false, requirePlaylists: false, token);
 
     private sealed record SyncRun(FeiNiuSyncSettings Settings, WebDavSource Source, string Scope, CancellationToken Token)
     {

@@ -1,3 +1,10 @@
+## 2026-11-29 修复飞牛同步投递与歌单确认
+
+- `FeiNiuPlaybackBridge`、`FeiNiuSyncService` 为播放上报单独唤醒相关连接，定时或手动同步继续核对收藏和歌单。
+- `FeiNiuSyncService.Favorites` 将远端找不到的曲目保留为单项待处理，其他收藏继续同步。账号间移交收藏来源时清理同账号别名留下的版本记录。
+- `FeiNiuSyncService` 在同账号的连接之间串行处理曲目版本选择和待处理操作。`FeiNiuSyncService.PlaylistCommands` 复核已确认的歌单后才提交两端删除。
+- `FeiNiuSyncSettingsControl`、`FeiNiuSyncViewModel` 为同名候选显示可辨标识，离开同步页即关闭对话框并丢弃迟到的结果。确认配对时提示待确认的编辑权限及可能的添加操作。
+
 ## 2026-11-29 整理同步设置和歌单选择
 
 - `SettingsPage` 将同步放在关于左侧，按飞牛音乐和 Last.fm 分组显示相关设置。

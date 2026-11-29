@@ -3213,6 +3213,9 @@ Tüm ayrıntılar için günlüğe bakın.</value></data>
   <data name="FeiNiuSyncReadOnlyPlaylistName" xml:space="preserve">
     <value>{0} (salt okunur)</value>
   </data>
+  <data name="FeiNiuSyncRemotePlaylistPermissionPending" xml:space="preserve">
+    <value>{0} (düzenleme izni doğrulanmadı)</value>
+  </data>
   <data name="FeiNiuSyncPublishPlaylist" xml:space="preserve">
     <value>FeiNiu’da yayımla</value>
   </data>
@@ -3224,6 +3227,9 @@ Tüm ayrıntılar için günlüğe bakın.</value></data>
   </data>
   <data name="FeiNiuSyncBindingPreview" xml:space="preserve">
     <value>Bu cihazda — {0}&#10;{1}&#10;&#10;FeiNiu Music’te — {2}&#10;{3}</value>
+  </data>
+  <data name="FeiNiuSyncPreviewPermissionPending" xml:space="preserve">
+    <value>FeiNiu düzenleme iznini henüz doğrulamadı. Eşlemeyi onayladığınızda uygulama uygun parçaları eklemeyi deneyebilir.</value>
   </data>
   <data name="FeiNiuSyncNoTracks" xml:space="preserve">
     <value>Şarkı yok</value>

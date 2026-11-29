@@ -3213,6 +3213,9 @@ SHA-256: {5}
   <data name="FeiNiuSyncReadOnlyPlaylistName" xml:space="preserve">
     <value>{0}（読み取り専用）</value>
   </data>
+  <data name="FeiNiuSyncRemotePlaylistPermissionPending" xml:space="preserve">
+    <value>{0}（編集権限は未確認）</value>
+  </data>
   <data name="FeiNiuSyncPublishPlaylist" xml:space="preserve">
     <value>FeiNiu に公開</value>
   </data>
@@ -3224,6 +3227,9 @@ SHA-256: {5}
   </data>
   <data name="FeiNiuSyncBindingPreview" xml:space="preserve">
     <value>このデバイス — {0}&#10;{1}&#10;&#10;FeiNiu Music — {2}&#10;{3}</value>
+  </data>
+  <data name="FeiNiuSyncPreviewPermissionPending" xml:space="preserve">
+    <value>FeiNiu で編集権限を確認できていません。ペアリングを確定すると、条件を満たす曲の追加が試行される場合があります。</value>
   </data>
   <data name="FeiNiuSyncNoTracks" xml:space="preserve">
     <value>曲がありません</value>

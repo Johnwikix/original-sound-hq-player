@@ -229,15 +229,33 @@ internal sealed partial class RegressionApp : Application, IXamlMetadataProvider
         await SettleAsync();
 
         sync.Playlists = new(new[] { firstLocal with { Name = "Duplicate" }, secondLocal with { Name = "Duplicate" } },
-            new[] { firstRemote with { Name = "Duplicate" }, secondRemote with { Name = "Unrelated" } });
+            new[] { firstRemote with { Name = "Duplicate", IsOwned = false, IsEditable = false },
+                secondRemote with { Name = "Duplicate", IsOwned = false, IsEditable = false, CanPair = false },
+                new FeiNiuRemotePlaylist("remote-unrelated", "Unrelated", false, true, true) });
         var nameIssue = new FeiNiuSyncIssueRow(1, new(18, "SameName", "Duplicate"), "", "");
         Activate(panel, "OnIssueAction", new Button { Tag = nameIssue });
         var ambiguous = await OpenedAsync();
         var ambiguousContent = (DependencyObject)ambiguous.Content;
         Check(Find<ComboBox>(ambiguousContent, "FeiNiuSyncLocalPlaylist").SelectedIndex == 0 &&
             Find<ComboBox>(ambiguousContent, "FeiNiuSyncRemotePlaylist").SelectedIndex == 0 &&
-            viewModel.LocalPlaylists.Length == 2 && viewModel.RemotePlaylists.Length == 1 && sync.Writes == 2,
+            viewModel.LocalPlaylists.Length == 2 && viewModel.RemotePlaylists.Length == 2 && sync.Writes == 2,
             "ambiguity dialog selects the first filtered candidates without pairing");
+        Check(viewModel.LocalPlaylists.Select(item => item.Disambiguator).SequenceEqual(new[] { "#1", "#2" }) &&
+            viewModel.RemotePlaylists.Select(item => item.Disambiguator).SequenceEqual(new[] { "#1", "#2" }) &&
+            Descendants(ambiguousContent).OfType<TextBlock>().Any(text =>
+                text.Text == "Duplicate" && Equals(ToolTipService.GetToolTip(text), "Duplicate #1")),
+            "identical candidate names get visible identifiers and distinct full-name tooltips");
+        await viewModel.PreviewBindingCommand.ExecuteAsync(null);
+        var permissionHint = Find<TextBlock>(ambiguousContent, "FeiNiuSyncPreviewPermissionPending");
+        Check(viewModel.CanBindPlaylist && permissionHint.Visibility == Visibility.Visible &&
+            Descendants(ambiguousContent).OfType<TextBlock>().Any(text =>
+                text.Text == "Duplicate (editing permission unverified)"),
+            "a tentative pairing discloses unverified permission before any eligible write");
+        Find<ComboBox>(ambiguousContent, "FeiNiuSyncRemotePlaylist").SelectedIndex = 1;
+        await SettleAsync();
+        Check(!viewModel.CanPreviewBinding && !viewModel.HasBindingPreview &&
+            Descendants(ambiguousContent).OfType<TextBlock>().Any(text => text.Text == "Duplicate (read-only)") &&
+            sync.Writes == 2, "an explicitly read-only duplicate cannot pair");
         await CloseAsync(panel, ambiguous);
         await WaitForAsync(() => !viewModel.CanEditPlaylist);
         await SettleAsync();
@@ -259,11 +277,71 @@ internal sealed partial class RegressionApp : Application, IXamlMetadataProvider
             "switching connections discards delayed playlist data");
         Check(sync.SettingsWrites == 0 && sync.Writes == 2 && sync.ChosenTracks == 0, "first selections, switching and closing never send a write");
 
+        await ExerciseDialogLifetimeAsync(window, panel, viewModel, sync);
+
         db.Sources = [];
         sources.NotifySourcesChanged();
         await WaitForAsync(() => viewModel.Connections.Length == 0 && viewModel.SelectedSource is null);
         Check(sourceBox.Visibility == Visibility.Collapsed && viewModel.ConnectionDescription == "No enabled FeiNiu connections.",
             "no source hides the selector and leaves a visible empty-state description");
+    }
+
+    private async Task ExerciseDialogLifetimeAsync(Window window, FeiNiuSyncSettingsControl panel,
+        FeiNiuSyncViewModel viewModel, FeiNiuSyncService sync)
+    {
+        var trackIssue = new FeiNiuSyncIssueRow(2, new(21, "TrackChoice", "Version", SongId: 9), "", "");
+        sync.Tracks = new FeiNiuTrackChoice[] { new("track-1", "Version") };
+        var read = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        sync.TrackWait = read;
+        int expectedReads = sync.TrackReads + 1;
+        Activate(panel, "OnIssueAction", new Button { Tag = trackIssue });
+        await WaitForAsync(() => sync.TrackReads == expectedReads);
+        await RemovePanelAsync();
+        window.Content = panel;
+        read.SetResult();
+        sync.TrackWait = null;
+        await WaitForAsync(() => panel.IsLoaded && viewModel.CanManagePlaylists);
+        Check(DialogHelper.Latest is null && sync.ChosenTracks == 0,
+            "leaving and returning to the same connection discards a track read that completes late");
+
+        Activate(panel, "OnIssueAction", new Button { Tag = trackIssue });
+        var dialog = await OpenedAsync();
+        var closed = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        dialog.Closed += (_, _) => closed.TrySetResult();
+        await RemovePanelAsync();
+        await closed.Task.WaitAsync(TimeSpan.FromSeconds(8));
+        window.Content = panel;
+        await WaitForAsync(() => panel.IsLoaded && viewModel.CanManagePlaylists);
+        Check(sync.ChosenTracks == 0, "leaving Sync dismisses an open track dialog without confirming");
+
+        sync.AccountKey = "account-2";
+        sync.Playlists = new(new[] { new FeiNiuLocalPlaylist(8, "Pair", true, RemoteGuid: "cloud-8") },
+            new[] { new FeiNiuRemotePlaylist("cloud-8", "Pair", true, true, true) }, sync.AccountKey);
+        Activate(panel, "OnManagePlaylists", null);
+        var manager = await OpenedAsync();
+        var target = viewModel.GetDeleteTarget()!;
+        Check(target is { SourceId: 2, LocalId: 8, RemoteGuid: "cloud-8", AccountKey: "account-2" },
+            "confirmation captures the displayed local and remote pair and its source account");
+        sync.AccountKey = "replacement-account";
+        Check(!await viewModel.DeleteBothAsync(target) && sync.LastDeletion is null,
+            "a changed account invalidates an already displayed delete confirmation");
+        sync.AccountKey = "account-2";
+        Check(await viewModel.DeleteBothAsync(target) && sync.LastDeletion == (2, 8, "cloud-8", "account-2"),
+            "explicit deletion passes the exact confirmed pair to the guarded service");
+        await CloseAsync(panel, manager);
+
+        async Task RemovePanelAsync()
+        {
+            var unloaded = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            RoutedEventHandler handler = (_, _) => unloaded.TrySetResult();
+            panel.Unloaded += handler;
+            try
+            {
+                window.Content = new Grid();
+                await unloaded.Task.WaitAsync(TimeSpan.FromSeconds(8));
+            }
+            finally { panel.Unloaded -= handler; }
+        }
     }
 
     private static void Activate(FeiNiuSyncSettingsControl panel, string method, object? sender)

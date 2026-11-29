@@ -22,7 +22,7 @@ public sealed partial class FeiNiuSyncService
             var local = await Db.QueryAsync<PlayList>("SELECT * FROM PlayList ORDER BY SortOrder,Id").ConfigureAwait(false);
             if (!worker.Settings.PlaylistsEnabled)
                 return new(local.Select(playlist => new FeiNiuLocalPlaylist(playlist.Id, playlist.Name, false, playlist.CreationOrigin)).ToArray(), []);
-            var run = await OpenPlaylistRunAsync(worker, token).ConfigureAwait(false);
+            var run = await OpenSyncRunAsync(worker, token).ConfigureAwait(false);
             var bindings = await ReadBindingsAsync(run).ConfigureAwait(false);
             var remote = await _api.GetPlaylistsAsync(run.Source, token, run.Settings.AccountKey).ConfigureAwait(false);
             var localBound = bindings.ToDictionary(binding => binding.LocalId);
@@ -40,7 +40,7 @@ public sealed partial class FeiNiuSyncService
                     bool proof = binding?.CreatedRemotely == true;
                     return new FeiNiuRemotePlaylist(playlist.Guid, playlist.Name, binding is not null,
                         !playlist.WriteDenied && (playlist.Owned || proof), CanWrite(playlist, proof), !playlist.WriteDenied);
-                }).ToArray());
+                }).ToArray(), run.Settings.AccountKey);
         }
         finally { worker.Gate.Release(); }
     }
@@ -53,7 +53,7 @@ public sealed partial class FeiNiuSyncService
         await worker.Gate.WaitAsync(token).ConfigureAwait(false);
         try
         {
-            var run = await OpenPlaylistRunAsync(worker, token).ConfigureAwait(false);
+            var run = await OpenSyncRunAsync(worker, token).ConfigureAwait(false);
             var snapshot = await _api.GetPlaylistAsync(run.Source, remoteGuid, token, run.Settings.AccountKey).ConfigureAwait(false);
             var local = await Db.QueryAsync<PlaylistTrackTitle>("""
                 SELECT COALESCE(m.Title,p.RemoteTrackGuid,'') AS Title FROM PlayListMusic p
@@ -143,29 +143,40 @@ public sealed partial class FeiNiuSyncService
     public Task DetachPlaylistAsync(int sourceId, int localId, bool deleteRemote, CancellationToken token = default) =>
         ChangePlaylistAsync(sourceId, run => InTransactionAsync(run, db =>
         {
-            var binding = FindBinding(db, run.Scope, localId);
-            if (binding is not { Detached: false }) return;
-            if (deleteRemote && binding.RemoteGuid.Length == 0)
-                throw new InvalidOperationException();
-            if (deleteRemote)
-                db.Execute("UPDATE FeiNiuPlaylistBinding SET DeleteRequested=1,DeleteRevision=? WHERE AccountKey=? AND LocalId=?",
-                    ReadLibraryRevision(db), run.Scope, localId);
-            else
-            {
-                db.Execute("UPDATE FeiNiuPlaylistBinding SET Detached=1,DeleteRequested=0 WHERE AccountKey=? AND LocalId=?", run.Scope, localId);
-                db.Execute("DELETE FROM FeiNiuSyncOperation WHERE AccountKey=? AND LocalId=? AND Kind NOT IN ('TrackChoice','Favorite')",
-                    run.Scope, localId);
-            }
+            if (deleteRemote) throw new ArgumentException(nameof(deleteRemote));
+            if (FindBinding(db, run.Scope, localId) is not { Detached: false }) return;
+            db.Execute("UPDATE FeiNiuPlaylistBinding SET Detached=1,DeleteRequested=0 WHERE AccountKey=? AND LocalId=?",
+                run.Scope, localId);
+            db.Execute("DELETE FROM FeiNiuSyncOperation WHERE AccountKey=? AND LocalId=? AND Kind NOT IN ('TrackChoice','Favorite')",
+                run.Scope, localId);
         }), requireIdentity: false, token);
 
-    private async Task ChangePlaylistAsync(int sourceId, Func<SyncRun, Task> action, bool requireIdentity, CancellationToken token)
+    public Task DeletePlaylistPairAsync(int sourceId, int localId, string expectedRemoteGuid, string expectedAccountKey,
+        CancellationToken cancellationToken = default) =>
+        ChangePlaylistAsync(sourceId, run => InTransactionAsync(run, db =>
+        {
+            if (expectedAccountKey.Length == 0 || !string.Equals(run.Settings.AccountKey, expectedAccountKey, StringComparison.Ordinal))
+                throw new FeiNiuSyncException(FeiNiuSyncFailure.AccountChanged);
+            var binding = FindBinding(db, run.Scope, localId);
+            if (expectedRemoteGuid.Length == 0 || binding is not { Detached: false } ||
+                !string.Equals(binding.RemoteGuid, expectedRemoteGuid, StringComparison.Ordinal))
+                throw new FeiNiuSyncException(FeiNiuSyncFailure.NotFound);
+            db.Execute("UPDATE FeiNiuPlaylistBinding SET DeleteRequested=1,DeleteRevision=? WHERE AccountKey=? AND LocalId=?",
+                ReadLibraryRevision(db), run.Scope, localId);
+        }), requireIdentity: true, cancellationToken);
+
+    private Task ChangePlaylistAsync(int sourceId, Func<SyncRun, Task> action, bool requireIdentity, CancellationToken token) =>
+        ChangeAccountStateAsync(sourceId, action, requireIdentity, requirePlaylists: true, token);
+
+    private async Task ChangeAccountStateAsync(int sourceId, Func<SyncRun, Task> action, bool requireIdentity,
+        bool requirePlaylists, CancellationToken token)
     {
         using var linked = CancellationTokenSource.CreateLinkedTokenSource(_stop.Token, token);
         var worker = await GetWorkerAsync(sourceId, linked.Token).ConfigureAwait(false);
         await worker.Gate.WaitAsync(linked.Token).ConfigureAwait(false);
         try
         {
-            var run = await OpenPlaylistRunAsync(worker, linked.Token, requireIdentity).ConfigureAwait(false);
+            var run = await OpenSyncRunAsync(worker, linked.Token, requireIdentity, requirePlaylists).ConfigureAwait(false);
             var accountGate = GetAccountGate(run.Settings.AccountKey);
             await accountGate.WaitAsync(run.Token).ConfigureAwait(false);
             try { await action(run).ConfigureAwait(false); }
@@ -175,10 +186,12 @@ public sealed partial class FeiNiuSyncService
         RequestSync(sourceId);
     }
 
-    private async Task<SyncRun> OpenPlaylistRunAsync(SourceWorker worker, CancellationToken token, bool requireIdentity = true)
+    private async Task<SyncRun> OpenSyncRunAsync(SourceWorker worker, CancellationToken token, bool requireIdentity = true,
+        bool requirePlaylists = true)
     {
         var settings = worker.Settings;
-        if (!settings.PlaylistsEnabled) throw new FeiNiuSyncException(FeiNiuSyncFailure.Forbidden);
+        if (!settings.Enabled || requirePlaylists && !settings.PlaylistsEnabled)
+            throw new FeiNiuSyncException(FeiNiuSyncFailure.Forbidden);
         var source = await GetSourceAsync(settings.SourceId).ConfigureAwait(false);
         if (requireIdentity)
         {

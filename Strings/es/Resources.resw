@@ -3213,6 +3213,9 @@ Consulta el registro para ver todos los detalles.</value></data>
   <data name="FeiNiuSyncReadOnlyPlaylistName" xml:space="preserve">
     <value>{0} (solo lectura)</value>
   </data>
+  <data name="FeiNiuSyncRemotePlaylistPermissionPending" xml:space="preserve">
+    <value>{0} (permiso de edición sin confirmar)</value>
+  </data>
   <data name="FeiNiuSyncPublishPlaylist" xml:space="preserve">
     <value>Publicar en FeiNiu</value>
   </data>
@@ -3224,6 +3227,9 @@ Consulta el registro para ver todos los detalles.</value></data>
   </data>
   <data name="FeiNiuSyncBindingPreview" xml:space="preserve">
     <value>En este dispositivo — {0}&#10;{1}&#10;&#10;En FeiNiu Music — {2}&#10;{3}</value>
+  </data>
+  <data name="FeiNiuSyncPreviewPermissionPending" xml:space="preserve">
+    <value>FeiNiu aún no ha confirmado el permiso de edición. Tras confirmar el emparejamiento, la aplicación puede intentar añadir canciones compatibles.</value>
   </data>
   <data name="FeiNiuSyncNoTracks" xml:space="preserve">
     <value>Sin canciones</value>

@@ -10,7 +10,7 @@ namespace WinUIMusicPlayer.Services.FeiNiuSync;
 internal enum FeiNiuPlaybackDelivery { Ready, Sending, Uncertain, Reported, Unsent }
 
 internal sealed record FeiNiuPlaybackTarget(FeiNiuSyncSettings Settings, string TrackGuid);
-internal sealed record FeiNiuPlaybackResolution(IReadOnlyList<FeiNiuPlaybackTarget> Targets, bool ChoiceAdded);
+internal sealed record FeiNiuPlaybackResolution(IReadOnlyList<FeiNiuPlaybackTarget> Targets, IReadOnlyList<int> ChoiceSourceIds);
 
 internal sealed class FeiNiuPlaybackEvent
 {
@@ -51,7 +51,7 @@ internal static class FeiNiuPlaybackStore
         IReadOnlyList<FeiNiuSyncSettings> connections, int actualSourceId, int musicId, CancellationToken token)
     {
         var targets = new List<FeiNiuPlaybackTarget>();
-        bool choiceAdded = false;
+        List<int>? choiceSourceIds = null;
         var accounts = connections.Where(settings => settings is { PlaybackEnabled: true, SourceId: > 0, AccountKey.Length: > 0 })
             .OrderByDescending(settings => settings.SourceId == actualSourceId).ThenBy(settings => settings.SourceId)
             .GroupBy(settings => settings.AccountKey, StringComparer.Ordinal);
@@ -73,10 +73,15 @@ internal static class FeiNiuPlaybackStore
                 continue;
             }
             // An alias that can report for the same verified account already resolves its playback target.
+            bool choiceAdded = false;
             foreach (var settings in account)
-                if (await RecordTargetChoiceAsync(db, settings, musicId, token).ConfigureAwait(false)) choiceAdded = true;
+                choiceAdded |= await RecordTargetChoiceAsync(db, settings, musicId, token).ConfigureAwait(false);
+            if (!choiceAdded) continue;
+            // Aliases share the pending choice. Refresh their status without a library reconciliation.
+            choiceSourceIds ??= [];
+            foreach (var settings in account) choiceSourceIds.Add(settings.SourceId);
         }
-        return new(targets, choiceAdded);
+        return new(targets, choiceSourceIds is null ? Array.Empty<int>() : choiceSourceIds);
     }
 
     internal static string EventKey(string occurrenceId, string accountKey) => occurrenceId + ":" + accountKey;

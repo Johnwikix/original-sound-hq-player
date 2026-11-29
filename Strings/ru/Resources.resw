@@ -3213,6 +3213,9 @@ SHA-256: {5}
   <data name="FeiNiuSyncReadOnlyPlaylistName" xml:space="preserve">
     <value>{0} (только чтение)</value>
   </data>
+  <data name="FeiNiuSyncRemotePlaylistPermissionPending" xml:space="preserve">
+    <value>{0} (право на редактирование не подтверждено)</value>
+  </data>
   <data name="FeiNiuSyncPublishPlaylist" xml:space="preserve">
     <value>Опубликовать в FeiNiu</value>
   </data>
@@ -3224,6 +3227,9 @@ SHA-256: {5}
   </data>
   <data name="FeiNiuSyncBindingPreview" xml:space="preserve">
     <value>На этом устройстве — {0}&#10;{1}&#10;&#10;В FeiNiu Music — {2}&#10;{3}</value>
+  </data>
+  <data name="FeiNiuSyncPreviewPermissionPending" xml:space="preserve">
+    <value>FeiNiu пока не подтвердил право на редактирование. После подтверждения связи приложение может попробовать добавить подходящие композиции.</value>
   </data>
   <data name="FeiNiuSyncNoTracks" xml:space="preserve">
     <value>Нет песен</value>

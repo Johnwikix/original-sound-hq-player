@@ -18,6 +18,8 @@ public sealed partial class FeiNiuSyncSettingsControl : UserControl
     private const double DialogSides = 32;
     private const double DialogContentPadding = 48;
     private bool _dialogOpen;
+    private long _viewSession;
+    private ContentDialog? _activeDialog;
     public FeiNiuSyncViewModel ViewModel { get; }
 
     public FeiNiuSyncSettingsControl()
@@ -27,68 +29,82 @@ public sealed partial class FeiNiuSyncSettingsControl : UserControl
     }
 
     private void OnLoaded(object sender, RoutedEventArgs args) => ViewModel.Attach(DispatcherQueue);
-    private void OnUnloaded(object sender, RoutedEventArgs args) => ViewModel.Detach();
+    private void OnUnloaded(object sender, RoutedEventArgs args)
+    {
+        _viewSession++;
+        ViewModel.Detach();
+        _activeDialog?.Hide();
+    }
 
-    private async void OnManagePlaylists(object sender, RoutedEventArgs args) => await OpenDialogAsync(() => ShowPlaylistsAsync());
+    private async void OnManagePlaylists(object sender, RoutedEventArgs args) =>
+        await OpenDialogAsync(session => ShowPlaylistsAsync(session));
 
     private async void OnIssueAction(object sender, RoutedEventArgs args)
     {
         if (sender is not Button { Tag: FeiNiuSyncIssueRow row }) return;
         switch (row.Issue.Kind)
         {
-            case "SameName": await OpenDialogAsync(() => ShowPlaylistsAsync(row)); break;
-            case "TrackChoice": await OpenDialogAsync(() => ShowTrackChoicesAsync(row)); break;
+            case "SameName": await OpenDialogAsync(session => ShowPlaylistsAsync(session, row)); break;
+            case "TrackChoice": await OpenDialogAsync(session => ShowTrackChoicesAsync(session, row)); break;
             case "Unavailable":
             case "Verification": await ViewModel.ResolveIssueAsync(row, FeiNiuIssueResolution.KeepLocal); break;
-            default: await OpenDialogAsync(() => ReviewIssueAsync(row)); break;
+            default: await OpenDialogAsync(session => ReviewIssueAsync(session, row)); break;
         }
     }
 
-    private async Task OpenDialogAsync(Func<Task> show)
+    private async Task OpenDialogAsync(Func<long, Task> show)
     {
-        if (_dialogOpen || !ViewModel.CanEdit || XamlRoot is null) return;
+        if (_dialogOpen || !IsLoaded || !ViewModel.CanEdit || XamlRoot is null) return;
         _dialogOpen = true;
-        try { await show(); }
+        try { await show(_viewSession); }
         finally { _dialogOpen = false; }
     }
 
-    private async Task ShowPlaylistsAsync(FeiNiuSyncIssueRow? row = null)
+    private bool IsCurrent(long session) => IsLoaded && _viewSession == session;
+
+    private async Task<ContentDialogResult> ShowOwnedDialogAsync(long session, ContentDialog dialog, XamlRoot root)
+    {
+        if (!IsCurrent(session) || XamlRoot != root) return ContentDialogResult.None;
+        _activeDialog = dialog;
+        try { return await dialog.ShowThemedAsync(root); }
+        finally { _activeDialog = null; }
+    }
+
+    private async Task ShowPlaylistsAsync(long session, FeiNiuSyncIssueRow? row = null)
     {
         if (!await ViewModel.PreparePlaylistManagerAsync(row)) return;
         try
         {
-            if (XamlRoot is not { } root) return;
+            if (!IsCurrent(session) || XamlRoot is not { } root) return;
             var content = new FeiNiuPlaylistSettingsDialogContent(ViewModel);
             var dialog = NewDialog(root, Text(row is null ? "FeiNiuSyncOtherPlaylists" : "FeiNiuSyncChoosePlaylists"), content);
-            bool deleteRequested = false;
+            FeiNiuPlaylistDeleteTarget? deleteTarget = null;
             content.DeleteRequested += (_, _) =>
             {
-                deleteRequested = true;
-                dialog.Hide();
+                deleteTarget = ViewModel.GetDeleteTarget();
+                if (deleteTarget is not null) dialog.Hide();
             };
             do
             {
-                deleteRequested = false;
-                await dialog.ShowThemedAsync(root);
-                if (!deleteRequested || !ViewModel.CanDeleteBoth || ViewModel.LocalPlaylist is not { } local) return;
+                deleteTarget = null;
+                await ShowOwnedDialogAsync(session, dialog, root);
+                if (!IsCurrent(session) || deleteTarget is not { } target || target != ViewModel.GetDeleteTarget()) return;
 
                 string label = Text("FeiNiuSyncDeleteBoth");
-                var confirmation = NewDialog(root, label, string.Format(Text("FeiNiuSyncDeleteBothConfirm"), local.Name));
+                var confirmation = NewDialog(root, label, string.Format(Text("FeiNiuSyncDeleteBothConfirm"), target.LocalName));
                 confirmation.PrimaryButtonText = label;
-                if (await confirmation.ShowThemedAsync(root) == ContentDialogResult.Primary)
-                {
-                    await ViewModel.DeleteBothAsync(local.Id);
+                if (await ShowOwnedDialogAsync(session, confirmation, root) == ContentDialogResult.Primary
+                    && IsCurrent(session) && await ViewModel.DeleteBothAsync(target))
                     return;
-                }
-            } while (XamlRoot == root && ViewModel.CanEditPlaylist);
+            } while (IsCurrent(session) && XamlRoot == root && ViewModel.CanEditPlaylist);
         }
         finally { ViewModel.ClosePlaylistManager(); }
     }
 
-    private async Task ShowTrackChoicesAsync(FeiNiuSyncIssueRow row)
+    private async Task ShowTrackChoicesAsync(long session, FeiNiuSyncIssueRow row)
     {
         var tracks = await ViewModel.GetTrackChoicesAsync(row);
-        if (tracks is null || XamlRoot is not { } root) return;
+        if (tracks is null || !IsCurrent(session) || XamlRoot is not { } root) return;
         var repeatedNames = tracks.GroupBy(track => track.Name, StringComparer.CurrentCultureIgnoreCase)
             .Where(group => group.Count() > 1).Select(group => group.Key).ToHashSet(StringComparer.CurrentCultureIgnoreCase);
         var picker = new ListView
@@ -115,11 +131,12 @@ public sealed partial class FeiNiuSyncSettingsControl : UserControl
             dialog.IsPrimaryButtonEnabled = true;
             picker.SelectionChanged += (_, _) => dialog.IsPrimaryButtonEnabled = picker.SelectedIndex >= 0;
         }
-        if (await dialog.ShowThemedAsync(root) == ContentDialogResult.Primary && picker.SelectedIndex >= 0)
+        if (await ShowOwnedDialogAsync(session, dialog, root) == ContentDialogResult.Primary
+            && IsCurrent(session) && picker.SelectedIndex >= 0)
             await ViewModel.ChooseTrackAsync(row, tracks[picker.SelectedIndex]);
     }
 
-    private async Task ReviewIssueAsync(FeiNiuSyncIssueRow row)
+    private async Task ReviewIssueAsync(long session, FeiNiuSyncIssueRow row)
     {
         if (XamlRoot is not { } root) return;
         var layout = new StackPanel { Spacing = 8 };
@@ -145,8 +162,9 @@ public sealed partial class FeiNiuSyncSettingsControl : UserControl
         if (issue.CanUseRemote) AddAction("FeiNiuSyncUseRemote", () => resolution = FeiNiuIssueResolution.UseRemote);
         if (issue.CanRetry) AddAction("FeiNiuSyncRetryIssue", () => resolution = FeiNiuIssueResolution.Retry);
 
-        await dialog.ShowThemedAsync(root);
-        if (findPlaylist) await ShowPlaylistsAsync(row);
+        await ShowOwnedDialogAsync(session, dialog, root);
+        if (!IsCurrent(session)) return;
+        if (findPlaylist) await ShowPlaylistsAsync(session, row);
         else if (resolution is { } choice) await ViewModel.ResolveIssueAsync(row, choice);
     }
 
