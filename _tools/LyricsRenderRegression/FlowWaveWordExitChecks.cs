@@ -154,9 +154,9 @@ internal static class FlowWaveWordExitChecks
             for (long time = 5088; time <= 5200; time += 8) Step(time);
             if (!outgoing.IsWordEffectsRetiring || character.GlowTransition.Value <= 0
                 || character.GlowTransition.Value >= glow
-                || outgoing.ScrollMotion.Value >= offset || outgoing.BlurAmountTransition.Value <= 0
-                || Math.Abs(character.Glow.BlurAmount - outgoing.BlurAmountTransition.Value) > 0.001)
-                throw new InvalidOperationException("Word return, real per-character blur and row displacement must progress together.");
+                || outgoing.ScrollMotion.Value >= offset || outgoing.BlurAmountTransition.Value <= 0)
+                throw new InvalidOperationException("Word return, retirement blur and row displacement must progress together.");
+            CheckRetirementBlurPixels(canvas, coordinator, outgoing, target);
             IsPlayingBus.Publish(false);
             Step(5200);
             if (!outgoing.IsWordEffectsRetiring || outgoing.IsPlayingLastFrame || character.Crop.SourceRectangle.Width <= 0)
@@ -188,6 +188,31 @@ internal static class FlowWaveWordExitChecks
             coordinator.PrepareForShutdown();
             TimeProgressBus.SetClock(null);
         }
+    }
+
+    private static void CheckRetirementBlurPixels(CanvasAnimatedControl canvas, LyricsRenderCoordinator coordinator,
+        RenderLyricsLine outgoing, CanvasRenderTarget target)
+    {
+        var blurred = GlyphClusterChecks.ReadPixels(target, drawing => coordinator.OnDraw(canvas, drawing));
+        var transition = outgoing.BlurAmountTransition;
+        Windows.UI.Color[] sharp;
+        try
+        {
+            // Keep the actual animation in flight while comparing the same frame without ink defocus.
+            outgoing.BlurAmountTransition = new(0, EasingHelper.GetInterpolatorByEasingType<double>(EasingType.Sine), 0.3);
+            sharp = GlyphClusterChecks.ReadPixels(target, drawing => coordinator.OnDraw(canvas, drawing));
+        }
+        finally { outgoing.BlurAmountTransition = transition; }
+
+        int softened = 0;
+        int spread = 0;
+        for (int i = 0; i < blurred.Length; i++)
+        {
+            if (sharp[i].A > 128 && sharp[i].A - blurred[i].A >= 16) softened++;
+            if (blurred[i].A - sharp[i].A >= 16) spread++;
+        }
+        if (softened < 12 || spread < 12)
+            throw new InvalidOperationException($"Native retirement blur must both soften the moving ink and spread it past the sharp frame (softened {softened}, spread {spread}).");
     }
 
     internal static void RunSong(CanvasAnimatedControl canvas, List<LyricLine> lyrics)

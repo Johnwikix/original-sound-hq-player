@@ -3,7 +3,6 @@ using AnimatedWin2dControls.Controls.AnimatedLyricsLineControl;
 using AnimatedWin2dControls.Interop;
 using AnimatedWin2dControls.Controls.AnimatedLyricsLineControl.Advance;
 using Microsoft.Graphics.Canvas;
-using Microsoft.Graphics.Canvas.Brushes;
 using Microsoft.Graphics.Canvas.Effects;
 using Microsoft.Graphics.Canvas.Text;
 using Microsoft.Graphics.Canvas.UI.Xaml;
@@ -25,7 +24,7 @@ namespace WinUIMusicPlayer.DesktopLyrics
     /// 样式完全来自 <see cref="DesktopLyricsStyle"/>（不消费主界面 LyricsSettingsBus），
     /// 数据经 <see cref="IDesktopLyricsRenderer"/> 的 Set* 由宿主窗口推送（总线转发零改动）。
     /// 无描边（共享库描边入口恒传 0）；可读性三重保障：环境自适应取色（按背景切黑/白文字色）+
-    /// 文字色反相的软阴影（本类自建 CanvasCommandList 剪影 + GaussianBlurEffect，零共享库改动）。
+    /// 文字色反相的软阴影（主文本复用共享库的字形遮罩，发音和译文各用整行遮罩）。
     /// 线程模型：CanvasAnimatedControl 的 Update/Draw 在渲染线程回调，Set* 在 UI 线程调用；
     /// 与 LyricsRenderCoordinator 相同，仅依赖字段原子赋值传递状态，不持锁
     /// （Set* 只写字段/标志，Win2D 资源的全部创建与释放都在 Update/Draw 回调内）。
@@ -84,26 +83,41 @@ namespace WinUIMusicPlayer.DesktopLyrics
         private double _glowAmountPx = 5.0;
         private double _floatAmountPx = 5.0;
         private double _scaleFactor = 1.10;
-        // 阴影强度（0–2，= 滑块百分比 / 50）：≤1 单层绘制（alpha = 强度），
-        // >1 叠加第二遍（alpha = 强度-1）——整体不透明度上限 1，超过部分靠二次叠加加深光晕
-        private double _shadowStrength = 1.0;
+        private double _shadowAmount = 50;
         private bool _disposed;
 
         // 反相软阴影（渲染线程持有，随行重建创建/释放，见 RebuildLine/DisposeCurrentLine）。
-        // 主文本按字符垂直分条记录剪影（CharShadowSlice），绘制时以与共享库填充完全相同的
-        // dest 映射逐字符绘制——阴影跟随字浮/字缩动效；无字符信息时退回整行剪影；
-        // 翻译行无逐字动效，恒为整行剪影。画笔共享一个，每帧改色（阴影色 = 文字色反相），
-        // 换色无需重建。命令列表惰性求值依赖 TextLayout 存活，二者同生命周期
-        private CanvasSolidColorBrush? _shadowBrush;
-        private List<CharShadowSlice>? _charSlices;
-        private CanvasCommandList? _primaryWholeShadowList;
-        private GaussianBlurEffect? _primaryWholeShadowBlur;
-        private CanvasCommandList? _secondaryShadowList;
-        private GaussianBlurEffect? _secondaryShadowBlur;
-        private CanvasCommandList? _pronunciationShadowList;
-        private GaussianBlurEffect? _pronunciationShadowBlur;
+        private ShadowMask? _primaryShadow;
+        private ShadowMask? _secondaryShadow;
+        private ShadowMask? _pronunciationShadow;
 
-        private sealed record CharShadowSlice(RenderLyricsChar Char, CanvasCommandList List, GaussianBlurEffect Blur);
+        private sealed class ShadowMask(CanvasCommandList source, bool ownsSource) : IDisposable
+        {
+            private readonly TintEffect _tint = new() { Source = source };
+            private GaussianBlurEffect? _blur;
+
+            public void Draw(CanvasDrawContext ds, Color color)
+            {
+                if (_tint.Color != color) _tint.Color = color;
+                _blur ??= new GaussianBlurEffect
+                {
+                    Source = _tint,
+                    BlurAmount = DesktopLyricsShadow.BlurSigma,
+                    BorderMode = EffectBorderMode.Soft,
+                };
+                ds.DrawImage(_blur);
+            }
+
+            public void Dispose()
+            {
+                try { _blur?.Dispose(); }
+                finally
+                {
+                    try { _tint.Dispose(); }
+                    finally { if (ownsSource) source.Dispose(); }
+                }
+            }
+        }
 
         /// <summary>跨线程文本边界盒：RebuildLine 在渲染线程写入、UI 线程读取。
         /// 用不可变引用的原子赋值传递（Nullable&lt;Rect&gt; 结构体直接跨线程读会有撕裂风险）。</summary>
@@ -142,20 +156,18 @@ namespace WinUIMusicPlayer.DesktopLyrics
             _fontWeight = Math.Clamp(style.FontWeight, 100, 900);
             _showTranslation = style.ShowTranslation;
             _showPronunciation = style.ShowPronunciation;
-            _glow = style.Glow;
-            _charFloat = style.CharFloat;
             _wordByWordEffectMode = style.WordByWordEffectMode;
-            _charScale = style.CharScale;
             _longSyllableThreshold = Math.Clamp(style.LongSyllableThreshold, 0, 5000);
             _glowAmountPx = Math.Clamp(style.GlowAmount, 0, 10);
             _floatAmountPx = Math.Clamp(style.CharFloatAmount, 0, 10);
             _scaleFactor = Math.Clamp(style.CharScaleAmount, 50, 150) / 100.0;
-            bool shadowWasEnabled = _shadowStrength > 0;
-            _shadowStrength = Math.Clamp(style.ShadowAmount, 0, 100) / 50.0;
-            // 阴影开↔关切换需重建/丢弃剪影资源；仅强度变化不改资源，逐帧生效（同颜色）
-            if ((_shadowStrength > 0) != shadowWasEnabled)
-                _layoutDirty = true;
-            // 字号/字体/字重/翻译都影响布局，统一标记下帧重建（颜色/动效开关不触发，逐帧生效）
+            // The desktop sliders use zero for no glow or lift. Pass the same effective
+            // switches to the animator, which otherwise applies its line-height defaults.
+            _glow = style.Glow && _glowAmountPx > 0;
+            _charFloat = style.CharFloat && _floatAmountPx > 0;
+            _charScale = style.CharScale && double.IsFinite(_scaleFactor) && _scaleFactor != 1;
+            _shadowAmount = Math.Clamp(style.ShadowAmount, 0, 100);
+            // 字体、辅助行和阴影资源在下一帧随行重建。
             _layoutDirty = true;
         }
 
@@ -345,7 +357,7 @@ namespace WinUIMusicPlayer.DesktopLyrics
 
             var line = _currentLine;
             if (line?.PrimaryTextLayout is null) return;
-            if (line.PrimaryTextLayout.LayoutBounds.Width <= 0) return;
+            if (line.PrimaryTextLayout.LayoutBounds.Width <= 0 && line.PrimaryTextLayout.DrawBounds.Width <= 0) return;
 
             double currentTimeMs = _internalTimeMs - _offsetMs;
 
@@ -368,9 +380,6 @@ namespace WinUIMusicPlayer.DesktopLyrics
                 var prevTransform = ds.Transform;
                 ds.Transform *= Matrix3x2.CreateTranslation(0, offsetY);
 
-                // 反相软阴影垫底（与文字同一坐标系），其后共享库绘制填充文字
-                DrawTextShadow(ds);
-
                 _lineRenderer.IsPlaying = line.GetIsHighlighted(currentTimeMs);
                 _lineRenderer.CurrentProgressMs = currentTimeMs;
                 _lineRenderer.Line = line;
@@ -381,13 +390,21 @@ namespace WinUIMusicPlayer.DesktopLyrics
                 _lineRenderer.IsFloatEnabled = _charFloat;
                 _lineRenderer.WordByWordEffectMode = _wordByWordEffectMode;
 
-                _lineRenderer.Draw(sender, ds);
-                ds.Transform = prevTransform;
+                try
+                {
+                    if (!_lineRenderer.UsesGlyphEffects) line.DisposeGlyphClusterMasks();
+                    DrawTextShadow(sender, ds, line);
+                    _lineRenderer.Draw(sender, ds);
+                }
+                finally
+                {
+                    ds.Transform = prevTransform;
+                }
             }
             catch (ObjectDisposedException)
             {
                 // 设备丢失（coordinator 同款兜底）：弃缓存，下帧经 _layoutDirty 重建
-                line.DisposeCaches();
+                DisposeCurrentLine();
                 _layoutDirty = true;
             }
             catch (Exception)
@@ -429,6 +446,7 @@ namespace WinUIMusicPlayer.DesktopLyrics
             try
             {
                 var line = new RenderLyricsLine();
+                _currentLine = line;
                 line.LoadFromLyricLine(_lyrics[index], _lyrics[index].EndMs);
                 LyricsLayoutManager.MeasureAndArrange(
                     resourceCreator,
@@ -447,7 +465,6 @@ namespace WinUIMusicPlayer.DesktopLyrics
                 line.PlayedPrimaryOpacityTransition.Start(1.0);
                 line.UnplayedPrimaryOpacityTransition.Start(1.0);
                 line.SecondaryOpacityTransition.Start(SecondaryOpacity);
-                _currentLine = line;
                 RebuildShadowResources(resourceCreator);
                 _renderLineList.Add(line);
                 _lineJustRebuilt = true;
@@ -456,6 +473,11 @@ namespace WinUIMusicPlayer.DesktopLyrics
             {
                 DisposeCurrentLine();
                 _layoutDirty = true;
+            }
+            catch
+            {
+                DisposeCurrentLine();
+                throw;
             }
         }
 
@@ -496,191 +518,96 @@ namespace WinUIMusicPlayer.DesktopLyrics
 
         private void DisposeCurrentLine()
         {
-            DisposeShadowResources();   // 阴影资源与行同生命周期，先于行成员释放（含 _currentLine 为空的早退路径）
-            if (_currentLine is null) return;
-            _currentLine.DisposeCaches();
-            _currentLine.DisposeTextLayout();
-            _currentLine.DisposeTextGeometry();
+            var line = _currentLine;
             _currentLine = null;
+            _lineRenderer.Line = null;
+            _lineRenderer.ClearSharedResources();
             _renderLineList.Clear();
-            _lastTextBounds = null;   // 行已销毁（切行/无歌词/设备重建），窗口回退窗口环带采样
+            _lastTextBounds = null;
+
+            // The whole-line shadow can reference CachedFill. Release it before the line.
+            try { DisposeShadowResources(); }
+            finally
+            {
+                try { line?.DisposeCaches(); }
+                finally
+                {
+                    try { line?.DisposeTextLayout(); }
+                    finally { line?.DisposeTextGeometry(); }
+                }
+            }
         }
 
         // ── 反相软阴影 ───────────────────────────────────────────────────────
 
-        /// <summary>按当前行字形重建阴影剪影（渲染线程，仅行构建时调用）。主文本按字符
-        /// 垂直分条（在字符布局矩形边界处裁开，相邻字符的光晕互不叠画），模糊后逐字符
-        /// 以与填充一致的映射绘制，阴影跟随字浮/字缩；发音和翻译行无动效，各自一条剪影。</summary>
         private void RebuildShadowResources(ICanvasResourceCreator resourceCreator)
         {
             var line = _currentLine;
-            if (line?.PrimaryTextLayout is null) return;
-            if (_shadowStrength <= 0) return;   // 阴影关闭：不建剪影资源，绘制 pass 同样跳过
+            if (line is null || _shadowAmount <= 0) return;
 
-            _shadowBrush = new CanvasSolidColorBrush(resourceCreator, DesktopLyricsShadow.Invert(_color));
+            _pronunciationShadow = CreateAuxiliaryShadow(resourceCreator, line.PronunciationLayer);
+            _secondaryShadow = CreateAuxiliaryShadow(resourceCreator, line.TranslationLayer);
+        }
 
-            if (line.PrimaryRenderChars is { } chars && chars.Count > 0)
+        private static ShadowMask? CreateAuxiliaryShadow(ICanvasResourceCreator resourceCreator, RenderLyricsAuxiliaryLayer layer)
+        {
+            if (layer.Layout is not { } layout) return null;
+
+            var mask = new CanvasCommandList(resourceCreator);
+            try
             {
-                _charSlices = [];
-                Rect? previousClip = null;
-                for (int i = 0; i < chars.Count; i++)
-                {
-                    var ch = chars[i];
-                    var clip = ch.LayoutRect;
-                    if (clip.Height <= 0) continue;
-
-                    // 命中测试盒退化（宽度为 0）时借用相邻字符的盒子合成，否则该字符
-                    // 剪影为空——只剩邻字光晕盖住其左半边，表现为最后一个字符阴影缺失
-                    // （尾字符为标点时墨水恰好偏左，缺陷被掩盖）
-                    if (clip.Width <= 0)
-                    {
-                        if (previousClip is { } prev)
-                            clip = new Rect(prev.Right, clip.Y, prev.Width, clip.Height);
-                        else if (chars.Count > 1 && chars[1].LayoutRect.Width > 0)
-                            clip = new Rect(Math.Max(0, chars[1].LayoutRect.X - chars[1].LayoutRect.Width), clip.Y, chars[1].LayoutRect.Width, clip.Height);
-                        else
-                            continue;
-                    }
-
-                    // 首尾分条向外再扩一个字宽：外侧没有邻居，外扩不会与相邻分条叠画，
-                    // 用来兜住边缘字形墨水出框被裁切
-                    if (i == 0)
-                        clip = clip.Extend(clip.Width, 0, 0, 0);
-                    if (i == chars.Count - 1)
-                        clip = clip.Extend(0, 0, Math.Max(clip.Width, 4), 0);
-
-                    var list = new CanvasCommandList(resourceCreator);
-                    // 分条即字符命中测试盒：水平按字符列精确裁开（相邻列互不重叠，光晕不二次叠画）；
-                    // 盒高本身就是整行高（含字形上伸/下延），垂直不再外扩，避免换行歌词时
-                    // 把相邻子行的字形裁进本条造成双重阴影
-                    using (var clSession = list.CreateDrawingSession())
-                    using (clSession.CreateLayer(1f, clip))
-                    {
-                        clSession.DrawTextLayout(line.PrimaryTextLayout, line.PrimaryPosition, _shadowBrush);
-                    }
-                    _charSlices.Add(new CharShadowSlice(ch, list, CreateShadowBlur(list)));
-                    previousClip = clip;
-                }
+                using (var ds = mask.CreateDrawingSession())
+                    ds.DrawTextLayout(layout, layer.Position, Colors.White);
+                return new ShadowMask(mask, ownsSource: true);
             }
-            else
+            catch
             {
-                _primaryWholeShadowList = new CanvasCommandList(resourceCreator);
-                using (var clSession = _primaryWholeShadowList.CreateDrawingSession())
-                {
-                    clSession.DrawTextLayout(line.PrimaryTextLayout, line.PrimaryPosition, _shadowBrush);
-                }
-                _primaryWholeShadowBlur = CreateShadowBlur(_primaryWholeShadowList);
-            }
-
-            if (line.PronunciationLayer.Layout is { } pronunciation)
-            {
-                _pronunciationShadowList = new CanvasCommandList(resourceCreator);
-                using (var clSession = _pronunciationShadowList.CreateDrawingSession())
-                {
-                    clSession.DrawTextLayout(pronunciation, line.PronunciationLayer.Position, _shadowBrush);
-                }
-                _pronunciationShadowBlur = CreateShadowBlur(_pronunciationShadowList);
-            }
-
-            if (line.TranslationLayer.Layout is { } secondary)
-            {
-                _secondaryShadowList = new CanvasCommandList(resourceCreator);
-                using (var clSession = _secondaryShadowList.CreateDrawingSession())
-                {
-                    clSession.DrawTextLayout(secondary, line.TranslationLayer.Position, _shadowBrush);
-                }
-                _secondaryShadowBlur = CreateShadowBlur(_secondaryShadowList);
+                mask.Dispose();
+                throw;
             }
         }
 
-        private GaussianBlurEffect CreateShadowBlur(CanvasCommandList source)
+        private void DrawTextShadow(ICanvasResourceCreator resourceCreator, CanvasDrawContext ds, RenderLyricsLine line)
         {
-            // Soft 边界让模糊在剪影边缘自然衰减，不产生命令列表边界的硬截断
-            return new GaussianBlurEffect
-            {
-                Source = source,
-                BlurAmount = DesktopLyricsShadow.BlurSigma,
-                BorderMode = EffectBorderMode.Soft,
-            };
-        }
+            double shadowAmount = _shadowAmount;
+            if (shadowAmount <= 0) return;
 
-        /// <summary>画当前行的软阴影剪影（须在填充文字之前、与文字同一 offsetY 变换下调用）。
-        /// 画笔颜色每帧同步为当前文字色的反相：换色逐帧生效，无需重建剪影。
-        /// 强度 ≤1 单层绘制；>1 叠加第二遍（整体不透明度上限 1，超出部分靠二次叠加加深光晕）。</summary>
-        private void DrawTextShadow(CanvasDrawContext ds)
-        {
-            if (_shadowStrength <= 0) return;   // 阴影关闭：直接跳过本绘制 pass
-            var line = _currentLine;
-            if (line is null || _shadowBrush is null) return;
-            bool hasSlices = _charSlices is { } slices && slices.Count > 0;
-            if (!hasSlices && _primaryWholeShadowBlur is null && _secondaryShadowBlur is null && _pronunciationShadowBlur is null) return;
+            bool useGlyphMasks = _lineRenderer.PrepareGlyphEffects(resourceCreator);
+            if (!useGlyphMasks && line.CachedFill is { } mask)
+                _primaryShadow ??= new ShadowMask(mask, ownsSource: false);
 
-            float baseAlpha = (float)Math.Min(1.0, _shadowStrength);
-            float extraAlpha = (float)Math.Max(0.0, _shadowStrength - 1.0);
-            // 与 TextBlock 渲染器同源公式：DesktopLyricsShadow.SplitStrength(_shadowStrength)
-            // （此处内联避免每帧元组解构），0–50 单层，50–100 第二遍叠加
-
+            var (baseAlpha, extraAlpha) = DesktopLyricsShadow.SplitStrength(shadowAmount);
             for (int pass = 0; pass < 2; pass++)
             {
                 float alpha = pass == 0 ? baseAlpha : extraAlpha;
                 if (alpha <= 0) break;
-                _shadowBrush.Color = DesktopLyricsShadow.Invert(_color, alpha);
+                var color = DesktopLyricsShadow.Invert(_color, alpha);
+                if (useGlyphMasks)
+                    _lineRenderer.DrawGlyphShadows(ds, color, DesktopLyricsShadow.BlurSigma);
+                else
+                    _primaryShadow?.Draw(ds, color);
 
-                if (hasSlices)
-                {
-                    // 主文本逐字符切片：dest 映射与共享库 DrawSingleCharacter 完全一致
-                    // （缩放绕字符矩形中心 + 纵向浮动），外扩取块高容纳模糊光晕（同 glow 做法）
-                    foreach (var slice in _charSlices!)
-                    {
-                        var rect = slice.Char.LayoutRect;
-                        var sourceRect = new Rect(
-                            rect.X + line.PrimaryPosition.X,
-                            rect.Y + line.PrimaryPosition.Y,
-                            rect.Width, rect.Height);
-                        var destRect = sourceRect
-                            .Scale(slice.Char.ScaleTransition.Value)
-                            .AddY(slice.Char.FloatTransition.Value);
-                        ds.DrawImage(slice.Blur, destRect.Extend(destRect.Height), sourceRect.Extend(sourceRect.Height));
-                    }
-                }
-                else if (_primaryWholeShadowBlur is { } whole)
-                {
-                    ds.DrawImage(whole);
-                }
-
-                if (line.TranslationLayer.Reveal.Value > 0.001 && _secondaryShadowBlur is { } secondaryBlur)
-                    ds.DrawImage(secondaryBlur);
-                if (line.PronunciationLayer.Reveal.Value > 0.001 && _pronunciationShadowBlur is { } pronunciationBlur)
-                    ds.DrawImage(pronunciationBlur);
+                if (line.TranslationLayer.Reveal.Value > 0.001)
+                    _secondaryShadow?.Draw(ds, color);
+                if (line.PronunciationLayer.Reveal.Value > 0.001)
+                    _pronunciationShadow?.Draw(ds, color);
             }
         }
 
         private void DisposeShadowResources()
         {
-            // 先效果后源再画笔；Win2D Dispose 幂等，设备丢失后重复释放安全
-            if (_charSlices is { } slices)
+            try { _primaryShadow?.Dispose(); }
+            finally
             {
-                foreach (var slice in slices)
+                _primaryShadow = null;
+                try { _secondaryShadow?.Dispose(); }
+                finally
                 {
-                    slice.Blur.Dispose();
-                    slice.List.Dispose();
+                    _secondaryShadow = null;
+                    try { _pronunciationShadow?.Dispose(); }
+                    finally { _pronunciationShadow = null; }
                 }
             }
-            _charSlices = null;
-            _primaryWholeShadowBlur?.Dispose();
-            _primaryWholeShadowBlur = null;
-            _primaryWholeShadowList?.Dispose();
-            _primaryWholeShadowList = null;
-            _secondaryShadowBlur?.Dispose();
-            _secondaryShadowBlur = null;
-            _secondaryShadowList?.Dispose();
-            _secondaryShadowList = null;
-            _pronunciationShadowBlur?.Dispose();
-            _pronunciationShadowBlur = null;
-            _pronunciationShadowList?.Dispose();
-            _pronunciationShadowList = null;
-            _shadowBrush?.Dispose();
-            _shadowBrush = null;
         }
 
         /// <summary>二分查找当前行（StartMs &lt;= t 的最后一行；间隙期保持上一行，与文本渲染器行为一致）。</summary>
