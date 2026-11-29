@@ -10,12 +10,59 @@
                     </StackPanel>
                 </controls:SettingsCard>
 
-                <controls:SettingsCard xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:controls="using:CommunityToolkit.WinUI.Controls" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" Header="歌词来源优先级" Description="优先使用所选来源的有效歌词，不可用时再尝试下一来源。">
-                    <StackPanel VerticalAlignment="Center" Orientation="Horizontal" Spacing="8">
-                        <ComboBox x:Name="FirstLyricsSource" MinWidth="130" AutomationProperties.Name="{x:Bind tool:ToolUtils.GetString('LyricsPriorityFirst')}" ItemsSource="{x:Bind ViewModel.LyricsSourceOptions}" SelectedIndex="{x:Bind ViewModel.FirstLyricsSourceIndex, Mode=TwoWay}" />
-                        <TextBlock VerticalAlignment="Center" Foreground="{ThemeResource TextFillColorSecondaryBrush}" Text="→" />
-                        <ComboBox x:Name="SecondLyricsSource" MinWidth="130" AutomationProperties.Name="{x:Bind tool:ToolUtils.GetString('LyricsPrioritySecond')}" ItemsSource="{x:Bind ViewModel.LyricsSourceOptions}" SelectedIndex="{x:Bind ViewModel.SecondLyricsSourceIndex, Mode=TwoWay}" />
-                    </StackPanel>
+                <controls:SettingsCard xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:controls="using:CommunityToolkit.WinUI.Controls" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" x:Name="LyricsSourcePriorityCard" Header="歌词来源优先级" SizeChanged="OnLyricsSourcePrioritySizeChanged">
+                    <controls:WrapPanel
+                        x:Name="LyricsSourceOrderPanel"
+                        VerticalAlignment="Center"
+                        HorizontalSpacing="8"
+                        Orientation="Horizontal"
+                        VerticalSpacing="8">
+                        <ComboBox
+                            x:Name="FirstLyricsSource"
+                            MinWidth="86"
+                            AutomationProperties.Name="{x:Bind tool:ToolUtils.GetString('LyricsPriorityFirst')}"
+                            ItemsSource="{x:Bind ViewModel.LyricsSourceOptions}"
+                            SelectedIndex="{x:Bind ViewModel.FirstLyricsSourceIndex, Mode=TwoWay}" />
+                        <StackPanel Orientation="Horizontal" Spacing="8">
+                            <TextBlock
+                                VerticalAlignment="Center"
+                                AutomationProperties.AccessibilityView="Raw"
+                                Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                                Text="→" />
+                            <ComboBox
+                                x:Name="SecondLyricsSource"
+                                MinWidth="86"
+                                AutomationProperties.Name="{x:Bind tool:ToolUtils.GetString('LyricsPrioritySecond')}"
+                                ItemsSource="{x:Bind ViewModel.LyricsSourceOptions}"
+                                SelectedIndex="{x:Bind ViewModel.SecondLyricsSourceIndex, Mode=TwoWay}" />
+                        </StackPanel>
+                        <StackPanel Orientation="Horizontal" Spacing="8">
+                            <TextBlock
+                                VerticalAlignment="Center"
+                                AutomationProperties.AccessibilityView="Raw"
+                                Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                                Text="→" />
+                            <ComboBox
+                                x:Name="ThirdLyricsSource"
+                                MinWidth="86"
+                                AutomationProperties.Name="{x:Bind tool:ToolUtils.GetString('LyricsPriorityThird')}"
+                                ItemsSource="{x:Bind ViewModel.LyricsSourceOptions}"
+                                SelectedIndex="{x:Bind ViewModel.ThirdLyricsSourceIndex, Mode=TwoWay}" />
+                        </StackPanel>
+                        <StackPanel Orientation="Horizontal" Spacing="8">
+                            <TextBlock
+                                VerticalAlignment="Center"
+                                AutomationProperties.AccessibilityView="Raw"
+                                Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                                Text="→" />
+                            <ComboBox
+                                x:Name="FourthLyricsSource"
+                                MinWidth="86"
+                                AutomationProperties.Name="{x:Bind tool:ToolUtils.GetString('LyricsPriorityFourth')}"
+                                ItemsSource="{x:Bind ViewModel.LyricsSourceOptions}"
+                                SelectedIndex="{x:Bind ViewModel.FourthLyricsSourceIndex, Mode=TwoWay}" />
+                        </StackPanel>
+                    </controls:WrapPanel>
                 </controls:SettingsCard>
 
                 <Pivot xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" Height="300" Padding="0">

@@ -15,4 +15,11 @@ public sealed partial class TestPanel : UserControl
         Status.Text = await LyricsEditor.SaveAsync() ? "Saved" : "Not saved";
         File.WriteAllText(Path.Combine(AppContext.BaseDirectory, "ui-action.txt"), Status.Text + "\n" + LyricsEditor.OriginalText);
     }
+
+    private void OnLyricsSourcePrioritySizeChanged(object sender, SizeChangedEventArgs e)
+    {
+        if (e.PreviousSize.Width == e.NewSize.Width) return;
+        var card = (CommunityToolkit.WinUI.Controls.SettingsCard)sender;
+        LyricsSourceOrderPanel.MaxWidth = Math.Max(0, e.NewSize.Width - card.Padding.Left - card.Padding.Right);
+    }
 }

@@ -60,6 +60,9 @@ namespace WinUIMusicPlayer.Model
         public float LyricsBlurAmount { get; set; } = 5f;
         public bool IsRunningBackend { get; set; } = true;
         public string LocalLyricsFormatOrder { get; set; } = "krc,qrc,lrc,ttml";
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public string? LyricsSourceOrder { get; set; }
+        // 兼容只支持文件和数据库排序的旧设置。
         public bool PreferDatabaseLyrics { get; set; }
         public bool IsAutoLyricsEnabled { get; set; } = true;
         public bool IsLyricsTranslationEnabled { get; set; } = true;

@@ -1,5 +1,6 @@
 using Microsoft.UI.Dispatching;
 using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Markup;
 using WinUIMusicPlayer.Services;
@@ -24,7 +25,14 @@ internal sealed partial class TestApplication : Application, IXamlMetadataProvid
 {
     private readonly IXamlMetadataProvider[] _metadata =
     [new Microsoft.UI.Xaml.XamlTypeInfo.XamlControlsXamlMetaDataProvider(),
-     new CommunityToolkit.WinUI.Controls.SettingsControlsRns.CommunityToolkit_WinUI_Controls_SettingsControls_XamlTypeInfo.XamlMetaDataProvider()];
+     new CommunityToolkit.WinUI.Controls.SettingsControlsRns.CommunityToolkit_WinUI_Controls_SettingsControls_XamlTypeInfo.XamlMetaDataProvider(),
+     CreateGeneratedProvider()];
+    private static IXamlMetadataProvider CreateGeneratedProvider()
+    {
+        // The programmatic test app has no App.xaml to register this second-pass type.
+        var type = typeof(TestPanel).Assembly.GetType("LyricsUiRegression.LyricsUiRegression_XamlTypeInfo.XamlMetaDataProvider", throwOnError: true)!;
+        return (IXamlMetadataProvider)Activator.CreateInstance(type)!;
+    }
     public IXamlType GetXamlType(Type type) => _metadata.Select(provider => provider.GetXamlType(type)).FirstOrDefault(value => value is not null)!;
     public IXamlType GetXamlType(string name) => _metadata.Select(provider => provider.GetXamlType(name)).FirstOrDefault(value => value is not null)!;
     public XmlnsDefinition[] GetXmlnsDefinitions() => [];
@@ -62,7 +70,7 @@ internal sealed partial class TestApplication : Application, IXamlMetadataProvid
             var pivot = Descendants(panel).OfType<Pivot>().Single();
             var formatCombos = new[] { "FirstLyricsFormat", "SecondLyricsFormat", "ThirdLyricsFormat", "FourthLyricsFormat" }
                 .Select(name => (ComboBox)panel.FindName(name)).ToArray();
-            var sourceCombos = new[] { "FirstLyricsSource", "SecondLyricsSource" }
+            var sourceCombos = new[] { "FirstLyricsSource", "SecondLyricsSource", "ThirdLyricsSource", "FourthLyricsSource" }
                 .Select(name => (ComboBox)panel.FindName(name)).ToArray();
             Check(pivot.Items.Count == 3, "three editor tabs");
             settings.State.Preferences.LocalLyricsFormatOrder = "ttml,lrc,krc,qrc";
@@ -95,18 +103,27 @@ internal sealed partial class TestApplication : Application, IXamlMetadataProvid
             settings.FirstLyricsFormatIndex = -1;
             settings.SecondLyricsFormatIndex = 4;
             Check(formatCombos.All(combo => combo.SelectedIndex >= 0), "transient invalid selections do not change stored order");
-            settings.State.Preferences.PreferDatabaseLyrics = true;
-            Check(sourceCombos[0].SelectedIndex == 1 && sourceCombos[1].SelectedIndex == 0, "late source restoration updates both selections");
-            for (int priority = 0; priority < 2; priority++)
-            for (int selected = 0; selected < 2; selected++)
+            Check(sourceCombos[2].SelectedItem as string == "在线匹配" && sourceCombos[3].SelectedItem as string == "飞牛音乐",
+                "source options display localized online matching and FeiNiu labels in their default positions");
+            settings.State.Preferences.LyricsSourceOrder = LyricsSourcePriority.LegacyDatabaseFirstOrder;
+            Check(sourceCombos.Select(combo => combo.SelectedIndex).SequenceEqual(new[] { 1, 0, 2, 3 }), "late source restoration updates all selections");
+            for (int priority = 0; priority < LyricsSourcePriority.Count; priority++)
+            for (int selected = 0; selected < LyricsSourcePriority.Count; selected++)
             {
+                settings.State.Preferences.LyricsSourceOrder = LyricsSourcePriority.DefaultOrder;
+                var expected = new[] { 0, 1, 2, 3 };
+                (expected[priority], expected[selected]) = (expected[selected], expected[priority]);
                 sourceCombos[priority].SelectedIndex = selected;
-                Check(sourceCombos[0].SelectedIndex != sourceCombos[1].SelectedIndex &&
-                    settings.State.Preferences.PreferDatabaseLyrics == (sourceCombos[0].SelectedIndex == 1), "source selection swaps peer and commits preference");
+                Check(sourceCombos.Select(combo => combo.SelectedIndex).SequenceEqual(expected), "source selection swaps peer combos through x:Bind");
+                Check(Enumerable.Range(0, LyricsSourcePriority.Count).Select(index =>
+                    (int)LyricsSourcePriority.GetSource(settings.State.Preferences.LyricsSourceOrder, index)).SequenceEqual(expected),
+                    "swapped source selections commit the preference");
             }
+            string validSourceOrder = settings.State.Preferences.LyricsSourceOrder;
             settings.FirstLyricsSourceIndex = -1;
-            settings.SecondLyricsSourceIndex = 2;
-            Check(sourceCombos[0].SelectedIndex != sourceCombos[1].SelectedIndex, "invalid source indices are ignored");
+            settings.SecondLyricsSourceIndex = LyricsSourcePriority.Count;
+            Check(settings.State.Preferences.LyricsSourceOrder == validSourceOrder, "invalid source indices are ignored");
+            await CheckSourceLayoutAsync(panel, sourceCombos);
             var pending = new TaskCompletionSource<LyricsDocument?>(TaskCreationOptions.RunContinuationsAsynchronously);
             online.Handler = (_, _, _) => pending.Task;
             var refresh = editor.RefreshCommand.ExecuteAsync(null);
@@ -132,7 +149,7 @@ internal sealed partial class TestApplication : Application, IXamlMetadataProvid
             database.BeforeSave = null;
             Check(await editor.SaveAsync(), "retained draft saves against updated revision");
             await EditorRecoveryChecks.RunAsync(db, database, parser, tasks);
-            File.WriteAllText(file, "PASS: real WinUI compiled binding, 3 tabs, 4 format/2 source dropdowns, 24 permutations, 16 format swaps, source swaps, invalid selection guards, late restoration, stale network draft, SQLite edit conflict and edits during save; unknown-lyrics metadata save, raw legacy recovery, external clear/manual refresh and late-download clear persistence; manual LLM draft save and late-result conflict protection.\nREADY for UI Automation");
+            File.WriteAllText(file, "PASS: real WinUI compiled binding, 3 tabs, 4 format/4 source dropdowns, 24 format permutations, 16 format swaps, 16 source swaps, invalid selection guards, late restoration, stale network draft, SQLite edit conflict and edits during save; unknown-lyrics metadata save, raw legacy recovery, external clear/manual refresh and late-download clear persistence; manual LLM draft save and late-result conflict protection.\nREADY for UI Automation");
             if (Environment.GetCommandLineArgs().Contains("--uia")) await Task.Delay(TimeSpan.FromSeconds(90));
             editor.Dispose();
             lifecycle.TryBeginExit(out _);
@@ -142,6 +159,43 @@ internal sealed partial class TestApplication : Application, IXamlMetadataProvid
         catch (Exception ex) { File.WriteAllText(file, "FAIL: " + ex); }
         window.Close(); Exit();
     }
+
+    private static async Task CheckSourceLayoutAsync(TestPanel panel, ComboBox[] combos)
+    {
+        var card = (CommunityToolkit.WinUI.Controls.SettingsCard)panel.FindName("LyricsSourcePriorityCard");
+        Check(card.Content is Panel orderPanel && orderPanel.Children.Count == 4 && orderPanel.Children.Skip(1).All(child =>
+                child is StackPanel group && group.Children.Count == 2 && group.Children[0] is TextBlock { Text: "→" } && group.Children[1] is ComboBox),
+            "each arrow stays with the following source when wrapping");
+        Check(card.Description is null && combos.All(combo => combo.Header is null && !string.IsNullOrWhiteSpace(AutomationProperties.GetName(combo))),
+            "source order keeps screen-reader labels without visible captions or description");
+        var normal = Positions();
+        Check(normal.All(point => Math.Abs(point.Y - normal[0].Y) <= 1), "source choices use a single row at normal window width");
+        Check(normal.Zip(normal.Skip(1)).All(pair => pair.First.X < pair.Second.X), "source choices are arranged left to right");
+
+        string[] longerLabels = ["Archivos de letras", "Base de datos", "Çevrimiçi eşleştirme", "FeiNiu Music"];
+        for (int index = 0; index < combos.Length; index++)
+        {
+            combos[index].ItemsSource = longerLabels;
+            combos[index].SelectedIndex = index;
+        }
+        card.Width = 340;
+        await Task.Delay(100);
+        var narrow = Positions();
+        Check(narrow.Any(point => point.Y > narrow[0].Y + 1), "compact window wraps the priorities");
+        for (int index = 0; index < combos.Length; index++)
+        {
+            var combo = combos[index];
+            var text = new TextBlock { Text = longerLabels[index], FontFamily = combo.FontFamily, FontSize = combo.FontSize };
+            text.Measure(new Windows.Foundation.Size(double.PositiveInfinity, double.PositiveInfinity));
+            Check(combo.ActualWidth >= text.DesiredSize.Width + 20 && narrow[index].X >= 0 && narrow[index].X + combo.ActualWidth <= card.ActualWidth + 1,
+                "long localized source labels fit within the compact card");
+        }
+        card.ClearValue(FrameworkElement.WidthProperty);
+
+        Windows.Foundation.Point[] Positions() => combos.Select(combo =>
+            combo.TransformToVisual(card).TransformPoint(new Windows.Foundation.Point())).ToArray();
+    }
+
     private static void Check(bool condition, string message) { if (!condition) throw new Exception(message); }
     private static IEnumerable<DependencyObject> Descendants(DependencyObject root)
     {

@@ -19,6 +19,7 @@ internal sealed class Fixture : IAsyncDisposable
     public string Root { get; }
     public int Gets, UnauthorizedRedirects;
     public volatile bool FailDirectoryListings;
+    public Func<CancellationToken, Task<string>>? DirectoryListingOverride { get; set; }
     public string CdnETag = "\"cdn-v1\"";
     public bool CdnHasETag = true, CdnSupportsRange = true;
     public DateTimeOffset CdnModified = new(2026, 9, 25, 15, 6, 11, TimeSpan.Zero);
@@ -78,6 +79,13 @@ internal sealed class Fixture : IAsyncDisposable
             string path = parts[1];
             if (parts[0] == "PROPFIND")
             {
+                if (depth == "1" && DirectoryListingOverride is { } listingOverride)
+                {
+                    byte[] content = Encoding.UTF8.GetBytes(await listingOverride(_stop.Token));
+                    await Header(207, content.Length, "");
+                    await stream.WriteAsync(content, _stop.Token);
+                    return;
+                }
                 if (FailDirectoryListings && depth == "1")
                 {
                     await Header(503, 0, "");

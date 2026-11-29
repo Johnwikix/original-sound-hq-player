@@ -11,7 +11,8 @@ namespace WinUIMusicPlayer.Services;
 /// <summary>曲库的唯一迁移入口。新增大规模结构或数据改写时递增 CurrentVersion。</summary>
 internal static class LibraryDatabaseMigration
 {
-    internal const int CurrentVersion = 7;
+    // 保留已发行的 v8，使曾升级的曲库可以继续打开。额外的旧表由 SQLite 保留。
+    internal const int CurrentVersion = 8;
     internal const string ActiveFile = "MusicDatabase.song-v1.db";
     internal const string LegacyFile = "MusicDatabase.db";
     private const string CheckpointTable = "LibraryMigrationCheckpoint";

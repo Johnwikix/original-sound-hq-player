@@ -2,6 +2,7 @@ using CommunityToolkit.Mvvm.ComponentModel;
 using Microsoft.UI.Xaml;
 using System;
 using System.Collections.Generic;
+using WinUIMusicPlayer.Model;
 using WinUIMusicPlayer.Utils;
 
 namespace WinUIMusicPlayer.ViewModel
@@ -30,40 +31,40 @@ namespace WinUIMusicPlayer.ViewModel
                     OnPropertyChanged(nameof(ThirdLyricsFormatIndex));
                     OnPropertyChanged(nameof(FourthLyricsFormatIndex));
                 }
-                else if (e.PropertyName == nameof(State.Preferences.PreferDatabaseLyrics))
+                else if (e.PropertyName == nameof(State.Preferences.LyricsSourceOrder))
                 {
                     OnPropertyChanged(nameof(FirstLyricsSourceIndex));
                     OnPropertyChanged(nameof(SecondLyricsSourceIndex));
+                    OnPropertyChanged(nameof(ThirdLyricsSourceIndex));
+                    OnPropertyChanged(nameof(FourthLyricsSourceIndex));
                 }
             };
         }
 
         private static readonly string[] LyricsFormats = ["krc", "qrc", "lrc", "ttml"];
         public IReadOnlyList<string> LyricsFormatOptions { get; } = (string[])["KRC", "QRC", "LRC", "TTML"];
-        public IReadOnlyList<string> LyricsSourceOptions { get; } =
-            (string[])[ToolUtils.GetString("LyricsSourceFile"), ToolUtils.GetString("LyricsSourceDatabase")];
+        public IReadOnlyList<string> LyricsSourceOptions { get; } = (string[])
+        [
+            ToolUtils.GetString("LyricsSourceFile"), ToolUtils.GetString("LyricsSourceDatabase"),
+            ToolUtils.GetString("LyricsSourceOnline"), ToolUtils.GetString("MusicSourcesFeiNiu")
+        ];
 
         public int FirstLyricsFormatIndex { get => GetLyricsFormatIndex(0); set => SetLyricsFormatIndex(0, value); }
         public int SecondLyricsFormatIndex { get => GetLyricsFormatIndex(1); set => SetLyricsFormatIndex(1, value); }
         public int ThirdLyricsFormatIndex { get => GetLyricsFormatIndex(2); set => SetLyricsFormatIndex(2, value); }
         public int FourthLyricsFormatIndex { get => GetLyricsFormatIndex(3); set => SetLyricsFormatIndex(3, value); }
 
-        public int FirstLyricsSourceIndex
-        {
-            get => State.Preferences.PreferDatabaseLyrics ? 1 : 0;
-            set
-            {
-                if (value is 0 or 1) State.Preferences.PreferDatabaseLyrics = value == 1;
-            }
-        }
+        public int FirstLyricsSourceIndex { get => GetLyricsSourceIndex(0); set => SetLyricsSourceIndex(0, value); }
+        public int SecondLyricsSourceIndex { get => GetLyricsSourceIndex(1); set => SetLyricsSourceIndex(1, value); }
+        public int ThirdLyricsSourceIndex { get => GetLyricsSourceIndex(2); set => SetLyricsSourceIndex(2, value); }
+        public int FourthLyricsSourceIndex { get => GetLyricsSourceIndex(3); set => SetLyricsSourceIndex(3, value); }
 
-        public int SecondLyricsSourceIndex
+        private int GetLyricsSourceIndex(int priority) => (int)LyricsSourcePriority.GetSource(State.Preferences.LyricsSourceOrder, priority);
+
+        private void SetLyricsSourceIndex(int priority, int selectedIndex)
         {
-            get => State.Preferences.PreferDatabaseLyrics ? 0 : 1;
-            set
-            {
-                if (value is 0 or 1) State.Preferences.PreferDatabaseLyrics = value == 0;
-            }
+            if ((uint)selectedIndex >= LyricsSourcePriority.Count) return;
+            State.Preferences.LyricsSourceOrder = LyricsSourcePriority.WithSource(State.Preferences.LyricsSourceOrder, priority, (LyricsSource)selectedIndex);
         }
 
         private int GetLyricsFormatIndex(int priority)

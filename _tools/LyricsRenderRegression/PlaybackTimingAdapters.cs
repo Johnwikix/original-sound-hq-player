@@ -13,15 +13,22 @@ namespace WinUIMusicPlayer.Model
         public string Title { get; set; } = "";
         public string LocalTrackKey => IsCueTrack ? $"{CuePath}|{CueTrackNo}" : Path;
         public int Id { get; set; }
+        public int SourceId => 0;
         public string Path { get; set; } = "";
         public TimeSpan Duration { get; set; }
         public bool IsRemote => false;
         public string? EmbeddedLyrics => null;
     }
+    public enum RemoteSourceKind { WebDav, Jellyfin, Navidrome, FeiNiu }
+    public sealed class WebDavSource
+    {
+        public RemoteSourceKind Kind { get; }
+        public bool Enabled { get; }
+    }
     internal static class AppSettings
     {
         public static string LocalLyricsFormatOrder => "krc,qrc,lrc,ttml";
-        public static bool PreferDatabaseLyrics => false;
+        public static string LyricsSourceOrder => LyricsSourcePriority.DefaultOrder;
         public static bool IsAutoLyricsEnabled => false;
         public static bool IsLyricsPronunciationEnabled => true;
         public static bool IsMandarinPronunciationEnabled => true;
@@ -32,7 +39,11 @@ namespace WinUIMusicPlayer.Model
 }
 namespace WinUIMusicPlayer.Services
 {
-    public sealed class MusicDatabaseService { public UnusedLyricsRepository Lyrics { get; } = new(); }
+    public sealed class MusicDatabaseService
+    {
+        public UnusedLyricsRepository Lyrics { get; } = new();
+        public Task<WebDavSource?> GetRemoteSourceAsync(int id) => throw new InvalidOperationException("Unexpected remote source read");
+    }
     public sealed class UnusedLyricsRepository
     {
         public Task<LyricsSnapshot> GetAsync(int id, CancellationToken token) => throw new InvalidOperationException("Unexpected database read");
@@ -41,12 +52,13 @@ namespace WinUIMusicPlayer.Services
     }
     public sealed class WebDavLibraryService
     {
-        public Task<LyricsDocument?> ReadLyricsDocumentAsync(Music music, string order, CancellationToken token) => throw new InvalidOperationException("Unexpected WebDAV access");
+        public Task<(LyricsDocument? Document, bool SourceAvailable)> ReadLyricsDocumentAsync(
+            Music music, RemoteSourceKind expectedKind, string order, CancellationToken token) => throw new InvalidOperationException("Unexpected remote lyrics access");
     }
     internal static class OneShotLyricsCache
     {
         public static Lyrics.LyricsCacheEntry? Load(string path) => throw new InvalidOperationException("Unexpected cache read");
-        public static bool TrySave(string path, LyricsDocument document, long revision) => throw new InvalidOperationException("Unexpected cache write");
+        public static bool TrySave(string path, LyricsDocument document, long revision, string sourceKind = "Online") => throw new InvalidOperationException("Unexpected cache write");
     }
 }
 namespace WinUIMusicPlayer.Services.Lyrics

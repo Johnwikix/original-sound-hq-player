@@ -254,9 +254,9 @@ await db.ExecuteAsync("INSERT INTO Music(Id) VALUES(3)");
 var generatedSnapshot = await repository.GetAsync(3);
 Check(await repository.SaveAsync(3, generatedDbDocument, generatedSnapshot.Revision, "User"),
     "display-only pronunciation fixture is stored as user lyrics");
-WinUIMusicPlayer.Model.AppSettings.PreferDatabaseLyrics = true;
+AppSettings.LyricsSourceOrder = LyricsSourcePriority.LegacyDatabaseFirstOrder;
 var generatedDisplay = await resolver.SetLyrics(new() { Id = 3, Path = "generated-display.flac", Duration = TimeSpan.FromSeconds(5) }, default);
-WinUIMusicPlayer.Model.AppSettings.PreferDatabaseLyrics = false;
+AppSettings.LyricsSourceOrder = LyricsSourcePriority.DefaultOrder;
 var persistedGenerated = await repository.GetAsync(3);
 Check(generatedDisplay[0].PronunciationText.Contains("nǐ", StringComparison.Ordinal)
     && persistedGenerated.Document.PronunciationLrc is null,
@@ -268,10 +268,10 @@ var mixedPronunciationDocument = parser.Import(
     pronunciation: "[00:01.000]konnichiwa\n[00:02.000]annyeonghaseyo");
 string mixedDisplayPath = Path.Combine(folder, "mixed-pronunciation.flac");
 WinUIMusicPlayer.Services.OneShotLyricsCache.Save(mixedDisplayPath, mixedPronunciationDocument);
-var savedPreferDatabaseLyrics = AppSettings.PreferDatabaseLyrics;
+string savedLyricsSourceOrder = AppSettings.LyricsSourceOrder;
 try
 {
-    AppSettings.PreferDatabaseLyrics = true;
+    AppSettings.LyricsSourceOrder = LyricsSourcePriority.LegacyDatabaseFirstOrder;
     AppSettings.IsJapanesePronunciationEnabled = false;
     AppSettings.IsKoreanPronunciationEnabled = true;
     var mixedDisplay = await resolver.SetLyrics(new() { Path = mixedDisplayPath, Duration = TimeSpan.FromSeconds(5) }, default);
@@ -281,7 +281,7 @@ try
 }
 finally
 {
-    AppSettings.PreferDatabaseLyrics = savedPreferDatabaseLyrics;
+    AppSettings.LyricsSourceOrder = savedLyricsSourceOrder;
     AppSettings.IsJapanesePronunciationEnabled = savedJapaneseEnabled;
     AppSettings.IsKoreanPronunciationEnabled = savedKoreanEnabled;
 }

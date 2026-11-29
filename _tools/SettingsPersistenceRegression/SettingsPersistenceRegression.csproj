@@ -10,6 +10,7 @@
     <Compile Include="../../External/AnimatedWin2dControls/AnimatedWin2dControls/Controls/PlaybackSpectrumOptions.cs" />
     <Compile Include="../../External/AnimatedWin2dControls/AnimatedWin2dControls/Enums/WordByWordEffectMode.cs" />
     <Compile Include="../../Model/SaveSettings.cs" />
+    <Compile Include="../../Model/LyricsSourcePriority.cs" />
     <Compile Include="../../Model/SaveSettings.Audio.cs" />
     <Compile Include="../../Helper/SettingsJsonContext.cs" />
   </ItemGroup>

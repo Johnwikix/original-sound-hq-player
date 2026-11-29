@@ -1,5 +1,6 @@
 using System.Collections.Concurrent;
 using System.Net;
+using System.Text;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.UI.Dispatching;
@@ -47,6 +48,8 @@ internal sealed partial class CatalogServiceApp : Application
         {
             if (Environment.GetEnvironmentVariable("REMOTE_CATALOG_LOCAL_SAVE_AND_SCAN") == "1")
                 await VerifyLocalSaveAndScanAsync(window.DispatcherQueue, directory.FullName, deadline.Token);
+            else if (Environment.GetEnvironmentVariable("REMOTE_CATALOG_QUEUED_LYRICS") == "1")
+                await VerifyQueuedLyricsAsync(directory.FullName, deadline.Token);
             else if (Environment.GetEnvironmentVariable("REMOTE_CATALOG_JELLYFIN_COVER_ONLY") == "1")
                 await VerifyJellyfinCoversAsync(window.DispatcherQueue, directory.FullName, deadline.Token);
             else if (Environment.GetEnvironmentVariable("REMOTE_CATALOG_JELLYFIN_RESTORED_COVER_ID") is { Length: > 0 } restored)
@@ -68,6 +71,101 @@ internal sealed partial class CatalogServiceApp : Application
             directory.Delete(recursive: true);
             window.Close();
             Exit();
+        }
+    }
+
+    private static async Task VerifyQueuedLyricsAsync(string directory, CancellationToken token)
+    {
+        using var transport = new WebDavTransport();
+        await using var originalServer = LyricsServer("original");
+        await using var replacementServer = LyricsServer("replacement");
+        var sqlite = await OpenAsync(directory, mustBeFresh: true);
+        try
+        {
+            var database = await InitializeAsync(sqlite);
+            var service = new WebDavLibraryService(database, transport, new RemoteAudioCache(), NullLogger<WebDavLibraryService>.Instance);
+            try
+            {
+                var source = new WebDavSource { Name = "Lyrics fixture", BaseUri = originalServer.Root };
+                await database.SaveWebDavSourceAsync(source);
+                Music track = await AddTrackAsync("tone.flac");
+                Music slotHolder = await AddTrackAsync("holder.flac");
+                var original = await ReadAsync(track);
+                Check(original.SourceAvailable && original.Document?.Original.Content.Contains("original", StringComparison.Ordinal) == true,
+                    "original WebDAV lyrics did not populate the cache");
+
+                var changed = await ReadWhileChangingSourceAsync(originalServer, () => source.BaseUri = replacementServer.Root);
+                Check(changed.SourceAvailable && changed.Document?.Original.Content.Contains("replacement", StringComparison.Ordinal) == true,
+                    "queued WebDAV lyrics used stale configuration or cached original lyrics");
+
+                var disabled = await ReadWhileChangingSourceAsync(replacementServer, () => source.Enabled = false);
+                Check(!disabled.SourceAvailable && disabled.Document is null, "disabled WebDAV source returned cached lyrics");
+
+                source.Enabled = true;
+                source.ConfigurationRevision++;
+                await database.SaveWebDavSourceAsync(source);
+                replacementServer.DirectoryListingOverride = _ => Task.FromResult("<d:multistatus xmlns:d=\"DAV:\"><d:response>");
+                var malformed = await ReadAsync(track);
+                Check(malformed.SourceAvailable && malformed.Document is null, "malformed WebDAV directory response did not fall back");
+                Log("PASS: real loopback WebDAV lyrics cache, configuration changes and disabling while queued, and malformed XML fallback");
+
+                async Task<Music> AddTrackAsync(string fileName)
+                {
+                    string href = "/dav/" + fileName;
+                    var song = new Music { SourceId = source.Id, Title = fileName, Path = $"webdav://{source.Id}{href}" };
+                    await sqlite.InsertAsync(song);
+                    await sqlite.InsertAsync(new RemoteTrack { MusicId = song.Id, SourceId = source.Id, Href = href, ParentHref = "/dav/" });
+                    return song;
+                }
+
+                Task<(LyricsDocument? Document, bool SourceAvailable)> ReadAsync(Music song) =>
+                    service.ReadLyricsDocumentAsync(song, RemoteSourceKind.WebDav, "lrc,krc,qrc,ttml", token);
+
+                async Task<(LyricsDocument? Document, bool SourceAvailable)> ReadWhileChangingSourceAsync(Fixture activeServer, Action update)
+                {
+                    var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+                    var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+                    var listing = activeServer.DirectoryListingOverride!;
+                    activeServer.DirectoryListingOverride = async serverToken =>
+                    {
+                        entered.TrySetResult();
+                        await release.Task.WaitAsync(serverToken);
+                        return await listing(serverToken);
+                    };
+                    var inFlight = ReadAsync(slotHolder);
+                    try
+                    {
+                        await entered.Task.WaitAsync(token);
+                        var queued = ReadAsync(track);
+                        Check(!queued.IsCompleted, "lyrics request did not wait for its slot");
+                        update();
+                        source.ConfigurationRevision++;
+                        await database.SaveWebDavSourceAsync(source);
+                        release.TrySetResult();
+                        var stale = await inFlight;
+                        Check(!stale.SourceAvailable, "an in-flight request retained a superseded source configuration");
+                        return await queued;
+                    }
+                    finally
+                    {
+                        release.TrySetResult();
+                        activeServer.DirectoryListingOverride = listing;
+                    }
+                }
+            }
+            finally { await service.StopAsync(); }
+        }
+        finally { await sqlite.CloseAsync(); }
+
+        static Fixture LyricsServer(string text)
+        {
+            byte[] content = Encoding.UTF8.GetBytes("[00:01.000]" + text);
+            string listing = $"""
+                <d:multistatus xmlns:d="DAV:"><d:response><d:href>/dav/tone.lrc</d:href><d:propstat>
+                <d:prop><d:resourcetype/><d:getcontentlength>{content.Length}</d:getcontentlength></d:prop>
+                <d:status>HTTP/1.1 200 OK</d:status></d:propstat></d:response></d:multistatus>
+                """;
+            return new Fixture(wave: content) { DirectoryListingOverride = _ => Task.FromResult(listing) };
         }
     }
 

@@ -23,6 +23,9 @@ public sealed class LyricsRefreshService(MusicDatabaseService database, LyricsPa
     LyricsRomanizer romanizer, ILogger<LyricsRefreshService> logger)
 {
     private const double LineEndOffsetMs = 300;
+    private const string AutomaticOnline = "AutomaticOnline";
+    private const string FeiNiu = "FeiNiu";
+    private const string RemoteSidecar = "RemoteSidecar";
 
     // 保留回归工具和外部宿主的旧构造入口；没有翻译服务时仅执行原有歌词解析链。
     public LyricsRefreshService(MusicDatabaseService database, LyricsParser parser, LyricsOnlineSearch online,
@@ -31,71 +34,93 @@ public sealed class LyricsRefreshService(MusicDatabaseService database, LyricsPa
 
     public async Task<List<LyricLine>> SetLyrics(Music music, CancellationToken token, Action<List<LyricLine>>? publishCached = null)
     {
-        string order = AppSettings.LocalLyricsFormatOrder;
-        bool databaseFirst = AppSettings.PreferDatabaseLyrics;
+        string formatOrder = AppSettings.LocalLyricsFormatOrder;
+        string sourceOrder = AppSettings.LyricsSourceOrder;
         LyricsSnapshot? stored = music.Id > 0 ? await database.Lyrics.GetAsync(music.Id, token).ConfigureAwait(false) : null;
-        bool hasStoredLyrics = (databaseFirst || music.IsRemote) && stored is not null && parser.HasLyrics(stored.Document, token);
-        LyricsDocument? document = null;
-        long externalRevision = 0;
-        bool userEdited = stored?.SourceKind == "User";
         LyricsCacheEntry? cached = null;
-        if (databaseFirst)
+        bool readOneShotCache = false;
+        LyricsDocument? storedDocument = stored?.Document;
+        string? storedKind = stored?.SourceKind;
+        bool? hasStoredLyrics = null;
+        bool isFeiNiuCache = storedKind == FeiNiu || storedKind == RemoteSidecar
+            && stored!.SourceKey.StartsWith("remote://", StringComparison.Ordinal);
+        WebDavSource? remoteSource = null;
+        bool remoteSourceResolved = false;
+        LyricsDocument? document = null;
+        LyricsSource selectedSource = LyricsSource.Database;
+        string? saveKind = null;
+        for (int priority = 0; priority < LyricsSourcePriority.Count && document is null; priority++)
         {
-            if (hasStoredLyrics) document = stored!.Document;
-            else if (music.Id <= 0)
-            {
-                // 一次性播放没有数据库行；已保存的歌词缓存承担相同的来源优先级。
-                cached = OneShotLyricsCache.Load(music.LocalTrackKey);
-                externalRevision = cached?.Revision ?? 0;
-                userEdited = cached?.SourceKind == "User";
-                if (cached is not null && parser.HasLyrics(cached.Document, token)) document = cached.Document;
-            }
-        }
-        if (document is null)
-        {
-            if (!music.IsRemote) document = await ReadLocalAsync(LyricsFilePolicy.SidecarBase(music), order, token).ConfigureAwait(false);
-            else
-            {
-                if (hasStoredLyrics)
-                    publishCached?.Invoke(Project(stored!.Document, music.Duration.TotalMilliseconds, token));
-                document = await webDav.ReadLyricsDocumentAsync(music, order, token).ConfigureAwait(false);
-            }
-        }
-        if (music.IsRemote && document is not null && stored is not null && stored.SourceKind != "User" &&
-            document != stored.Document)
-        {
-            bool saved = await database.Lyrics.SaveAsync(music.Id, document, stored.Revision, "RemoteSidecar", music.Path, token, stored.OwnerId).ConfigureAwait(false);
-            stored = await database.Lyrics.GetAsync(music.Id, token).ConfigureAwait(false);
-            if (!saved) document = stored.Document;
-        }
-        if (document is null && music.Id <= 0 && !string.IsNullOrWhiteSpace(music.EmbeddedLyrics))
-            document = TryImport(music.EmbeddedLyrics, null, token);
-        if (document is null && stored is not null)
-        {
-            if (!databaseFirst && !music.IsRemote) hasStoredLyrics = parser.HasLyrics(stored.Document, token);
-            if (hasStoredLyrics) document = stored.Document;
-        }
-        if (document is null && music.Id <= 0 && !databaseFirst)
-        {
-            cached = OneShotLyricsCache.Load(music.LocalTrackKey);
-            externalRevision = cached?.Revision ?? 0;
-            userEdited = cached?.SourceKind == "User";
-            if (cached is not null && parser.HasLyrics(cached.Document, token)) document = cached.Document;
-        }
-        if (document is null && !userEdited && AppSettings.IsAutoLyricsEnabled)
-        {
-            document = await online.SearchAsync(music, false, token).ConfigureAwait(false);
             token.ThrowIfCancellationRequested();
-            if (document is not null)
+            selectedSource = LyricsSourcePriority.GetSource(sourceOrder, priority);
+            if (music.Id <= 0 && !readOneShotCache && selectedSource is LyricsSource.Database or LyricsSource.Online)
             {
-                if (stored is not null)
-                {
-                    bool saved = await database.Lyrics.SaveAsync(music.Id, document, stored.Revision, "Online", token: token, expectedOwnerId: stored.OwnerId).ConfigureAwait(false);
-                    if (!saved) document = (await database.Lyrics.GetAsync(music.Id, token).ConfigureAwait(false)).Document;
-                }
-                else if (!OneShotLyricsCache.TrySave(music.LocalTrackKey, document, externalRevision))
-                    document = OneShotLyricsCache.Load(music.LocalTrackKey)?.Document ?? document;
+                // 一次性播放用磁盘缓存替代数据库，只在该来源需要时读取。
+                cached = OneShotLyricsCache.Load(music.LocalTrackKey);
+                readOneShotCache = true;
+                storedDocument = cached?.Document;
+                storedKind = cached?.SourceKind;
             }
+            switch (selectedSource)
+            {
+                case LyricsSource.File when !music.IsRemote:
+                    document = await ReadLocalAsync(LyricsFilePolicy.SidecarBase(music), formatOrder, token).ConfigureAwait(false);
+                    if (document is null && music.Id <= 0 && !string.IsNullOrWhiteSpace(music.EmbeddedLyrics))
+                        document = TryImport(music.EmbeddedLyrics, null, token);
+                    break;
+                case LyricsSource.File:
+                case LyricsSource.FeiNiu when music.IsRemote:
+                    if (!remoteSourceResolved)
+                    {
+                        remoteSource = await database.GetRemoteSourceAsync(music.SourceId).ConfigureAwait(false);
+                        remoteSourceResolved = true;
+                    }
+                    bool feiNiu = selectedSource == LyricsSource.FeiNiu;
+                    RemoteSourceKind expectedKind = feiNiu ? RemoteSourceKind.FeiNiu : RemoteSourceKind.WebDav;
+                    if (remoteSource?.Kind != expectedKind) break;
+                    // WebDAV 侧车请求期间可先显示已保存的歌词，飞牛仍按所选顺序使用。
+                    if (!feiNiu && remoteSource is { Enabled: true } && publishCached is not null && GetDatabaseDocument() is { } databaseDocument)
+                        publishCached(Project(databaseDocument, music.Duration.TotalMilliseconds, token));
+                    var remoteLyrics = await webDav.ReadLyricsDocumentAsync(music, expectedKind, formatOrder, token).ConfigureAwait(false);
+                    if (!remoteLyrics.SourceAvailable) break;
+                    document = remoteLyrics.Document;
+                    bool hasFeiNiuCache = feiNiu && isFeiNiuCache && stored?.SourceKey == music.Path && HasStoredLyrics();
+                    if (hasFeiNiuCache)
+                    {
+                        if (document is null) document = storedDocument;
+                        else if (document.Original == storedDocument!.Original && string.IsNullOrWhiteSpace(document.TranslationLrc))
+                            document = document with { TranslationLrc = storedDocument.TranslationLrc };
+                    }
+                    if (document is not null && (!HasStoredLyrics() || hasFeiNiuCache ||
+                        !feiNiu && storedKind == RemoteSidecar && stored?.SourceKey == music.Path))
+                        saveKind = feiNiu ? FeiNiu : RemoteSidecar;
+                    break;
+                case LyricsSource.Database:
+                    document = GetDatabaseDocument();
+                    break;
+                case LyricsSource.Online:
+                    // 已匹配的缓存保持可离线使用，开关只控制新的在线请求。
+                    if (storedKind == AutomaticOnline && HasStoredLyrics()) document = storedDocument;
+                    else if (AppSettings.IsAutoLyricsEnabled && (storedKind != "User" || HasStoredLyrics()))
+                        document = await online.SearchAsync(music, false, token).ConfigureAwait(false);
+                    if (document is not null && !HasStoredLyrics()) saveKind = AutomaticOnline;
+                    break;
+            }
+        }
+
+        token.ThrowIfCancellationRequested();
+        // 自动取词只填空缺或更新同一远程来源的缓存，保留其他来源和用户已保存的歌词。
+        if (document is not null && saveKind is not null && storedKind != "User" && document != storedDocument)
+        {
+            if (stored is not null)
+            {
+                bool saved = await database.Lyrics.SaveAsync(music.Id, document, stored.Revision, saveKind,
+                    music.Path, token, stored.OwnerId).ConfigureAwait(false);
+                stored = await database.Lyrics.GetAsync(music.Id, token).ConfigureAwait(false);
+                if (!saved) document = stored.Document;
+            }
+            else if (saveKind == AutomaticOnline && !OneShotLyricsCache.TrySave(music.LocalTrackKey, document, cached?.Revision ?? 0, AutomaticOnline))
+                document = OneShotLyricsCache.Load(music.LocalTrackKey)?.Document ?? document;
         }
 
         if (llm is not null && document is not null && string.IsNullOrWhiteSpace(document.TranslationLrc) && parser.HasLyrics(document, token))
@@ -107,25 +132,19 @@ public sealed class LyricsRefreshService(MusicDatabaseService database, LyricsPa
             {
                 var translated = document with { TranslationLrc = translation };
                 bool accepted = true;
-                if (music.Id > 0 && stored is not null)
+                if (stored is not null && document == stored.Document)
                 {
-                    bool keepUserSource = music.IsRemote && stored.SourceKind == "User";
-                    // 文件优先时仍可显示远程歌词及翻译，但它们不能覆盖用户保存在数据库中的版本。
-                    if (!keepUserSource || document == stored.Document)
+                    // 补译只更新对应的原文，保留来源标记和排序语义。
+                    bool saved = await database.Lyrics.SaveAsync(music.Id, translated, stored.Revision,
+                        stored.SourceKind, stored.SourceKey, token, stored.OwnerId).ConfigureAwait(false);
+                    if (!saved)
                     {
-                        bool saved = await database.Lyrics.SaveAsync(music.Id, translated, stored.Revision,
-                            keepUserSource ? stored.SourceKind : "Llm",
-                            keepUserSource ? stored.SourceKey : music.IsRemote ? music.Path : "",
-                            token, stored.OwnerId).ConfigureAwait(false);
-                        if (!saved)
-                        {
-                            var current = await database.Lyrics.GetAsync(music.Id, token).ConfigureAwait(false);
-                            translated = current.Document;
-                            accepted = false;
-                        }
+                        var current = await database.Lyrics.GetAsync(music.Id, token).ConfigureAwait(false);
+                        translated = current.Document;
+                        accepted = false;
                     }
                 }
-                if (accepted && !music.IsRemote)
+                if (accepted && !music.IsRemote && selectedSource == LyricsSource.File)
                 {
                     try { await LyricsExporter.SaveTranslationFileAsync(LyricsFilePolicy.SidecarBase(music), translation, token).ConfigureAwait(false); }
                     catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
@@ -157,6 +176,10 @@ public sealed class LyricsRefreshService(MusicDatabaseService database, LyricsPa
         if (!string.IsNullOrWhiteSpace(generatedPronunciation))
             displayDocument = displayDocument with { PronunciationLrc = generatedPronunciation };
         return Project(displayDocument, music.Duration.TotalMilliseconds, token);
+
+        bool HasStoredLyrics() => hasStoredLyrics ??= storedDocument is not null && parser.HasLyrics(storedDocument, token);
+
+        LyricsDocument? GetDatabaseDocument() => !isFeiNiuCache && storedKind != AutomaticOnline && HasStoredLyrics() ? storedDocument : null;
     }
 
     private async Task<LyricsDocument?> ReadLocalAsync(string musicPath, string order, CancellationToken token)
