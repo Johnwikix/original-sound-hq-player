@@ -24,6 +24,7 @@
     <PackageReference Include="Microsoft.Windows.CsWinRT" Version="2.3.2-prerelease.261026.1-nogcpressure" />
     <Compile Include="../../DesktopLyrics/CanvasLyricsRenderer.cs;../../DesktopLyrics/DesktopLyricsStyle.cs;../../DesktopLyrics/IDesktopLyricsRenderer.cs" />
     <Compile Include="../../Model/LyricsDocument.cs;../../Services/Lyrics/LyricsParser*.cs;../../Services/Lyrics/LyricsFilePolicy.cs;../../Services/Lyrics/LyricsExporter.cs;../../Services/Lyrics/LyricsLanguagePolicy.cs;../../Services/Lyrics/LyricsRomanizer.cs;../../Services/Lyrics/KoreanRomanizer.cs;../../Services/LyricsRefreshService.cs" />
+    <Compile Include="../../Model/LyricsSourcePriority.cs" />
     <None Include="../LyricsUnificationRegression/Fixtures/story-of-us.qrc.txt" Link="Fixtures/story-of-us.qrc.txt" CopyToOutputDirectory="PreserveNewest" />
     <None Update="Fixtures/paint-it-black.qrc.txt" CopyToOutputDirectory="PreserveNewest" />
     <None Update="Fixtures/lulu.qrc.txt" CopyToOutputDirectory="PreserveNewest" />

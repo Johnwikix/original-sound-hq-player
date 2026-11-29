@@ -62,7 +62,7 @@ public sealed class PreferencesState : ObservableObject
     public bool IsJapanesePronunciationEnabled { get => Lyrics.IsJapanesePronunciationEnabled; set => Lyrics.IsJapanesePronunciationEnabled = value; }
     public bool IsKoreanPronunciationEnabled { get => Lyrics.IsKoreanPronunciationEnabled; set => Lyrics.IsKoreanPronunciationEnabled = value; }
     public string LocalLyricsFormatOrder { get => Lyrics.LocalLyricsFormatOrder; set => Lyrics.LocalLyricsFormatOrder = value; }
-    public bool PreferDatabaseLyrics { get => Lyrics.PreferDatabaseLyrics; set => Lyrics.PreferDatabaseLyrics = value; }
+    public string LyricsSourceOrder { get => Lyrics.LyricsSourceOrder; set => Lyrics.LyricsSourceOrder = value; }
     public string ArtistSplitSymbols { get => General.ArtistSplitSymbols; set => General.ArtistSplitSymbols = value; }
     public bool IsAutoCoverEnabled { get => General.IsAutoCoverEnabled; set => General.IsAutoCoverEnabled = value; }
     public bool IsRunningBackend { get => General.IsRunningBackend; set => General.IsRunningBackend = value; }

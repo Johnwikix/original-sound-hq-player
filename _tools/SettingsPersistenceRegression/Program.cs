@@ -65,11 +65,19 @@ try
         var persistedEntry = JsonSerializer.Deserialize(JsonSerializer.Serialize(savedEntry, SettingsJsonContext.Default.SaveSettings), SettingsJsonContext.Default.SaveSettings)!;
         Check(persistedEntry.DefaultEntry == entry, "Existing startup choice survives restart: " + entry);
     }
-    Check(!defaults.PreferDatabaseLyrics && defaults.LocalLyricsFormatOrder == "krc,qrc,lrc,ttml",
+    Check(LyricsSourcePriority.NormalizeOrder(defaults.LyricsSourceOrder, defaults.PreferDatabaseLyrics) == LyricsSourcePriority.DefaultOrder &&
+        defaults.LocalLyricsFormatOrder == "krc,qrc,lrc,ttml",
         "Old settings must retain files-first lyrics and the previous format order.");
-    var lyricsSettings = new SaveSettings { PreferDatabaseLyrics = true, LocalLyricsFormatOrder = "ttml,lrc,qrc,krc", DesktopLyricsTaskbarLyricsWidth = 1024, IsDesktopLyricsPronunciationEnabled = false };
+    var oldLyricsSettings = JsonSerializer.Deserialize("""{"PreferDatabaseLyrics":true}""", SettingsJsonContext.Default.SaveSettings)!;
+    Check(LyricsSourcePriority.NormalizeOrder(oldLyricsSettings.LyricsSourceOrder, oldLyricsSettings.PreferDatabaseLyrics) == LyricsSourcePriority.LegacyDatabaseFirstOrder,
+        "Old database-first settings must append online matching and FeiNiu in default order.");
+    Check(LyricsSourcePriority.NormalizeOrder(" FeiNiu ,online,feiniu,unknown ", true) == "feiniu,online,database,file",
+        "Partial settings must retain known entries and fill omissions in legacy order.");
+    var lyricsSettings = new SaveSettings { LyricsSourceOrder = "feiniu,online,database,file", PreferDatabaseLyrics = true,
+        LocalLyricsFormatOrder = "ttml,lrc,qrc,krc", DesktopLyricsTaskbarLyricsWidth = 1024, IsDesktopLyricsPronunciationEnabled = false };
     var lyricsRoundTrip = JsonSerializer.Deserialize(JsonSerializer.Serialize(lyricsSettings, SettingsJsonContext.Default.SaveSettings), SettingsJsonContext.Default.SaveSettings)!;
-    Check(lyricsRoundTrip.PreferDatabaseLyrics && lyricsRoundTrip.LocalLyricsFormatOrder == lyricsSettings.LocalLyricsFormatOrder
+    Check(lyricsRoundTrip.LyricsSourceOrder == lyricsSettings.LyricsSourceOrder && lyricsRoundTrip.PreferDatabaseLyrics &&
+        lyricsRoundTrip.LocalLyricsFormatOrder == lyricsSettings.LocalLyricsFormatOrder
         && lyricsRoundTrip.DesktopLyricsTaskbarLyricsWidth == 1024 && !lyricsRoundTrip.IsDesktopLyricsPronunciationEnabled,
         "Lyrics source, format priorities, taskbar lyrics width, and desktop pronunciation must survive restart.");
     Console.WriteLine("PASS: lyrics priority compatibility defaults and JSON persistence.");

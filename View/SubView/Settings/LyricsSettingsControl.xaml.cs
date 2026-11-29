@@ -1,3 +1,5 @@
+using System;
+using CommunityToolkit.WinUI.Controls;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
@@ -14,6 +16,14 @@ namespace WinUIMusicPlayer.View.SubView.Settings
             InitializeComponent();
             ViewModel = App.Services.GetRequiredService<SettingsViewModel>();
             DataContext = this;
+        }
+
+        private void OnLyricsSourcePrioritySizeChanged(object sender, SizeChangedEventArgs args)
+        {
+            if (args.PreviousSize.Width == args.NewSize.Width) return;
+            var card = (SettingsCard)sender;
+            // The card measures right-aligned content without a width limit.
+            LyricsSourceOrderPanel.MaxWidth = Math.Max(0, args.NewSize.Width - card.Padding.Left - card.Padding.Right);
         }
     }
 }

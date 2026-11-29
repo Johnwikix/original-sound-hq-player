@@ -31,7 +31,7 @@ namespace WinUIMusicPlayer.Model
     public static class AppSettings
     {
         public static string LocalLyricsFormatOrder = "krc,qrc,lrc,ttml";
-        public static bool PreferDatabaseLyrics;
+        public static string LyricsSourceOrder = LyricsSourcePriority.DefaultOrder;
         public static bool IsAutoLyricsEnabled = true;
         public static bool IsLyricsPronunciationEnabled = true;
         public static bool IsMandarinPronunciationEnabled = true;
@@ -45,7 +45,9 @@ namespace WinUIMusicPlayer.Services
     public class MusicDatabaseService(SQLiteAsyncConnection db, LyricsParser parser)
     {
         public LyricsRepository Lyrics { get; } = new(db, parser);
+        public Dictionary<int, WebDavSource> RemoteSources { get; } = [];
         public SQLiteAsyncConnection GetDbConnection() => db;
+        public Task<WebDavSource?> GetRemoteSourceAsync(int id) => Task.FromResult(RemoteSources.GetValueOrDefault(id));
         public Func<Task>? BeforeSave;
         public async Task SaveDetailsAsync(Music music, LyricsDocument document, long revision, CancellationToken token, bool lyricsChanged = true)
         {
@@ -64,14 +66,18 @@ namespace WinUIMusicPlayer.Services
         public LyricsDocument? Result;
         public int Calls;
         public string? LastOrder;
+        public RemoteSourceKind? LastKind;
+        public bool SourceAvailable = true;
         public Func<CancellationToken, Task<LyricsDocument?>>? Handler;
-        public async Task<LyricsDocument?> ReadLyricsDocumentAsync(Music music, string order, CancellationToken token)
+        public async Task<(LyricsDocument? Document, bool SourceAvailable)> ReadLyricsDocumentAsync(
+            Music music, RemoteSourceKind expectedKind, string order, CancellationToken token)
         {
             Calls++;
             LastOrder = order;
+            LastKind = expectedKind;
             await Task.Yield();
             token.ThrowIfCancellationRequested();
-            return Handler is not null ? await Handler(token) : Result;
+            return (Handler is not null ? await Handler(token) : Result, SourceAvailable);
         }
     }
     public static class OneShotLyricsCache
@@ -82,7 +88,7 @@ namespace WinUIMusicPlayer.Services
         public static LyricsCacheEntry? Load(string path) => Store.Load(path);
         public static void Save(string path, LyricsDocument document) => Store.Save(path, document);
         public static bool SaveEdited(string path, LyricsDocument document, long revision) => Store.Save(path, document, revision, sourceKind: "User");
-        public static bool TrySave(string path, LyricsDocument document, long revision) => Store.Save(path, document, revision);
+        public static bool TrySave(string path, LyricsDocument document, long revision, string sourceKind = "Online") => Store.Save(path, document, revision, sourceKind);
     }
 }
 namespace WinUIMusicPlayer.Services.Lyrics

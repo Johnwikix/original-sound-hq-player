@@ -1133,7 +1133,7 @@ namespace WinUIMusicPlayer.Services
                 AppViewModel.IsJapanesePronunciationEnabled = settings.IsJapanesePronunciationEnabled;
                 AppViewModel.IsKoreanPronunciationEnabled = settings.IsKoreanPronunciationEnabled;
                 AppViewModel.State.Preferences.LocalLyricsFormatOrder = WinUIMusicPlayer.Services.Lyrics.LyricsFilePolicy.NormalizeOrder(settings.LocalLyricsFormatOrder);
-                AppViewModel.State.Preferences.PreferDatabaseLyrics = settings.PreferDatabaseLyrics;
+                AppViewModel.State.Preferences.LyricsSourceOrder = LyricsSourcePriority.NormalizeOrder(settings.LyricsSourceOrder, settings.PreferDatabaseLyrics);
                 AppViewModel.IsAutoCoverEnabled = settings.IsAutoCoverEnabled;
                 AppViewModel.DsdGain = audio.DsdGain;
                 AppViewModel.DsdPcmFreq = audio.DsdPcmFreq;

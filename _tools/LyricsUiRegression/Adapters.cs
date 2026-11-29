@@ -7,6 +7,8 @@ namespace WinUIMusicPlayer.Utils
         {
             "LyricsSourceFile" => "歌词文件",
             "LyricsSourceDatabase" => "数据库",
+            "LyricsSourceOnline" => "在线匹配",
+            "MusicSourcesFeiNiu" => "飞牛音乐",
             "LyricsPriorityFirst" => "第 1 优先级",
             "LyricsPrioritySecond" => "第 2 优先级",
             "LyricsPriorityThird" => "第 3 优先级",
@@ -22,7 +24,7 @@ namespace WinUIMusicPlayer.State
     public sealed class TestPreferences : ObservableObject
     {
         public string LocalLyricsFormatOrder { get => field; set => SetProperty(ref field, Services.Lyrics.LyricsFilePolicy.NormalizeOrder(value)); } = "krc,qrc,lrc,ttml";
-        public bool PreferDatabaseLyrics { get; set => SetProperty(ref field, value); }
+        public string LyricsSourceOrder { get => field; set => SetProperty(ref field, Model.LyricsSourcePriority.NormalizeOrder(value)); } = Model.LyricsSourcePriority.DefaultOrder;
     }
 }
 namespace WinUIMusicPlayer.ViewModel

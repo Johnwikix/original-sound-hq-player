@@ -25,9 +25,9 @@ public static class OneShotLyricsCache
     public static bool SaveEdited(string path, LyricsDocument document, long expectedRevision) =>
         Store.Value.Save(path, document, expectedRevision, sourceKind: "User");
 
-    public static bool TrySave(string path, LyricsDocument document, long expectedRevision)
+    public static bool TrySave(string path, LyricsDocument document, long expectedRevision, string sourceKind = "Online")
     {
-        try { return Store.Value.Save(path, document, expectedRevision); }
+        try { return Store.Value.Save(path, document, expectedRevision, sourceKind); }
         catch (Exception ex) { Debug.WriteLine($"Lyrics cache write failed: {ex.Message}"); return false; }
     }
 

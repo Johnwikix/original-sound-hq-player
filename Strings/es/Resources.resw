@@ -2437,9 +2437,9 @@ SHA-256: {5}
     <value>Archivos de letras guardados:</value>
   </data>
   <data name="LyricsSourcePriority.Header" xml:space="preserve"><value>Prioridad de fuentes de letras</value></data>
-  <data name="LyricsSourcePriority.Description" xml:space="preserve"><value>Usar letras válidas de la primera fuente; si no están disponibles, probar la siguiente.</value></data>
   <data name="LyricsSourceFile" xml:space="preserve"><value>Archivos de letras</value></data>
   <data name="LyricsSourceDatabase" xml:space="preserve"><value>Base de datos</value></data>
+  <data name="LyricsSourceOnline" xml:space="preserve"><value>Búsqueda en línea</value></data>
   <data name="LyricsPriorityFirst" xml:space="preserve"><value>1.ª prioridad</value></data>
   <data name="LyricsPrioritySecond" xml:space="preserve"><value>2.ª prioridad</value></data>
   <data name="LyricsPriorityThird" xml:space="preserve"><value>3.ª prioridad</value></data>
