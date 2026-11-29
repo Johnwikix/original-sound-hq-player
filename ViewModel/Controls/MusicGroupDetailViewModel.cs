@@ -538,7 +538,7 @@ namespace WinUIMusicPlayer.ViewModel.Controls
             option?.Children.Clear();
             foreach (var item in AppViewModel.AllPlayList)
             {
-                option?.Children.Add(new() { Title = item.Name, Tag = item.Id, Command = AddToPlayListCommand });
+                option?.Children.Add(new() { Title = item.Name, PlaylistOrigin = item.CreationOrigin, Tag = item.Id, Command = AddToPlayListCommand });
             }
         }
 

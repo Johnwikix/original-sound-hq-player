@@ -1,4 +1,4 @@
-﻿using CommunityToolkit.Mvvm.ComponentModel;
+using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using Microsoft.Extensions.DependencyInjection;
 using SQLite;
@@ -7,10 +7,13 @@ using WinUIMusicPlayer.ViewModel;
 
 namespace WinUIMusicPlayer.Model
 {
+    public enum PlaylistCreationOrigin { Local = 0, FeiNiu = 1 }
+
     public partial class PlayList : ObservableObject
     {
         [PrimaryKey, AutoIncrement]
         public int Id { get; set; }
+        public PlaylistCreationOrigin CreationOrigin { get; set => SetProperty(ref field, value); }
         public string Name
         {
             get;

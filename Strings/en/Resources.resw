@@ -3135,4 +3135,238 @@ See the log for full details.</value></data>
   <data name="DspEditCorrectionCurve" xml:space="preserve">
     <value>Edit correction curve</value>
   </data>
+  <data name="PlaylistOriginLocal" xml:space="preserve">
+    <value>Created locally</value>
+  </data>
+  <data name="PlaylistOriginFeiNiu" xml:space="preserve">
+    <value>Created in FeiNiu Music</value>
+  </data>
+  <data name="PlaylistAccessibleName" xml:space="preserve">
+    <value>{0} ({1})</value>
+  </data>
+  <data name="FeiNiuSyncSource" xml:space="preserve">
+    <value>FeiNiu Music connection</value>
+  </data>
+  <data name="FeiNiuSyncFavorites" xml:space="preserve">
+    <value>Sync favorites</value>
+  </data>
+  <data name="FeiNiuSyncPlaylists" xml:space="preserve">
+    <value>Sync playlists</value>
+  </data>
+  <data name="FeiNiuSyncPlayback" xml:space="preserve">
+    <value>Report listening</value>
+  </data>
+  <data name="FeiNiuSyncNow" xml:space="preserve">
+    <value>Sync now</value>
+  </data>
+  <data name="FeiNiuSyncLoading" xml:space="preserve">
+    <value>Loading settings…</value>
+  </data>
+  <data name="FeiNiuSyncNoSources" xml:space="preserve">
+    <value>Add and enable a FeiNiu Music source in Music Sources.</value>
+  </data>
+  <data name="FeiNiuSyncOff" xml:space="preserve">
+    <value>Sync is off.</value>
+  </data>
+  <data name="FeiNiuSyncBusy" xml:space="preserve">
+    <value>Working…</value>
+  </data>
+  <data name="FeiNiuSyncReady" xml:space="preserve">
+    <value>Sync is on.</value>
+  </data>
+  <data name="FeiNiuSyncLastSuccess" xml:space="preserve">
+    <value>Last successful sync {0}</value>
+  </data>
+  <data name="FeiNiuSyncAuthentication" xml:space="preserve">
+    <value>Check the saved FeiNiu Music credentials.</value>
+  </data>
+  <data name="FeiNiuSyncForbidden" xml:space="preserve">
+    <value>The current account cannot complete this operation.</value>
+  </data>
+  <data name="FeiNiuSyncAccountChanged" xml:space="preserve">
+    <value>The connection resolves to a different FeiNiu account.</value>
+  </data>
+  <data name="FeiNiuSyncConnection" xml:space="preserve">
+    <value>FeiNiu Music is unreachable. Local changes are saved.</value>
+  </data>
+  <data name="FeiNiuSyncUnknown" xml:space="preserve">
+    <value>FeiNiu Music may have received the request. Review pending items.</value>
+  </data>
+  <data name="FeiNiuSyncInvalidResponse" xml:space="preserve">
+    <value>FeiNiu Music sent an incomplete or unexpected response.</value>
+  </data>
+  <data name="FeiNiuSyncRejected" xml:space="preserve">
+    <value>FeiNiu Music declined the request.</value>
+  </data>
+  <data name="FeiNiuSyncError" xml:space="preserve">
+    <value>The sync operation could not finish.</value>
+  </data>
+  <data name="FeiNiuSyncLocalPlaylist" xml:space="preserve">
+    <value>Playlist on this device</value>
+  </data>
+  <data name="FeiNiuSyncRemotePlaylist" xml:space="preserve">
+    <value>Playlist in FeiNiu Music</value>
+  </data>
+  <data name="FeiNiuSyncBoundPlaylistName" xml:space="preserve">
+    <value>{0} (paired)</value>
+  </data>
+  <data name="FeiNiuSyncReadOnlyPlaylistName" xml:space="preserve">
+    <value>{0} (read-only)</value>
+  </data>
+  <data name="FeiNiuSyncPublishPlaylist" xml:space="preserve">
+    <value>Publish to FeiNiu</value>
+  </data>
+  <data name="FeiNiuSyncImportPlaylist" xml:space="preserve">
+    <value>Import to this device</value>
+  </data>
+  <data name="FeiNiuSyncPreviewBinding" xml:space="preserve">
+    <value>Preview pairing</value>
+  </data>
+  <data name="FeiNiuSyncBindingPreview" xml:space="preserve">
+    <value>On this device — {0}&#10;{1}&#10;&#10;In FeiNiu Music — {2}&#10;{3}</value>
+  </data>
+  <data name="FeiNiuSyncNoTracks" xml:space="preserve">
+    <value>No songs</value>
+  </data>
+  <data name="FeiNiuSyncUseCloudName" xml:space="preserve">
+    <value>Use the FeiNiu name “{0}”</value>
+  </data>
+  <data name="FeiNiuSyncBindPlaylist" xml:space="preserve">
+    <value>Pair these playlists</value>
+  </data>
+  <data name="FeiNiuSyncDetachPlaylist" xml:space="preserve">
+    <value>Unlink and keep both</value>
+  </data>
+  <data name="FeiNiuSyncDeleteBoth" xml:space="preserve">
+    <value>Delete both playlists</value>
+  </data>
+  <data name="FeiNiuSyncDeleteBothConfirm" xml:space="preserve">
+    <value>Delete “{0}” from this device and FeiNiu Music?</value>
+  </data>
+  <data name="FeiNiuSyncIssues" xml:space="preserve">
+    <value>Sync issues</value>
+  </data>
+  <data name="FeiNiuSyncIssue" xml:space="preserve">
+    <value>Issue</value>
+  </data>
+  <data name="FeiNiuSyncIssueTrack" xml:space="preserve">
+    <value>Select a version from this FeiNiu account.</value>
+  </data>
+  <data name="FeiNiuSyncIssuePlaylist" xml:space="preserve">
+    <value>Both sides changed this playlist. Choose which change to keep.</value>
+  </data>
+  <data name="FeiNiuSyncIssueMissing" xml:space="preserve">
+    <value>FeiNiu Music no longer shows this playlist. The local copy is still available.</value>
+  </data>
+  <data name="FeiNiuSyncIssueUnknownCreate" xml:space="preserve">
+    <value>The FeiNiu playlist may already exist. Check the playlist list before trying again.</value>
+  </data>
+  <data name="FeiNiuSyncIssueUnknownPlayback" xml:space="preserve">
+    <value>FeiNiu may have received this play. It will not be sent again automatically.</value>
+  </data>
+  <data name="FeiNiuSyncIssueGeneric" xml:space="preserve">
+    <value>Review this operation before continuing.</value>
+  </data>
+  <data name="FeiNiuSyncKeepLocal" xml:space="preserve">
+    <value>Keep local</value>
+  </data>
+  <data name="FeiNiuSyncUseRemote" xml:space="preserve">
+    <value>Use FeiNiu version</value>
+  </data>
+  <data name="FeiNiuSyncRetryIssue" xml:space="preserve">
+    <value>Retry operation</value>
+  </data>
+  <data name="FeiNiuSyncTrackChoice" xml:space="preserve">
+    <value>FeiNiu track version</value>
+  </data>
+  <data name="FeiNiuSyncChooseTrack" xml:space="preserve">
+    <value>Use this version</value>
+  </data>
+  <data name="FeiNiuSyncUnavailableTrack" xml:space="preserve">
+    <value>FeiNiu song awaiting catalog indexing</value>
+  </data>
+  <data name="FeiNiuSyncPlaybackCounts" xml:space="preserve">
+    <value>Listening — {0} pending · {1} unconfirmed · {2} not sent</value>
+  </data>
+  <data name="FeiNiuSyncPendingPlaylistName" xml:space="preserve">
+    <value>{0} (creation pending)</value>
+  </data>
+  <data name="FeiNiuSyncSameName" xml:space="preserve">
+    <value>Same-name playlists</value>
+  </data>
+  <data name="FeiNiuSyncSameNameAction" xml:space="preserve">
+    <value>Sync matching playlists</value>
+  </data>
+  <data name="FeiNiuSyncSameNameHelp" xml:space="preserve">
+    <value>Pair playlists whose exact name occurs once on each side and sync according to verified permissions.</value>
+  </data>
+  <data name="FeiNiuSyncSameNameResult" xml:space="preserve">
+    <value>New pairs {0}, existing pairs {1}, choices needed {2}, skipped {3}.</value>
+  </data>
+  <data name="FeiNiuSyncSameNameEmpty" xml:space="preserve">
+    <value>No matching playlists can be paired.</value>
+  </data>
+  <data name="FeiNiuSyncOtherPlaylists" xml:space="preserve">
+    <value>Manage other playlists</value>
+  </data>
+  <data name="FeiNiuSyncOtherPlaylistsHelp" xml:space="preserve">
+    <value>Import, publish, or manually pair playlists.</value>
+  </data>
+  <data name="FeiNiuSyncIssueSameName" xml:space="preserve">
+    <value>More than one playlist has this name. Choose the two playlists to pair.</value>
+  </data>
+  <data name="FeiNiuSyncIssuesEmpty" xml:space="preserve">
+    <value>No items need attention.</value>
+  </data>
+  <data name="FeiNiuSyncIssuesCount" xml:space="preserve">
+    <value>Items needing attention ({0})</value>
+  </data>
+  <data name="FeiNiuSyncChoosePlaylists" xml:space="preserve">
+    <value>Choose playlists</value>
+  </data>
+  <data name="FeiNiuSyncReviewIssue" xml:space="preserve">
+    <value>Review conflict</value>
+  </data>
+  <data name="FeiNiuSyncNoTrackChoices" xml:space="preserve">
+    <value>No FeiNiu track versions are currently available.</value>
+  </data>
+  <data name="FeiNiuSyncStatusHeading" xml:space="preserve">
+    <value>Sync status</value>
+  </data>
+  <data name="FeiNiuSyncSetFailed" xml:space="preserve">
+    <value>Could not save sync settings.</value>
+  </data>
+  <data name="FeiNiuSyncPlaylistSection" xml:space="preserve">
+    <value>Playlist sync</value>
+  </data>
+  <data name="FeiNiuSyncPlaylistDisabled" xml:space="preserve">
+    <value>Turn on playlist sync to pair playlists.</value>
+  </data>
+  <data name="FeiNiuSyncIssueDelete" xml:space="preserve">
+    <value>FeiNiu has not confirmed whether this playlist was deleted.</value>
+  </data>
+  <data name="FeiNiuSyncIssueFavorite" xml:space="preserve">
+    <value>FeiNiu has not confirmed this favorite change.</value>
+  </data>
+  <data name="FeiNiuSyncPendingCount" xml:space="preserve">
+    <value>Pending delivery ({0})</value>
+  </data>
+  <data name="FeiNiuSyncChooseTrackAction" xml:space="preserve">
+    <value>Choose FeiNiu version</value>
+  </data>
+  <data name="FeiNiuSyncSameNameAwaitingPermission" xml:space="preserve">
+    <value>Of these, {0} await edit permission verification.</value>
+  </data>
+  <data name="FeiNiuSyncIssueVerification" xml:space="preserve">
+    <value>FeiNiu has yet to confirm full editing permissions. Sync can continue for verified changes.</value>
+  </data>
+  <data name="SettingsSectionSync.Text" xml:space="preserve">
+    <value>Sync</value>
+  </data>
+  <data name="FeiNiuSyncNoLocalPlaylists" xml:space="preserve">
+    <value>No local playlists available</value>
+  </data>
+  <data name="FeiNiuSyncNoRemotePlaylists" xml:space="preserve">
+    <value>No FeiNiu Music playlists available</value>
+  </data>
 </root>

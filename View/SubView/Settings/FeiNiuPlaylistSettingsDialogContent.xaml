@@ -1,0 +1,98 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<UserControl
+    x:Class="WinUIMusicPlayer.View.SubView.Settings.FeiNiuPlaylistSettingsDialogContent"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:controls="using:CommunityToolkit.WinUI.Controls"
+    xmlns:service="using:WinUIMusicPlayer.Services"
+    xmlns:tool="using:WinUIMusicPlayer.Utils"
+    xmlns:vm="using:WinUIMusicPlayer.ViewModel.Pages"
+    SizeChanged="OnContentSizeChanged">
+
+    <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" HorizontalScrollMode="Disabled">
+        <StackPanel Spacing="{StaticResource SettingsCardSpacing}">
+            <InfoBar IsClosable="False" Severity="Warning"
+                Visibility="{x:Bind tool:BindUtils.BoolToVisibilityConverter(ViewModel.HasManagerError), Mode=OneWay}"
+                IsOpen="{x:Bind ViewModel.HasManagerError, Mode=OneWay}"
+                Message="{x:Bind ViewModel.ManagerError, Mode=OneWay}" />
+
+            <controls:SettingsCard Header="{x:Bind tool:ToolUtils.GetString('FeiNiuSyncLocalPlaylist')}">
+                <ComboBox x:Name="LocalPicker" Width="232" AutomationProperties.AutomationId="FeiNiuSyncLocalPlaylist"
+                    AutomationProperties.Name="{x:Bind tool:ToolUtils.GetString('FeiNiuSyncLocalPlaylist')}"
+                    MinWidth="0" MaxWidth="232" HorizontalContentAlignment="Stretch"
+                    PlaceholderText="{x:Bind tool:ToolUtils.GetString('FeiNiuSyncNoLocalPlaylists')}"
+                    IsEnabled="{x:Bind ViewModel.CanSelectLocalPlaylist, Mode=OneWay}"
+                    ItemsSource="{x:Bind ViewModel.LocalPlaylists, Mode=OneWay}"
+                    SelectedItem="{x:Bind ViewModel.LocalPlaylist, Mode=TwoWay}">
+                    <ComboBox.ItemTemplate>
+                        <DataTemplate x:DataType="service:FeiNiuLocalPlaylist">
+                            <Grid ColumnDefinitions="Auto,*" ColumnSpacing="6"
+                                AutomationProperties.Name="{x:Bind tool:PlaylistPresentation.AccessibleName(Name, CreationOrigin)}">
+                                <FontIcon FontSize="14" AutomationProperties.AccessibilityView="Raw"
+                                    FontFamily="{ThemeResource SymbolThemeFontFamily}"
+                                    Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                                    Glyph="{x:Bind tool:PlaylistPresentation.OriginGlyph(CreationOrigin)}" />
+                                <TextBlock Grid.Column="1" TextTrimming="CharacterEllipsis"
+                                    Text="{x:Bind vm:FeiNiuSyncViewModel.LocalPlaylistName(Name, IsBound, IsPendingCreate)}"
+                                    ToolTipService.ToolTip="{x:Bind Name}" />
+                            </Grid>
+                        </DataTemplate>
+                    </ComboBox.ItemTemplate>
+                </ComboBox>
+            </controls:SettingsCard>
+
+            <controls:SettingsCard Header="{x:Bind tool:ToolUtils.GetString('FeiNiuSyncRemotePlaylist')}">
+                <ComboBox x:Name="RemotePicker" Width="232" AutomationProperties.AutomationId="FeiNiuSyncRemotePlaylist"
+                    AutomationProperties.Name="{x:Bind tool:ToolUtils.GetString('FeiNiuSyncRemotePlaylist')}"
+                    MinWidth="0" MaxWidth="232" HorizontalContentAlignment="Stretch"
+                    PlaceholderText="{x:Bind tool:ToolUtils.GetString('FeiNiuSyncNoRemotePlaylists')}"
+                    IsEnabled="{x:Bind ViewModel.CanSelectRemotePlaylist, Mode=OneWay}"
+                    ItemsSource="{x:Bind ViewModel.RemotePlaylists, Mode=OneWay}"
+                    SelectedItem="{x:Bind ViewModel.RemotePlaylist, Mode=TwoWay}">
+                    <ComboBox.ItemTemplate>
+                        <DataTemplate x:DataType="service:FeiNiuRemotePlaylist">
+                            <TextBlock TextTrimming="CharacterEllipsis"
+                                Text="{x:Bind vm:FeiNiuSyncViewModel.RemotePlaylistName(Name, IsBound, IsOwned, IsEditable)}"
+                                ToolTipService.ToolTip="{x:Bind Name}" />
+                        </DataTemplate>
+                    </ComboBox.ItemTemplate>
+                </ComboBox>
+            </controls:SettingsCard>
+
+            <controls:WrapPanel Margin="0,8,0,0" HorizontalSpacing="8" VerticalSpacing="8">
+                <Button AutomationProperties.AutomationId="FeiNiuSyncPublishLocal" Content="{x:Bind tool:ToolUtils.GetString('FeiNiuSyncPublishPlaylist')}"
+                    Command="{x:Bind ViewModel.PublishPlaylistCommand}"
+                    Visibility="{x:Bind tool:BindUtils.BoolToVisibilityConverter(ViewModel.CanPublishPlaylist), Mode=OneWay}" />
+                <Button AutomationProperties.AutomationId="FeiNiuSyncImportRemote"
+                    Content="{x:Bind tool:ToolUtils.GetString('FeiNiuSyncImportPlaylist')}"
+                    Command="{x:Bind ViewModel.ImportPlaylistCommand}"
+                    Visibility="{x:Bind tool:BindUtils.BoolToVisibilityConverter(ViewModel.CanImportPlaylist), Mode=OneWay}" />
+                <Button AutomationProperties.AutomationId="FeiNiuSyncPreviewPairing"
+                    Content="{x:Bind tool:ToolUtils.GetString('FeiNiuSyncPreviewBinding')}"
+                    Command="{x:Bind ViewModel.PreviewBindingCommand}"
+                    Visibility="{x:Bind tool:BindUtils.BoolToVisibilityConverter(ViewModel.CanPreviewBinding), Mode=OneWay}" />
+                <Button Content="{x:Bind tool:ToolUtils.GetString('FeiNiuSyncDetachPlaylist')}"
+                    Command="{x:Bind ViewModel.DetachPlaylistCommand}"
+                    Visibility="{x:Bind tool:BindUtils.BoolToVisibilityConverter(ViewModel.CanDetachPlaylist), Mode=OneWay}" />
+                <Button Content="{x:Bind tool:ToolUtils.GetString('FeiNiuSyncDeleteBoth')}"
+                    Visibility="{x:Bind tool:BindUtils.BoolToVisibilityConverter(ViewModel.CanDeleteBoth), Mode=OneWay}"
+                    Click="OnDeleteBoth" />
+            </controls:WrapPanel>
+
+            <StackPanel Spacing="8"
+                Visibility="{x:Bind tool:BindUtils.BoolToVisibilityConverter(ViewModel.HasBindingPreview), Mode=OneWay}">
+                <ScrollViewer MaxHeight="220" VerticalScrollBarVisibility="Auto">
+                    <TextBlock Text="{x:Bind ViewModel.BindingPreview, Mode=OneWay}" TextWrapping="Wrap" />
+                </ScrollViewer>
+                <CheckBox IsChecked="{x:Bind ViewModel.UseCloudName, Mode=TwoWay}">
+                    <TextBlock TextWrapping="Wrap" MaxLines="2" TextTrimming="CharacterEllipsis"
+                        Text="{x:Bind ViewModel.BindingNameChoiceText, Mode=OneWay}"
+                        ToolTipService.ToolTip="{x:Bind ViewModel.BindingNameChoiceText, Mode=OneWay}" />
+                </CheckBox>
+                <Button Content="{x:Bind tool:ToolUtils.GetString('FeiNiuSyncBindPlaylist')}"
+                    Command="{x:Bind ViewModel.BindPlaylistCommand}"
+                    IsEnabled="{x:Bind ViewModel.CanBindPlaylist, Mode=OneWay}" />
+            </StackPanel>
+        </StackPanel>
+    </ScrollViewer>
+</UserControl>

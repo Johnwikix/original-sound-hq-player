@@ -21,6 +21,7 @@
     <PackageReference Include="Microsoft.Extensions.DependencyInjection" Version="10.0.12" />
     <PackageReference Include="sqlite-net-pcl" Version="1.11.285" />
     <Compile Include="../../Model/PlayList.cs" Link="PlayList.cs" />
+    <Compile Include="../../Utils/PlaylistPresentation.cs" Link="PlaylistPresentation.cs" />
     <Compile Include="../../Model/PlayListMusic.cs" Link="PlayListMusic.cs" />
     <Compile Include="../../Services/PlaylistSummaryProjection.cs" Link="PlaylistSummaryProjection.cs" />
     <Compile Include="../../Services/LibraryQueries.cs" Link="LibraryQueries.cs" />

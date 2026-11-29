@@ -6,6 +6,7 @@ using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Input;
 using System;
 using WinUIMusicPlayer.Behaviors;
+using WinUIMusicPlayer.Extensions;
 using WinUIMusicPlayer.Model;
 using WinUIMusicPlayer.Helper;
 using WinUIMusicPlayer.Services;
@@ -161,6 +162,7 @@ namespace WinUIMusicPlayer.View.Controls
                 {
                     Text = playlist.Name
                 };
+                MenuFlyoutExtensions.ApplyPlaylistOrigin(menuItem, playlist.CreationOrigin);
                 menuItem.Click += async (s, args) =>
                 {
                     await db.AddMusicListToPlayList(list, playlist.Id);

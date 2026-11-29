@@ -1,0 +1,173 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using System.Threading.Tasks;
+using SQLite;
+using WinUIMusicPlayer.Services.RemoteSources;
+
+namespace WinUIMusicPlayer.Services;
+
+public sealed partial class FeiNiuSyncService
+{
+    private async Task<bool> SyncFavoritesAsync(SyncRun run)
+    {
+        var first = await _api.GetFavoritesAsync(run.Source, run.Token, run.Settings.AccountKey).ConfigureAwait(false);
+        var remote = await _api.GetFavoritesAsync(run.Source, run.Token, run.Settings.AccountKey).ConfigureAwait(false);
+        if (!first.SetEquals(remote)) throw new FeiNiuSyncException(FeiNiuSyncFailure.InvalidResponse);
+
+        List<FeiNiuTrackCandidate> tracks = [];
+        Dictionary<int, FeiNiuFavoritePair> pairs = [];
+        Dictionary<int, string> selected = [];
+        Dictionary<int, string> favorites = [];
+        await InTransactionAsync(run, db =>
+        {
+            tracks = FeiNiuTrackEligibility.ReadSource(db, run.Source.Id);
+            pairs = db.Query<FeiNiuFavoritePair>("SELECT * FROM FeiNiuFavoritePair WHERE AccountKey=?", run.Scope)
+                .ToDictionary(pair => pair.SongId);
+            selected = db.Query<FeiNiuFavoritePair>("SELECT SongId,TrackGuid FROM FeiNiuTrackSelection WHERE AccountKey=?", run.Scope)
+                .ToDictionary(row => row.SongId, row => row.TrackGuid);
+            favorites = db.Query<FeiNiuFavoriteSong>("SELECT Id AS SongId,Title FROM Song WHERE MergedIntoSongId IS NULL AND IsFavorite=1")
+                .ToDictionary(row => row.SongId, row => row.Title);
+        }).ConfigureAwait(false);
+
+        bool changed = false;
+        int writes = 0;
+        var pairByTrack = pairs.Values.ToDictionary(pair => pair.TrackGuid, StringComparer.Ordinal);
+        foreach (var group in tracks.GroupBy(track => track.SongId))
+        {
+            run.Token.ThrowIfCancellationRequested();
+            int songId = group.Key;
+            var candidates = group.ToArray();
+            pairs.TryGetValue(songId, out var pair);
+            var priorTrackPairs = candidates.Where(track => pairByTrack.ContainsKey(track.TrackGuid)).ToArray();
+            if (pair is null && priorTrackPairs.Length == 1) pair = pairByTrack[priorTrackPairs[0].TrackGuid];
+            string? preferred = selected.GetValueOrDefault(songId) ?? pair?.TrackGuid;
+            if (pair is null && !favorites.ContainsKey(songId) && !candidates.Any(track => remote.Contains(track.TrackGuid))) continue;
+            if (priorTrackPairs.Length > 1 && !selected.ContainsKey(songId) ||
+                FeiNiuTrackEligibility.Choose(candidates, 0, preferred) is not { } track)
+            {
+                await SaveIssueAsync(run, "TrackChoice", songId, "", candidates[0].Title).ConfigureAwait(false);
+                continue;
+            }
+
+            bool remoteLoved = remote.Contains(track.TrackGuid);
+            FeiNiuFavoriteSong? local = null;
+            FeiNiuSyncOperation? attempt = null;
+            await InTransactionAsync(run, db =>
+            {
+                local = ReadFavoriteSong(db, songId, run.Scope);
+                attempt = ReadOperation(db, run.Scope, "Favorite", songId, track.TrackGuid);
+                DeleteOperation(db, run.Scope, "TrackChoice", songId, "");
+            }).ConfigureAwait(false);
+            if (local is null) continue;
+
+            bool baseLoved = pair?.Loved ?? false;
+            bool explicitChange = pair is null || local.EditRevision > pair.LocalRevision;
+            bool localLoved = !local.FromOtherAccount && (explicitChange && pair is not null ? local.EditLoved : local.Loved);
+            bool remoteChanged = remoteLoved != baseLoved;
+            bool desired = pair is null ? localLoved || remoteLoved :
+                explicitChange ? localLoved : remoteChanged ? remoteLoved : baseLoved;
+            if (desired != remoteLoved)
+            {
+                if (writes == 32) { RequestSync(run.Source.Id); break; }
+                string expected = remoteLoved ? "1" : "0";
+                string value = desired ? "1" : "0";
+                if (!await MarkAttemptAsync(run, "Favorite", songId, track.TrackGuid, local.Title, expected, value,
+                    db => IsCurrentFavorite(db, run, track, local)).ConfigureAwait(false)) continue;
+                try
+                {
+                    await _api.SetFavoriteAsync(run.Source, run.Settings.AccountKey, track.TrackGuid, desired, run.Token).ConfigureAwait(false);
+                    writes++;
+                }
+                catch (FeiNiuSyncException error) when (error.Failure is FeiNiuSyncFailure.Forbidden or FeiNiuSyncFailure.Rejected)
+                {
+                    await SaveIssueAsync(run, "Favorite", songId, track.TrackGuid, local.Title).ConfigureAwait(false);
+                }
+                continue;
+            }
+
+            if (pair is not null && pair.SongId == songId && pair.Loved == desired &&
+                local.EditRevision <= pair.LocalRevision && attempt is null) continue;
+
+            await InTransactionAsync(run, db =>
+            {
+                if (!IsCurrentFavorite(db, run, track, local)) return;
+                var peerFavorite = !desired && !explicitChange && remoteChanged && local.Loved
+                    ? FindPeerFavorite(db, run, songId) : null;
+                if (peerFavorite is not null)
+                {
+                    if (local.HasRemoteOrigin)
+                    {
+                        db.Execute("DELETE FROM FeiNiuFavoriteOrigin WHERE MusicId=? AND AccountKey=?", track.MusicId, run.Scope);
+                        db.Execute("INSERT OR IGNORE INTO FeiNiuFavoriteOrigin(MusicId,AccountKey) VALUES(?,?)",
+                            peerFavorite.MusicId, peerFavorite.AccountKey);
+                    }
+                }
+                else if ((pair is null || remoteChanged) && desired != local.Loved && (desired || !local.FromOtherAccount))
+                {
+                    int order = desired ? db.ExecuteScalar<int>("SELECT COALESCE(MAX(FavoriteOrder),0)+1 FROM Song WHERE IsFavorite=1") : 0;
+                    db.Execute("UPDATE Song SET IsFavorite=?,FavoriteOrder=?,Revision=Revision+1 WHERE Id=?", desired, order, songId);
+                    db.Execute("UPDATE Music SET IsFavorite=?,[Order]=? WHERE SongId=?", desired, order, songId);
+                    db.Execute("DELETE FROM FeiNiuFavoriteOrigin WHERE MusicId IN(SELECT Id FROM Music WHERE SongId=?)", songId);
+                    if (desired) db.Execute("INSERT INTO FeiNiuFavoriteOrigin(MusicId,AccountKey) VALUES(?,?)", track.MusicId, run.Scope);
+                    FeiNiuSyncStore.AdvanceRevision(db);
+                    changed = true;
+                    run.NeedsPublication = true;
+                }
+                db.Execute("DELETE FROM FeiNiuFavoritePair WHERE AccountKey=? AND TrackGuid=? AND SongId<>?", run.Scope, track.TrackGuid, songId);
+                db.Execute("""
+                    INSERT INTO FeiNiuFavoritePair(AccountKey,SongId,TrackGuid,Loved,LocalRevision) VALUES(?,?,?,?,?)
+                    ON CONFLICT(AccountKey,SongId) DO UPDATE SET TrackGuid=excluded.TrackGuid,Loved=excluded.Loved,
+                        LocalRevision=excluded.LocalRevision
+                    """, run.Scope, songId, track.TrackGuid, desired, local.EditRevision);
+                DeleteOperation(db, run.Scope, "Favorite", songId, track.TrackGuid);
+            }).ConfigureAwait(false);
+        }
+
+        if (writes != 0) RequestSync(run.Source.Id);
+        return changed;
+    }
+
+    private static FeiNiuFavoriteSong? FindPeerFavorite(SQLiteConnection db, SyncRun run, int songId) =>
+        db.FindWithQuery<FeiNiuFavoriteSong>("""
+            SELECT m.Id AS MusicId,p.AccountKey FROM FeiNiuFavoritePair p
+            JOIN FeiNiuSyncScope z ON p.AccountKey=CAST(z.SourceId AS TEXT)||'/'||z.AccountKey
+            JOIN FeiNiuSyncSource c ON c.AccountKey=z.AccountKey
+            JOIN WebDavSource s ON s.Id=c.SourceId AND s.Enabled=1
+            JOIN RemoteTrack r ON r.SourceId=c.SourceId AND r.Href=p.TrackGuid AND r.Missing=0
+            JOIN Music m ON m.Id=r.MusicId AND m.SourceId=r.SourceId AND m.IsMissing=0 AND m.IsDetached=0
+            WHERE p.AccountKey<>? AND p.Loved=1 AND c.FavoritesEnabled=1 AND m.SongId=? LIMIT 1
+            """, run.Scope, songId);
+
+    private static bool IsCurrentFavorite(SQLiteConnection db, SyncRun run, FeiNiuTrackCandidate track, FeiNiuFavoriteSong previous) =>
+        FeiNiuTrackEligibility.IsEligible(db, run.Source.Id, track.TrackGuid, track.SongId) &&
+        ReadFavoriteSong(db, track.SongId, run.Scope) is { } current &&
+        current.Loved == previous.Loved && current.EditRevision == previous.EditRevision &&
+        current.FromOtherAccount == previous.FromOtherAccount;
+
+    private static FeiNiuFavoriteSong? ReadFavoriteSong(SQLiteConnection db, int songId, string scope) =>
+        db.FindWithQuery<FeiNiuFavoriteSong>("""
+            SELECT g.Id AS SongId,g.IsFavorite AS Loved,g.Title,COALESCE(e.Revision,0) AS EditRevision,
+                COALESCE(e.Loved,0) AS EditLoved, EXISTS(
+                    SELECT 1 FROM FeiNiuFavoriteOrigin o JOIN Music v ON o.MusicId=v.Id
+                    WHERE v.SongId=g.Id AND o.AccountKey<>?) AS FromOtherAccount, EXISTS(
+                    SELECT 1 FROM FeiNiuFavoriteOrigin o JOIN Music v ON o.MusicId=v.Id WHERE v.SongId=g.Id) AS HasRemoteOrigin
+            FROM Song g LEFT JOIN FeiNiuFavoriteEdit e ON e.MusicId=(
+                SELECT f.MusicId FROM FeiNiuFavoriteEdit f JOIN Music v ON f.MusicId=v.Id
+                WHERE v.SongId=g.Id ORDER BY f.Revision DESC LIMIT 1)
+            WHERE g.Id=? AND g.MergedIntoSongId IS NULL
+            """, scope, songId);
+}
+
+internal sealed class FeiNiuFavoriteSong
+{
+    public int SongId { get; set; }
+    public int MusicId { get; set; }
+    public string AccountKey { get; set; } = "";
+    public bool HasRemoteOrigin { get; set; }
+    public bool Loved { get; set; }
+    public long EditRevision { get; set; }
+    public bool EditLoved { get; set; }
+    public bool FromOtherAccount { get; set; }
+    public string Title { get; set; } = "";
+}

@@ -1,0 +1,80 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using System.Threading;
+using System.Threading.Tasks;
+using CommunityToolkit.WinUI;
+using SQLite;
+using WinUIMusicPlayer.Model;
+
+namespace WinUIMusicPlayer.Services;
+
+public partial class MusicDatabaseService
+{
+    internal event Action? FeiNiuDataChanged;
+    private readonly SemaphoreSlim _feiNiuPublishGate = new(1, 1);
+
+    partial void AdvanceFeiNiuCatalogRevision(SQLiteConnection db) => FeiNiuSyncStore.AdvanceRevision(db);
+    partial void NotifyFeiNiuCatalogChanged() => FeiNiuDataChanged?.Invoke();
+    partial void NotifyFeiNiuSongGroupingChanged() => FeiNiuDataChanged?.Invoke();
+
+    private static Task EnsureFeiNiuPlaylistColumnsAsync(SQLiteAsyncConnection db) => db.RunInTransactionAsync(connection =>
+    {
+        if (!connection.Query<TableColumnInfo>("PRAGMA table_info(PlayList)").Any(column => column.Name == nameof(PlayList.CreationOrigin)))
+            connection.Execute("ALTER TABLE PlayList ADD COLUMN CreationOrigin INTEGER NOT NULL DEFAULT 0");
+        if (!connection.Query<TableColumnInfo>("PRAGMA table_info(PlayListMusic)").Any(column => column.Name == nameof(PlayListMusic.RemoteTrackGuid)))
+            connection.Execute("ALTER TABLE PlayListMusic ADD COLUMN RemoteTrackGuid TEXT");
+        if (!connection.Query<TableColumnInfo>("PRAGMA table_info(PlayListMusic)").Any(column => column.Name == nameof(PlayListMusic.RemoteSourceId)))
+            connection.Execute("ALTER TABLE PlayListMusic ADD COLUMN RemoteSourceId INTEGER");
+        if (!connection.Query<TableColumnInfo>("PRAGMA table_info(PlayListMusic)").Any(column => column.Name == nameof(PlayListMusic.RemoteAccountKey)))
+            connection.Execute("ALTER TABLE PlayListMusic ADD COLUMN RemoteAccountKey TEXT");
+        connection.Execute("CREATE INDEX IF NOT EXISTS IX_PlayListMusic_RemotePlaceholder ON PlayListMusic(RemoteSourceId,RemoteAccountKey,RemoteTrackGuid) WHERE MusicId=0");
+    });
+
+    public Task<PlayList> GetLocalPlayListByName(string name) =>
+        _dbConnection.FindWithQueryAsync<PlayList>("SELECT * FROM PlayList WHERE Name=? AND COALESCE(CreationOrigin,0)=0 ORDER BY Id", name);
+
+    internal async Task PublishFeiNiuChangesAsync(CancellationToken token)
+    {
+        if (App.MainWindow is null || AppViewModel is null) return;
+        await _feiNiuPublishGate.WaitAsync(token).ConfigureAwait(false);
+        try
+        {
+            await PublishLibrarySnapshotAsync(token, preserveRows: true).ConfigureAwait(false);
+            var saved = await _dbConnection.QueryAsync<PlayList>("SELECT * FROM PlayList ORDER BY SortOrder,Id").ConfigureAwait(false);
+            await App.MainWindow.DispatcherQueue.EnqueueAsync(() =>
+            {
+                if (token.IsCancellationRequested || !AppViewModel.CanPublishState) return;
+                var current = AppViewModel.AllPlayList;
+                var existing = current.ToDictionary(item => item.Id);
+                var refreshed = new List<PlayList>(saved.Count);
+                foreach (var row in saved)
+                {
+                    if (existing.TryGetValue(row.Id, out var live))
+                    {
+                        live.Name = row.Name;
+                        live.SortOrder = row.SortOrder;
+                        live.CreationOrigin = row.CreationOrigin;
+                        refreshed.Add(live);
+                    }
+                    else refreshed.Add(row);
+                }
+
+                if (!current.SequenceEqual(refreshed))
+                {
+                    if (!refreshed.Any(item => item.Id == AppViewModel.CurrentPlayListId))
+                    {
+                        AppViewModel.CurrentPlayListId = 0;
+                        AppViewModel.CurrentPlayList = null;
+                    }
+                    _ = current.ReplaceAllAsync(refreshed);
+                }
+                AppViewModel.RefreshPlayListSummaries();
+                AppViewModel.UpdateMenuOptionsPlayList();
+                AppViewModel.RefreshAllViews();
+                AppViewModel.NotifySharedFavoriteChanged();
+            }).ConfigureAwait(false);
+        }
+        finally { _feiNiuPublishGate.Release(); }
+    }
+}

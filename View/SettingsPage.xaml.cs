@@ -61,11 +61,14 @@ namespace WinUIMusicPlayer.View
 
             _restoreSectionOnLoad = false;
             var section = GetRememberedSection();
-            if (SectionSelector.SelectedItem == section && section.IsSelected) return;
+            if (SectionSelector.SelectedItem != section || !section.IsSelected)
+            {
+                // Reapply the selection once the cached SelectorBar can update its item highlights.
+                SectionSelector.SelectedItem = null;
+                SectionSelector.SelectedItem = section;
+            }
 
-            // Reapply the selection once the cached SelectorBar can update its item highlights.
-            SectionSelector.SelectedItem = null;
-            SectionSelector.SelectedItem = section;
+            section.StartBringIntoView(new BringIntoViewOptions { AnimationDesired = false });
         }
 
         private void OnSectionLoaded(object sender, RoutedEventArgs e)

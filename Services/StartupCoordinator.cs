@@ -110,6 +110,10 @@ namespace WinUIMusicPlayer.Services
             try { await lastFm.StartAsync(); }
             catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested) { throw; }
             catch (Exception ex) { logger.LogWarning("Last.fm initialization failed: {Type}", ex.GetType().Name); }
+            var feiNiu = App.Services.GetRequiredService<FeiNiuSyncService>();
+            var feiNiuPlayback = App.Services.GetRequiredService<FeiNiuSync.FeiNiuPlaybackBridge>();
+            shutdown.RegisterStop(feiNiuPlayback.StopAsync);
+            shutdown.RegisterStop(feiNiu.StopAsync);
             shutdown.RegisterStop(remotePlayback.StopAsync);
             var remoteSources = App.Services.GetRequiredService<WebDavSourcesViewModel>();
             shutdown.RegisterStop(remoteSources.StopAsync);
@@ -214,6 +218,8 @@ namespace WinUIMusicPlayer.Services
             var enrichment = App.Services.GetRequiredService<LastFm.LastFmRecommendationService>();
             shutdown.RegisterStop(enrichment.StopAsync);
             enrichment.Start();
+            feiNiuPlayback.Start(App.MainWindow.DispatcherQueue);
+            await feiNiu.StartAsync();
             await remoteLibrary.StartConfiguredScansAsync();
             cancellationToken.ThrowIfCancellationRequested();
             logger.LogInformation("协议确认后核心启动完成：{ElapsedMs} ms", startup.ElapsedMilliseconds);

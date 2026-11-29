@@ -48,11 +48,11 @@ internal sealed class RemoteMediaHttp : IDisposable
         PooledConnectionLifetime = TimeSpan.FromMinutes(5)
     }) { Timeout = Timeout.InfiniteTimeSpan };
 
-    public async Task<JsonDocument> ReadJsonAsync(HttpRequestMessage request, CancellationToken token)
+    public async Task<JsonDocument> ReadJsonAsync(HttpRequestMessage request, CancellationToken token, Action? beforeSend = null)
     {
         using var deadline = CancellationTokenSource.CreateLinkedTokenSource(token);
         deadline.CancelAfter(TimeSpan.FromSeconds(30));
-        await using var response = await SendAsync(request, null, null, false, deadline.Token).ConfigureAwait(false);
+        await using var response = await SendAsync(request, null, null, false, deadline.Token, beforeSend: beforeSend).ConfigureAwait(false);
         try
         {
             // Provider requests use bounded pages. Reject unexpectedly large or invalid API replies.
@@ -94,7 +94,7 @@ internal sealed class RemoteMediaHttp : IDisposable
     }
 
     public async Task<WebDavResponse> SendAsync(HttpRequestMessage request, long? start, long? end, bool foreground,
-        CancellationToken token, bool followAudioRedirects = false)
+        CancellationToken token, bool followAudioRedirects = false, Action? beforeSend = null)
     {
         using (request)
         using (var deadline = CancellationTokenSource.CreateLinkedTokenSource(token))
@@ -124,6 +124,8 @@ internal sealed class RemoteMediaHttp : IDisposable
                         current.Headers.TryAddWithoutValidation("Cookie", cookies);
                     current.Headers.AcceptEncoding.ParseAdd("identity");
                     if (start.HasValue) current.Headers.Range = new RangeHeaderValue(start, end);
+                    deadline.Token.ThrowIfCancellationRequested();
+                    beforeSend?.Invoke();
                     response = await _client.SendAsync(current, HttpCompletionOption.ResponseHeadersRead, deadline.Token).ConfigureAwait(false);
                     if (!followAudioRedirects || (int)response.StatusCode is not (301 or 302 or 303 or 307 or 308)) break;
 

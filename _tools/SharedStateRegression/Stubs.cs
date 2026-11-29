@@ -2,7 +2,7 @@ using System.Collections.ObjectModel;
 
 namespace WinUIMusicPlayer.Model
 {
-    public sealed record Music(int Id, string Path) : System.ComponentModel.INotifyPropertyChanged
+    public sealed record Music(int Id = 0, string Path = "") : System.ComponentModel.INotifyPropertyChanged
     {
         public string LocalTrackKey => Path;
         public bool IsCueTrack => CueTrackNo > 0;

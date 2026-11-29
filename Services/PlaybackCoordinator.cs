@@ -43,6 +43,7 @@ public sealed partial class PlaybackCoordinator(AppViewModel state, BassPlayerCo
     public event Action<Music, long, CancellationToken>? TrackStarted;
     /// <summary>UI-thread notification after the engine confirms this playback occurrence.</summary>
     public event Action<Music, BassPlayerIpc.Shared.ProgressSnapshot>? PlaybackConfirmed;
+    internal long LocalPlaybackOccurrence => _activeLocalPlaybackId;
     public event Action? SelectionChanged;
 
     /// <summary>连续点击上下首从正在探测的条目继续，不反复命中尚未开始播放的同一首。</summary>

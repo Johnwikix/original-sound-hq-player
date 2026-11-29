@@ -641,6 +641,13 @@ static async Task RunAsync()
     AppData.AllPlayListMusics.Insert(originalLinkIndex, originalLink);
     await groupedProjection.RefreshPlayListSongMapping(projectedPlaylist);
     Check(projectedPlaylist.Select(item => item.EntryId).SequenceEqual([81, 82, 83]), "Restoring a distinct occurrence updates the list.");
+    var unavailableLink = new PlaylistLink(0, 25, 0) { Id = 84, RemoteTrackGuid = "uncataloged", RemoteSourceId = 9 };
+    AppData.AllPlayListMusics.Add(unavailableLink);
+    var unavailable = groupedProjection.GetPlaylistItems(25, null, 9).Single(item => item.EntryId == 84);
+    Check(unavailable.IsUnavailable && unavailable.Music.Id == 0 && unavailable.Music.IsMissing,
+        "remote placeholder retains occurrence and source scope without a playable identity");
+    Check(groupedProjection.GetPlaylistItems(25, null, 0).All(item => item.EntryId != 84), "unrelated source excludes remote placeholder");
+    AppData.AllPlayListMusics.Remove(unavailableLink);
     var originalMusic = projectedPlaylist[0].Music;
     int modelChanges = 0;
     originalMusic.PropertyChanged += (_, _) => modelChanges++;

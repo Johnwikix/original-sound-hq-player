@@ -55,7 +55,7 @@
     <Page Include="../../View/Controls/MusicDetailControl.xaml" Link="View/Controls/MusicDetailControl.xaml" />
     <Page Include="../../View/Controls/HomeSongPreview.xaml" Link="View/Controls/HomeSongPreview.xaml" />
     <Compile Include="../../View/Controls/CarouselLighting.cs" />
-    <Compile Include="../../View/Controls/CarouselCountdown.cs;../../Extensions/MenuFlyoutExtensions.cs;../../Model/MenuModel.cs;../../Model/PlayListMusic.cs" />
+    <Compile Include="../../View/Controls/CarouselCountdown.cs;../../Extensions/MenuFlyoutExtensions.cs;../../Utils/PlaylistPresentation.cs;../../Model/MenuModel.cs;../../Model/PlayListMusic.cs" />
     <Compile Include="../../Helper/Animations/FluentAnimation.cs;../../Helper/Animations/VisualTreeHelperExtensions.cs;../../Helper/Animations/Composition*.cs;../../Helper/Animations/Animation.cs;../../Helper/Animations/Properties.cs;../../Helper/Animations/ZoomHelper.cs" />
     <PackageReference Include="ZLinq" Version="1.5.6" />
     <Page Include="../../Style/BtnStyle.xaml" Link="Style/BtnStyle.xaml" />

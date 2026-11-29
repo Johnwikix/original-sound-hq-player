@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<UserControl
+    x:Class="WinUIMusicPlayer.View.SubView.Settings.SyncSettingsControl"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:settings="using:WinUIMusicPlayer.View.SubView.Settings"
+    xmlns:tool="using:WinUIMusicPlayer.Utils">
+    <ScrollViewer
+        AutomationProperties.AutomationId="SettingsSyncScrollViewer"
+        Style="{StaticResource SettingsScrollViewerStyle}">
+        <Grid Style="{StaticResource SettingsGridStyle}">
+            <StackPanel Spacing="{StaticResource SettingsCardSpacing}">
+                <TextBlock
+                    AutomationProperties.AutomationId="SettingsSyncFeiNiuHeading"
+                    AutomationProperties.HeadingLevel="Level2"
+                    Style="{StaticResource SettingsSectionHeaderTextBlockStyle}"
+                    Text="{x:Bind tool:ToolUtils.GetString('MusicSourcesFeiNiu')}" />
+                <settings:FeiNiuSyncSettingsControl />
+                <settings:LastFmSettingsControl />
+            </StackPanel>
+        </Grid>
+    </ScrollViewer>
+</UserControl>

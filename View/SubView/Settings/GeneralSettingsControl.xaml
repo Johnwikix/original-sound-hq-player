@@ -428,8 +428,6 @@
                     </controls:SettingsExpander.Items>
                 </controls:SettingsExpander>
 
-                <settings:LastFmSettingsControl />
-
                 <TextBlock x:Uid="Advanced" Style="{StaticResource SettingsSectionHeaderTextBlockStyle}" />
 
                 <settings:AudioAnalysisSettingsControl />

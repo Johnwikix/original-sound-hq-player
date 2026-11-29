@@ -109,9 +109,14 @@ public partial class MusicDatabaseService
                 source.Id, run);
             missing = db.Execute("UPDATE RemoteTrack SET Missing=1 WHERE SourceId=? AND SeenRun<>? AND Missing=0", source.Id, run);
             db.Execute("UPDATE WebDavSource SET LastScanUtc=? WHERE Id=?", DateTime.UtcNow, source.Id);
+            if (source.Kind == RemoteSourceKind.FeiNiu && missing != 0) AdvanceFeiNiuCatalogRevision(db);
         }).ConfigureAwait(false);
+        if (source.Kind == RemoteSourceKind.FeiNiu && missing != 0) NotifyFeiNiuCatalogChanged();
         return missing;
     }
+
+    partial void AdvanceFeiNiuCatalogRevision(SQLiteConnection db);
+    partial void NotifyFeiNiuCatalogChanged();
 
     private static void RequireCurrentCatalog(SQLiteConnection db, WebDavSource source)
     {

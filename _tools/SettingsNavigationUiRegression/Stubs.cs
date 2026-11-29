@@ -50,5 +50,6 @@ namespace WinUIMusicPlayer.View.SubView.Settings
     public sealed partial class DspSettingsControl : ProbeSection { }
     public sealed partial class CoverBackgroundSettingsControl : ProbeSection { }
     public sealed partial class LyricsSettingsControl : ProbeSection { }
+    public sealed partial class SyncSettingsControl : ProbeSection { }
     public sealed partial class AboutSettingsControl() : ProbeSection(expanded: true) { }
 }

@@ -15,7 +15,8 @@ public readonly record struct LastFmFavoriteOrder(int MusicId, int Order);
 public sealed record LastFmFavoriteImportBatch(int LastId, int Scanned, int Queued, int Ineligible, int Added);
 
 /// <summary>Borrows the library connection. Local changes and their outbox entry share one transaction.</summary>
-public sealed class LastFmFavoriteStore(Func<SQLiteAsyncConnection> connection, HashSet<string>? unknownArtists = null)
+public sealed class LastFmFavoriteStore(Func<SQLiteAsyncConnection> connection, HashSet<string>? unknownArtists = null,
+    Action<SQLiteConnection, LastFmFavoriteChange>? observeLocalEdit = null)
 {
     internal const int ImportBatchSize = 512;
     // Schema initialization is lazy: the library must already be initialized. Never close its connection.
@@ -52,6 +53,7 @@ public sealed class LastFmFavoriteStore(Func<SQLiteAsyncConnection> connection, 
                 tx.Execute("UPDATE Song SET IsFavorite=?,FavoriteOrder=?,Revision=Revision+1 WHERE Id=?", change.Loved, change.Order, songId);
                 tx.Execute("UPDATE Music SET IsFavorite=?,[Order]=? WHERE SongId=?", change.Loved, change.Order, songId);
             }
+            if (changed != 0) observeLocalEdit?.Invoke(tx, change);
             if (changed != 0 && !string.IsNullOrEmpty(account) && !string.IsNullOrEmpty(apiKey) && Eligible(change.Track))
                 Put(tx, apiKey, account, change.Track, change.Loved, out _);
         }).ConfigureAwait(false);

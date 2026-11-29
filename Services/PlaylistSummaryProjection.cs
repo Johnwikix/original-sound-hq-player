@@ -20,9 +20,9 @@ internal static class PlaylistSummaryProjection
             if (!summaries.TryGetValue(mapping.PlayListId, out var summary)) continue;
             var music = mapping.RequestedMusicId is int fixedId ? queries.FindById(fixedId)
                 : mapping.SongId > 0 ? queries.FindDisplayVersion(mapping.SongId) : queries.FindById(mapping.MusicId);
-            if (music is null) continue;
+            if (music is null && mapping.RemoteTrackGuid is not { Length: > 0 }) continue;
             summary.Count++;
-            if (summary.Cover is null || mapping.Order > summary.Order)
+            if (music is not null && (summary.Cover is null || mapping.Order > summary.Order))
             {
                 summary.Order = mapping.Order;
                 summary.Cover = music;

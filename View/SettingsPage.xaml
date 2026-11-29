@@ -17,13 +17,20 @@
             IsTabStop="False">
             <Grid RowDefinitions="Auto,*">
 
-                <Grid Grid.Row="0">
-                    <StackPanel Orientation="Horizontal">
-                        <TextBlock
-                            x:Uid="Settings"
-                            Margin="16,16,16,16"
-                            VerticalAlignment="Center"
-                            FontSize="28" />
+                <Grid Grid.Row="0" ColumnDefinitions="Auto,*">
+                    <TextBlock
+                        x:Uid="Settings"
+                        Margin="16,16,16,16"
+                        VerticalAlignment="Center"
+                        FontSize="28" />
+                    <ScrollViewer
+                        Grid.Column="1"
+                        AutomationProperties.AutomationId="SettingsSectionNavigationScroll"
+                        VerticalAlignment="Center"
+                        HorizontalScrollMode="Enabled"
+                        HorizontalScrollBarVisibility="Auto"
+                        VerticalScrollMode="Disabled"
+                        VerticalScrollBarVisibility="Disabled">
                         <SelectorBar
                             x:Name="SectionSelector"
                             VerticalAlignment="Center"
@@ -50,11 +57,16 @@
                                 FontSize="18"
                                 Tag="Lyrics" />
                             <SelectorBarItem
+                                x:Uid="SettingsSectionSync"
+                                AutomationProperties.AutomationId="SettingsSectionSync"
+                                FontSize="18"
+                                Tag="Sync" />
+                            <SelectorBarItem
                                 x:Uid="SettingsSectionAbout"
                                 FontSize="18"
                                 Tag="About" />
                         </SelectorBar>
-                    </StackPanel>
+                    </ScrollViewer>
                 </Grid>
 
                 <!--  Only the selected presenter applies its template; inactive sections stay uncreated.  -->
@@ -128,6 +140,19 @@
                             <ContentControl.ContentTemplate>
                                 <DataTemplate>
                                     <sub:LyricsSettingsControl Loaded="OnSectionLoaded" />
+                                </DataTemplate>
+                            </ContentControl.ContentTemplate>
+                        </ContentControl>
+                    </controls:Case>
+
+                    <controls:Case Value="Sync">
+                        <ContentControl
+                            HorizontalContentAlignment="Stretch"
+                            VerticalContentAlignment="Stretch"
+                            IsTabStop="False">
+                            <ContentControl.ContentTemplate>
+                                <DataTemplate>
+                                    <sub:SyncSettingsControl Loaded="OnSectionLoaded" />
                                 </DataTemplate>
                             </ContentControl.ContentTemplate>
                         </ContentControl>

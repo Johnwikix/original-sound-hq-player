@@ -6,7 +6,11 @@
     xmlns:controls="using:CommunityToolkit.WinUI.Controls"
     xmlns:tool="using:WinUIMusicPlayer.Utils">
     <StackPanel Spacing="{StaticResource SettingsCardSpacing}">
-        <TextBlock Text="Last.fm" Style="{StaticResource SettingsSectionHeaderTextBlockStyle}" />
+        <TextBlock
+            AutomationProperties.AutomationId="SettingsSyncLastFmHeading"
+            AutomationProperties.HeadingLevel="Level2"
+            Style="{StaticResource SettingsSectionHeaderTextBlockStyle}"
+            Text="Last.fm" />
         <controls:SettingsCard Header="{x:Bind ViewModel.AccountText, Mode=OneWay}"
                                Description="{x:Bind tool:ToolUtils.GetString('LastFmEnableDescription')}">
             <ToggleSwitch AutomationProperties.AutomationId="LastFmEnabled"
