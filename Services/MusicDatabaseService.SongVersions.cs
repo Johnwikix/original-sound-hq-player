@@ -10,8 +10,14 @@ public partial class MusicDatabaseService
     {
         await _dbConnection.RunInTransactionAsync(db =>
         {
-            foreach (int entryId in entryIds) db.Execute("DELETE FROM PlayListMusic WHERE PlayListId=? AND Id=?", playlistId, entryId);
+            foreach (int entryId in entryIds)
+            {
+                FeiNiuSyncStore.RecordPlaylistRemoval(db, playlistId, entryId);
+                db.Execute("DELETE FROM PlayListMusic WHERE PlayListId=? AND Id=?", playlistId, entryId);
+            }
+            if (entryIds.Count != 0) FeiNiuSyncStore.AdvanceRevision(db);
         });
+        FeiNiuDataChanged?.Invoke();
         await GetPlayListMusic();
     }
 }

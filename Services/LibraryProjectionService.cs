@@ -515,6 +515,8 @@ public sealed class LibraryProjectionService(AppState state, LibraryQueries quer
         }
     }
 
+    private static readonly Music s_unavailablePlaylistTrack = new() { IsMissing = true };
+
     internal List<PlayListMusicItem> GetPlaylistItems(int playlistId, string? search, int scope)
     {
         List<PlayListMusicItem> items = [];
@@ -524,8 +526,15 @@ public sealed class LibraryProjectionService(AppState state, LibraryQueries quer
             if (relation.PlayListId != playlistId) continue;
             var music = relation.RequestedMusicId is int requested ? queries.FindById(requested)
                 : relation.SongId > 0 ? queries.FindDisplayVersion(relation.SongId, scope) : queries.FindById(relation.MusicId);
-            if (music is null || !LibraryQueries.MatchesSource(music, scope) || hasSearch && !MusicMatchesSearch(music, search!)) continue;
-            items.Add(new PlayListMusicItem { EntryId = relation.Id, RequestedMusicId = relation.RequestedMusicId, Music = music, PlayListOrder = relation.Order });
+            bool unavailable = music is null && relation.RemoteTrackGuid is { Length: > 0 } &&
+                relation.RequestedMusicId is null && (scope is -1 or -2 || scope == relation.RemoteSourceId) && !hasSearch;
+            if (unavailable) music = s_unavailablePlaylistTrack;
+            else if (music is null || !LibraryQueries.MatchesSource(music, scope) || hasSearch && !MusicMatchesSearch(music, search!)) continue;
+            items.Add(new PlayListMusicItem
+            {
+                EntryId = relation.Id, RequestedMusicId = relation.RequestedMusicId,
+                Music = music, PlayListOrder = relation.Order, IsUnavailable = unavailable
+            });
         }
         items.Sort(_byPlayListOrderDesc);
         return items;
@@ -533,7 +542,8 @@ public sealed class LibraryProjectionService(AppState state, LibraryQueries quer
 
     private static bool SamePlaylistOccurrence(PlayListMusicItem current, PlayListMusicItem desired) =>
         current.EntryId == desired.EntryId && ReferenceEquals(current.Music, desired.Music) &&
-        current.RequestedMusicId == desired.RequestedMusicId && current.PlayListOrder == desired.PlayListOrder;
+        current.RequestedMusicId == desired.RequestedMusicId && current.PlayListOrder == desired.PlayListOrder &&
+        current.IsUnavailable == desired.IsUnavailable;
 
     internal static bool SamePlaylistRows(IReadOnlyList<PlayListMusicItem> current, IReadOnlyList<PlayListMusicItem> desired)
     {

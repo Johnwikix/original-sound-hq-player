@@ -91,7 +91,7 @@ namespace WinUIMusicPlayer.ViewModel.Controls
             DeleteMenuItemCommand = new AsyncRelayCommand(() => ObserveCommandAsync(OnDeleteFromPlaylistAsync));
             ConvertAudioCommand = new AsyncRelayCommand<string>(tag => ObserveCommandAsync(() => OnConvertAudioAsync(tag)));
             // 统一入口：本地曲目在资源管理器定位，远程曲目打开来源浏览器（与列表行按钮同源）。
-            OpenInExplorerCommand = new RelayCommand(() => MusicCommands.OpenSourceCommand.Execute(SelectedMusic?.Music ?? (SelectedMusics.Count > 0 ? SelectedMusics[0].Music : null)));
+            OpenInExplorerCommand = new RelayCommand(() => MusicCommands.OpenSourceCommand.Execute(SelectedTracks().FirstOrDefault()));
             MusicDetailCommand = new RelayCommand(OnMusicDetail);
             ReGetLyricsCommand = new AsyncRelayCommand(() => ObserveCommandAsync(OnReGetLyricsAsync));
             TransmitFileToUsbCommand = new AsyncRelayCommand<UsbSendTarget>(target => ObserveCommandAsync(() => OnTransmitFileToUsbAsync(target)));
@@ -190,15 +190,13 @@ namespace WinUIMusicPlayer.ViewModel.Controls
             _seenAuthors.Clear();
             for (int i = 0; i < plm.Count; i++)
             {
+                if (plm[i].IsUnavailable) continue;
                 var m = plm[i].Music;
                 if (!string.IsNullOrEmpty(m.Album) && _seenAlbums.Add(m.Album)) albums++;
                 if (!string.IsNullOrEmpty(m.Author) && _seenAuthors.Add(m.Author)) authors++;
             }
             SecondTitle = $"{count} {ToolUtils.GetString("NumberOfSongs")} · {albums} {ToolUtils.GetString("NumberOfAlbums")} · {authors} {ToolUtils.GetString("NumberOfArtists")}";
-            if (AppViewModel.PlayListSongs.Count > 0)
-            {
-                CoverSource = AppViewModel.PlayListSongs[0].Music;
-            }
+            CoverSource = plm.FirstOrDefault(static item => !item.IsUnavailable)?.Music;
         }
 
         public bool CanLocateCurrentTrack(Music? current, int itemCount)
@@ -231,7 +229,7 @@ namespace WinUIMusicPlayer.ViewModel.Controls
         {
             if (!AppViewModel.CanStartPlayback) return;
             var selected = item ?? SelectedMusic;
-            if (selected is not null && MusicBrowseViewModel is not null)
+            if (selected is { IsUnavailable: false } && MusicBrowseViewModel is not null)
             {
                 await MusicCommands.PlayPlaylistEntryAsync(selected);
             }
@@ -261,8 +259,8 @@ namespace WinUIMusicPlayer.ViewModel.Controls
             if (!AppViewModel.CanStartPlayback) return;
             if (MusicBrowseViewModel is null) return;
             var plm = AppViewModel.PlayListSongs;
-            if (plm.Count == 0) return;
-            await MusicCommands.PlayPlaylistEntryAsync(plm[0]);
+            var first = plm.FirstOrDefault(static item => !item.IsUnavailable);
+            if (first is not null) await MusicCommands.PlayPlaylistEntryAsync(first);
         }
 
         private void OnExport()
@@ -308,18 +306,10 @@ namespace WinUIMusicPlayer.ViewModel.Controls
         {
             if (!AppViewModel.CanStartPlayback) return;
             if (MusicBrowseViewModel is null) return;
-            if (SelectedMusics.Count == 1)
-            {
-                await MusicCommands.PlayPlaylistEntryAsync(SelectedMusics[0]);
-            }
-            else if (SelectedMusics.Count > 1)
-            {
-                await MusicCommands.PlayPlaylistEntryAsync(SelectedMusics[0], playlistItems: SelectedMusics);
-            }
-            else if (SelectedMusic?.Music is { } target)
-            {
-                await MusicCommands.PlayPlaylistEntryAsync(SelectedMusic);
-            }
+            var selected = SelectedMusics.Count == 0
+                ? SelectedMusic : SelectedMusics.FirstOrDefault(static item => !item.IsUnavailable);
+            if (selected is { IsUnavailable: false })
+                await MusicCommands.PlayPlaylistEntryAsync(selected, playlistItems: SelectedMusics.Count > 1 ? SelectedMusics : null);
         }
 
         private void OnAddMusicToCurrentPlayListFromSelection()
@@ -336,34 +326,31 @@ namespace WinUIMusicPlayer.ViewModel.Controls
 
         private void OnUpdateFavourite(PlayListMusicItem? item)
         {
-            if (item is null) return;
+            if (item is not { IsUnavailable: false }) return;
             MusicCommands.UpdateFavouriteCommand.Execute(item.Music);
         }
 
         private void OnAddToFavourFromSelection()
         {
-            if (SelectedMusics.Count == 0 && SelectedMusic is null) return;
             if (SelectedMusics.Count == 0)
             {
-                MusicCommands.UpdateFavouriteCommand.Execute(SelectedMusic!.Music);
+                OnUpdateFavourite(SelectedMusic);
                 return;
             }
-            foreach (var m in SelectedMusics)
+            foreach (var music in SelectedTracks())
             {
-                if (!m.Music.IsFavorite) MusicCommands.AddToFavouriteCommand.Execute(m.Music);
+                if (!music.IsFavorite) MusicCommands.AddToFavouriteCommand.Execute(music);
             }
         }
 
+        private IEnumerable<Music> SelectedTracks() => SelectedMusics.Count > 0
+            ? SelectedMusics.Where(static item => !item.IsUnavailable).Select(static item => item.Music)
+            : SelectedMusic is { IsUnavailable: false } item ? [item.Music] : [];
+
         private void OnAddToPlayList(int playListId)
         {
-            IEnumerable<Music> targets;
-            if (SelectedMusics.Count > 0)
-                targets = SelectedMusics.Select(x => x.Music);
-            else if (SelectedMusic is not null)
-                targets = [SelectedMusic.Music];
-            else
-                return;
-            _ = _db.AddMusicListToPlayList(targets, playListId);
+            var targets = SelectedTracks().ToArray();
+            if (targets.Length != 0) _ = _db.AddMusicListToPlayList(targets, playListId);
         }
 
         private async Task OnDeleteFromPlaylistAsync()
@@ -390,19 +377,13 @@ namespace WinUIMusicPlayer.ViewModel.Controls
         private async Task OnConvertAudioAsync(string tag)
         {
             if (MusicBrowseViewModel is null) return;
-            IEnumerable<Music> targets;
-            if (SelectedMusics.Count > 0)
-                targets = SelectedMusics.Select(x => x.Music);
-            else if (SelectedMusic is not null)
-                targets = [SelectedMusic.Music];
-            else
-                return;
-            await MusicBrowseViewModel.ConvertAudio_Click(targets.ToArray(), tag);
+            var targets = SelectedTracks().ToArray();
+            if (targets.Length != 0) await MusicBrowseViewModel.ConvertAudio_Click(targets, tag);
         }
 
         private void OnMusicDetail()
         {
-            Music? music = SelectedMusics.Count > 0 ? SelectedMusics[0].Music : SelectedMusic?.Music;
+            Music? music = SelectedTracks().FirstOrDefault();
             if (music is null) return;
             var window = new MusicDetailsWindow(music);
             window.Activate();
@@ -410,27 +391,15 @@ namespace WinUIMusicPlayer.ViewModel.Controls
 
         private async Task OnReGetLyricsAsync()
         {
-            IEnumerable<Music> uniqueSelectedMusics;
-            if (SelectedMusics.Count > 0)
-                uniqueSelectedMusics = SelectedMusics.Select(x => x.Music);
-            else if (SelectedMusic is not null)
-                uniqueSelectedMusics = [SelectedMusic.Music];
-            else
-                return;
-            await AppViewModel.ReGetLyrics(uniqueSelectedMusics, SelectedMusic?.Music);
+            var tracks = SelectedTracks().ToArray();
+            if (tracks.Length != 0) await AppViewModel.ReGetLyrics(tracks, tracks[0]);
         }
 
         private async Task OnTransmitFileToUsbAsync(UsbSendTarget? target)
         {
             if (target?.Device is null) return;
-            IEnumerable<Music> targets;
-            if (SelectedMusics.Count > 0)
-                targets = SelectedMusics.Select(x => x.Music);
-            else if (SelectedMusic is not null)
-                targets = [SelectedMusic.Music];
-            else
-                return;
-            await AppViewModel.TransmitFileToUsb(targets, target.Device, target.Format, target.BitrateKbps);
+            var targets = SelectedTracks().ToArray();
+            if (targets.Length != 0) await AppViewModel.TransmitFileToUsb(targets, target.Device, target.Format, target.BitrateKbps);
         }
 
         private void InitalizeOption()
@@ -456,7 +425,15 @@ namespace WinUIMusicPlayer.ViewModel.Controls
         {
             UpdateAlbumMenuOptionsPlayList();
             UpDateUsbDeviceMenuflyout();
-            ToolUtils.UpdateMusicMenuAvailability(MenuOptions, SelectedMusics.Select(static item => item.Music), SelectedMusic?.Music);
+            var tracks = SelectedTracks().ToArray();
+            ToolUtils.UpdateMusicMenuAvailability(MenuOptions, tracks);
+            foreach (var option in MenuOptions)
+            {
+                if (option.Tag is "DeleteMenuItem")
+                    option.IsEnabled = SelectedMusic is not null || SelectedMusics.Count > 0;
+                else if (option.Tag is "AddToFavour" or "AddToPlayList" or "AddMusicToCurrentPlayList" or "MusicDetail")
+                    option.IsEnabled = tracks.Length != 0;
+            }
         }
 
         public void UpDateUsbDeviceMenuflyout()
@@ -468,7 +445,7 @@ namespace WinUIMusicPlayer.ViewModel.Controls
             option?.Children.Clear();
             foreach (var item in AppViewModel.AllPlayList)
             {
-                option?.Children.Add(new() { Title = item.Name, Tag = item.Id, Command = AddToPlayListCommand });
+                option?.Children.Add(new() { Title = item.Name, PlaylistOrigin = item.CreationOrigin, Tag = item.Id, Command = AddToPlayListCommand });
             }
         }
 

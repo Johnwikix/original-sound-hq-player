@@ -19,7 +19,8 @@ namespace WinUIMusicPlayer.Services
         public static IRelayCommand<Music> AddToFavouriteCommand { get; } = new RelayCommand<Music>(AddToFavourite);
         /// <summary>按歌单关系身份播放，区分同曲多个位置。</summary>
         public static IAsyncRelayCommand<PlayListMusicItem> PlayPlaylistEntryCommand { get; } = new AsyncRelayCommand<PlayListMusicItem>(
-            item => item is null ? Task.CompletedTask : PlayPlaylistEntryAsync(item), AsyncRelayCommandOptions.AllowConcurrentExecutions);
+            item => item is null ? Task.CompletedTask : PlayPlaylistEntryAsync(item),
+            item => item is { IsUnavailable: false }, AsyncRelayCommandOptions.AllowConcurrentExecutions);
         // 本地曲目的资源管理器定位入口；远程曲目由行按钮 IsEnabled=CanEditFile 与右键菜单置灰拦截。
         public static IRelayCommand<Music> OpenSourceCommand { get; } = new RelayCommand<Music>(OpenSource);
 
@@ -66,11 +67,21 @@ namespace WinUIMusicPlayer.Services
             System.Collections.Generic.IReadOnlyList<PlayListMusicItem>? playlistItems = null)
         {
             var app = App.Services.GetRequiredService<AppViewModel>();
-            if (!app.CanStartPlayback) return;
+            if (!app.CanStartPlayback || selected.IsUnavailable) return;
             var items = playlistItems ?? app.PlayListSongs;
             int targetIndex = -1;
+            int nextIndex = 0;
             for (int i = 0; i < items.Count; i++)
-                if (ReferenceEquals(items[i], selected) || selected.EntryId > 0 && selected.EntryId == items[i].EntryId) { targetIndex = i; break; }
+            {
+                var entry = items[i];
+                if (entry.IsUnavailable) continue;
+                if (ReferenceEquals(entry, selected) || selected.EntryId > 0 && selected.EntryId == entry.EntryId)
+                {
+                    targetIndex = nextIndex;
+                    break;
+                }
+                nextIndex++;
+            }
             if (targetIndex < 0) return;
             AddPlaylistItems(app, items, replace: true);
             long entryId = app.State.Queue.SequentialEntryIdAt(targetIndex);
@@ -80,14 +91,20 @@ namespace WinUIMusicPlayer.Services
 
         internal static void AddPlaylistItems(AppViewModel app, System.Collections.Generic.IReadOnlyList<PlayListMusicItem> items, bool replace = false)
         {
-            var music = new Music[items.Count];
-            var entries = new int[items.Count];
-            var requested = new int[items.Count];
-            for (int i = 0; i < items.Count; i++)
+            int count = 0;
+            foreach (var item in items) if (!item.IsUnavailable) count++;
+            if (count == 0) return;
+            var music = new Music[count];
+            var entries = new int[count];
+            var requested = new int[count];
+            int index = 0;
+            foreach (var item in items)
             {
-                music[i] = items[i].Music;
-                entries[i] = items[i].EntryId;
-                requested[i] = items[i].RequestedMusicId ?? 0;
+                if (item.IsUnavailable) continue;
+                music[index] = item.Music;
+                entries[index] = item.EntryId;
+                requested[index] = item.RequestedMusicId ?? 0;
+                index++;
             }
             int scope = app.State.Browse.SourceFilterId;
             if (replace) app.State.Queue.Replace(new(music), scope, playlistEntries: entries, requestedVersions: requested);
@@ -96,7 +113,7 @@ namespace WinUIMusicPlayer.Services
 
         private static void UpdateFavourite(Music? music)
         {
-            if (music is null) return;
+            if (music is null || (music.IsMissing && music.Id <= 0)) return;
             music.IsFavorite = !music.IsFavorite;
             var app = App.Services.GetRequiredService<AppViewModel>();
             if (music.IsFavorite)
@@ -113,7 +130,7 @@ namespace WinUIMusicPlayer.Services
 
         private static void AddToFavourite(Music? music)
         {
-            if (music is null || music.IsFavorite) return;
+            if (music is null || (music.IsMissing && music.Id <= 0) || music.IsFavorite) return;
             music.IsFavorite = true;
             var app = App.Services.GetRequiredService<AppViewModel>();
             music.Order = ComputeNextFavoriteOrder(app);

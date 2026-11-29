@@ -1171,7 +1171,7 @@ namespace WinUIMusicPlayer.Utils
                 {
                     try
                     {
-                        PlayList playList = await App.Services.GetRequiredService<MusicDatabaseService>().GetPlayListByName(Path.GetFileNameWithoutExtension(file.Name));
+                        PlayList playList = await App.Services.GetRequiredService<MusicDatabaseService>().GetLocalPlayListByName(Path.GetFileNameWithoutExtension(file.Name));
                         int playListId = 0;
                         if (playList is not null)
                         {
@@ -1329,7 +1329,7 @@ namespace WinUIMusicPlayer.Utils
                 if (file is not null)
                 {
                     IEnumerable<PlayListMusicItem> musics = App.Services.GetRequiredService<MusicDatabaseService>().GetMusicByPlayListIdFromMem(playList.Id);
-                    var m3u8Content = ToolUtils.GenerateM3U8Content(musics, playList.Name);
+                    var m3u8Content = ToolUtils.GenerateM3U8Content(System.Linq.Enumerable.Where(musics, static item => !item.IsUnavailable), playList.Name);
                     await System.IO.File.WriteAllTextAsync(file.Path, m3u8Content);
                 }
             }

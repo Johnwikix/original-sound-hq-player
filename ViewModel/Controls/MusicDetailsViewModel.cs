@@ -391,7 +391,7 @@ public sealed class MusicDetailsViewModel : ObservableObject
         PlaylistMenuItems.Clear();
         if (_closing) return;
         foreach (var item in _app.AllPlayList)
-            PlaylistMenuItems.Add(new MenuModel { Title = item.Name, Tag = new PlaylistTarget(item.Id, Music.Id), Command = _add });
+            PlaylistMenuItems.Add(new MenuModel { Title = item.Name, PlaylistOrigin = item.CreationOrigin, Tag = new PlaylistTarget(item.Id, Music.Id), Command = _add });
         if (PlaylistMenuItems.Count == 0)
             PlaylistMenuItems.Add(new MenuModel { Title = ToolUtils.GetString("HomeNoPlaylists"), IsEnabled = false });
     }

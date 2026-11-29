@@ -16,7 +16,7 @@ using WinUIMusicPlayer.Services.WebDav;
 
 namespace WinUIMusicPlayer.Services.RemoteSources;
 
-internal sealed class FeiNiuProvider(RemoteMediaHttp http) : IRemoteMediaProvider
+internal sealed partial class FeiNiuProvider(RemoteMediaHttp http) : IRemoteMediaProvider
 {
     private const int PageSize = 100;
     public RemoteSourceKind Kind => RemoteSourceKind.FeiNiu;
@@ -122,7 +122,7 @@ internal sealed class FeiNiuProvider(RemoteMediaHttp http) : IRemoteMediaProvide
 
     private async Task<string> LoginAsync(Uri api, FeiNiuLogin login, CancellationToken token)
     {
-        byte[] body = JsonSerializer.SerializeToUtf8Bytes(login, FeiNiuJsonContext.Default.FeiNiuLogin);
+        byte[] body = JsonSerializer.SerializeToUtf8Bytes(login, FeiNiuJsonContext.Wire.FeiNiuLogin);
         try
         {
             var request = new HttpRequestMessage(HttpMethod.Post, new Uri(api, "user/password-login"))
@@ -130,6 +130,7 @@ internal sealed class FeiNiuProvider(RemoteMediaHttp http) : IRemoteMediaProvide
                 Content = new ByteArrayContent(body)
             };
             request.Content.Headers.ContentType = new MediaTypeHeaderValue("application/json") { CharSet = "utf-8" };
+            FeiNiuRequestSignature.Add(request, body);
             using var document = await http.ReadJsonAsync(request, token).ConfigureAwait(false);
             string userToken = ReadEnvelope(document, isLogin: true).Text("userToken");
             if (string.IsNullOrWhiteSpace(userToken) || userToken.Length > 4096)
@@ -192,17 +193,25 @@ internal sealed class FeiNiuProvider(RemoteMediaHttp http) : IRemoteMediaProvide
         try { return await request(original).ConfigureAwait(false); }
         catch (WebDavException ex) when (ex.Code == "AuthenticationFailed" && ex.Status != HttpStatusCode.Forbidden)
         {
-            await session.RefreshGate.WaitAsync(token).ConfigureAwait(false);
-            try
-            {
-                if (ReferenceEquals(original, session.Cookie))
-                    session.Cookie = await LoginAsync(session.Root, session.Login, token).ConfigureAwait(false);
-            }
-            finally { session.RefreshGate.Release(); }
+            await RefreshCookieAsync(session, original, token).ConfigureAwait(false);
         }
 
         return await request(session.Cookie).ConfigureAwait(false);
     }
+
+    private async Task RefreshCookieAsync(FeiNiuSession session, string previous, CancellationToken token)
+    {
+        await session.RefreshGate.WaitAsync(token).ConfigureAwait(false);
+        try
+        {
+            if (ReferenceEquals(previous, session.Cookie))
+                session.Cookie = await LoginAsync(session.Root, session.Login, token).ConfigureAwait(false);
+        }
+        finally { session.RefreshGate.Release(); }
+    }
+
+    private Task<JsonDocument> ReadJsonAsync(HttpRequestMessage request, CancellationToken token, Action? beforeSend = null) =>
+        http.ReadJsonAsync(request, token, beforeSend);
 
     private static HttpRequestMessage Request(Uri api, string path, string cookie)
     {
@@ -293,6 +302,7 @@ internal sealed class FeiNiuProvider(RemoteMediaHttp http) : IRemoteMediaProvide
     private sealed record FeiNiuSession : CatalogSession
     {
         private string _cookie;
+        public volatile SyncAccount? VerifiedAccount;
 
         public FeiNiuSession(Uri api, FeiNiuLogin login, string cookie) : base(api, login.UserName, "")
         {
@@ -320,4 +330,16 @@ internal sealed class FeiNiuLogin(string userName, string password, string devic
 }
 
 [JsonSerializable(typeof(FeiNiuLogin))]
-internal sealed partial class FeiNiuJsonContext : JsonSerializerContext;
+[JsonSerializable(typeof(FeiNiuTrackReference))]
+[JsonSerializable(typeof(FeiNiuPlaylistCreate))]
+[JsonSerializable(typeof(FeiNiuPlaylistEdit))]
+[JsonSerializable(typeof(FeiNiuPlaylistTracks))]
+[JsonSerializable(typeof(FeiNiuPlaylistReference))]
+[JsonSerializable(typeof(FeiNiuEvents))]
+internal sealed partial class FeiNiuJsonContext : JsonSerializerContext
+{
+    internal static FeiNiuJsonContext Wire { get; } = new(new JsonSerializerOptions
+    {
+        Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping
+    });
+}

@@ -10,7 +10,11 @@ internal static class Program
         try
         {
             using var deadline = new CancellationTokenSource(TimeSpan.FromMinutes(10));
-            if (args.Length == 0) await Fixtures.RunAsync(deadline.Token);
+            if (args.Length == 0)
+            {
+                await Fixtures.RunAsync(deadline.Token);
+                await FeiNiuSyncChecks.RunAsync(deadline.Token);
+            }
             else await RunLiveAsync(args[0], deadline.Token);
             return 0;
         }

@@ -66,9 +66,16 @@ namespace WinUIMusicPlayer.Model
     {
         public int EntryId { get; set; }
         public int? RequestedMusicId { get; set; }
+        public bool IsUnavailable { get; set; }
         public Music Music { get; set; } = null!;
     }
-    public sealed class PlayList { public int Id { get; set; } public string Name { get; set; } = ""; }
+    public enum PlaylistCreationOrigin { Local, FeiNiu }
+    public sealed class PlayList
+    {
+        public int Id { get; set; }
+        public string Name { get; set; } = "";
+        public PlaylistCreationOrigin CreationOrigin { get; set; }
+    }
     public sealed class SortOption { public string Tag { get; set; } = "DefaultOrder"; public string DisplayText { get; set; } = ""; public string UidKey { get; set; } = ""; }
     public sealed class UsbSendTarget { public object? Device { get; set; } public string Format { get; set; } = ""; public int BitrateKbps { get; set; } }
     public enum PlayMode { SingleLoop, ListLoop, RandomLoop, RepeatOff }

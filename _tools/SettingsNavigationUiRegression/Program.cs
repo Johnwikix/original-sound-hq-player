@@ -1,8 +1,10 @@
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.UI.Dispatching;
 using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Markup;
+using Microsoft.UI.Xaml.Media;
 using Microsoft.UI.Xaml.Media.Animation;
 using WinUIMusicPlayer.View;
 using WinUIMusicPlayer.View.SubView.Settings;
@@ -71,6 +73,14 @@ internal sealed partial class RegressionApp : Application, IXamlMetadataProvider
             var page = (SettingsPage)frame.Content;
             var selector = (SelectorBar)page.FindName("SectionSelector");
             CheckSelection(selector, 0, "First entry selects and highlights General");
+            int sectionCount = selector.Items.Count;
+            int aboutIndex = selector.Items.IndexOf(selector.Items.Single(item => item.Tag is "About"));
+            var syncItem = selector.Items.Single(item => item.Tag is "Sync");
+            int syncIndex = selector.Items.IndexOf(syncItem);
+            Check(syncIndex + 1 == aboutIndex && aboutIndex == sectionCount - 1,
+                "Sync sits immediately before About in Settings navigation");
+            Check(AutomationProperties.GetAutomationId(syncItem) == "SettingsSectionSync",
+                "Sync exposes its navigation automation ID");
             for (int i = 1; i < selector.Items.Count; i++)
             {
                 selector.SelectedItem = selector.Items[i];
@@ -79,6 +89,9 @@ internal sealed partial class RegressionApp : Application, IXamlMetadataProvider
                 Check(ProbeSection.Created[^1].Loads == 1, "Selected section loads once");
                 Check(ProbeSection.Created[^1].ActualWidth >= frame.ActualWidth - 4, "Selected section keeps the existing full width layout");
             }
+            var sync = ProbeSection.Created.OfType<SyncSettingsControl>().Single();
+            Check(!sync.IsLoaded && ProbeSection.Created[^1] is AboutSettingsControl { IsLoaded: true },
+                "About follows Sync and unloads its view");
             var about = ProbeSection.Created.OfType<AboutSettingsControl>().Single();
             Check(about.Expander.IsExpanded, "About opens with its shipped expanded state");
             about.Expander.IsExpanded = false;
@@ -86,7 +99,7 @@ internal sealed partial class RegressionApp : Application, IXamlMetadataProvider
             Check(dsp.Unloads == 1, "Leaving DSP raises Unloaded for session cleanup");
             selector.SelectedItem = selector.Items[2];
             await Settle(frame);
-            Check(ProbeSection.Created.Count == 6 && dsp.Loads == 2, "Returning to DSP reuses its view and runs Loaded again");
+            Check(ProbeSection.Created.Count == sectionCount && dsp.Loads == 2, "Returning to DSP reuses its view and runs Loaded again");
             Check(selector.Items[2].Focus(FocusState.Pointer), "DSP can receive pointer focus before navigating away");
             frame.Navigate(typeof(Page));
             frame.BackStack.Clear();
@@ -101,19 +114,19 @@ internal sealed partial class RegressionApp : Application, IXamlMetadataProvider
             Check(currentPage.NavigationCacheMode == Microsoft.UI.Xaml.Navigation.NavigationCacheMode.Enabled,
                 "Settings participates in the bounded Frame cache");
             CheckSelection(currentSelector, 2, "Repeated entry keeps DSP selected and highlighted");
-            Check(ProbeSection.Created.Count == 6 && dsp.IsLoaded && !general.IsLoaded && dsp.Loads == 3,
+            Check(ProbeSection.Created.Count == sectionCount && dsp.IsLoaded && !general.IsLoaded && dsp.Loads == 3,
                 "Repeated entry reloads the existing DSP section once");
             Check(currentPage.ViewModel.AppViewModel.RefreshCount == 2, "Every entry still refreshes output devices");
             currentSelector.SelectedItem = currentSelector.Items[0];
             await Settle(frame);
             Check(!general.Expander.IsExpanded && general.Scroll.VerticalOffset < 1, "General restores its collapsed state and top scroll position");
-            currentSelector.SelectedItem = currentSelector.Items[5];
+            currentSelector.SelectedItem = currentSelector.Items[aboutIndex];
             await Settle(frame);
             Check(about.IsLoaded && about.Expander.IsExpanded, "Cached About restores its expanded default on the next visit");
             currentSelector.SelectedItem = currentSelector.Items[4];
             await Settle(frame);
             var lyrics = ProbeSection.Created.OfType<LyricsSettingsControl>().Single();
-            Check(ProbeSection.Created.Count == 6 && lyrics.IsLoaded,
+            Check(ProbeSection.Created.Count == sectionCount && lyrics.IsLoaded,
                 "Selector binding reattaches an already visited section");
             Check(currentSelector.Items[4].Focus(FocusState.Keyboard), "Lyrics can receive keyboard focus before navigating away");
             frame.Navigate(typeof(Page));
@@ -124,7 +137,7 @@ internal sealed partial class RegressionApp : Application, IXamlMetadataProvider
             var historySelector = (SelectorBar)historyPage.FindName("SectionSelector");
             Check(ReferenceEquals(currentPage, historyPage), "History reentry keeps the cached settings page");
             CheckSelection(historySelector, 4, "History reentry keeps Lyrics selected and highlighted");
-            Check(ProbeSection.Created.Count == 6 && lyrics.IsLoaded && !general.IsLoaded,
+            Check(ProbeSection.Created.Count == sectionCount && lyrics.IsLoaded && !general.IsLoaded,
                 "History reentry restores the existing Lyrics section only");
             Check(historyPage.ViewModel.AppViewModel.RefreshCount == 3, "History reentry still refreshes devices");
             frame.GoForward();
@@ -133,7 +146,7 @@ internal sealed partial class RegressionApp : Application, IXamlMetadataProvider
             frame.GoBack();
             await Settle(frame);
             Check(ReferenceEquals(historyPage, frame.Content), "Back after forward keeps the cached settings page");
-            Check(ProbeSection.Created.Count == 6 && lyrics.IsLoaded, "Back after forward reuses Lyrics");
+            Check(ProbeSection.Created.Count == sectionCount && lyrics.IsLoaded, "Back after forward reuses Lyrics");
             CheckSelection(historySelector, 4, "Back after forward keeps Lyrics selected and highlighted");
 
             for (int i = 1; i < historySelector.Items.Count; i++)
@@ -148,14 +161,18 @@ internal sealed partial class RegressionApp : Application, IXamlMetadataProvider
                 frame.Navigate(typeof(SettingsPage), null, new EntranceNavigationTransitionInfo());
                 frame.BackStack.Clear();
                 await Settle(frame);
-                Check(ReferenceEquals(historyPage, frame.Content) && ProbeSection.Created.Count == 6 && ProbeSection.Created[i].IsLoaded,
+                Check(ReferenceEquals(historyPage, frame.Content) && ProbeSection.Created.Count == sectionCount && ProbeSection.Created[i].IsLoaded,
                     $"Returning from {item.Tag} shows the same content on the cached settings page");
                 CheckSelection(historySelector, i, $"Returning from {item.Tag} keeps that section selected and highlighted");
             }
 
+            historySelector.SelectedItem = historySelector.Items[syncIndex];
+            await Settle(frame);
+            Check(sync.IsLoaded, "Returning to Sync reattaches its existing view");
             frame.Navigate(typeof(Page));
             frame.BackStack.Clear();
             frame.CacheSize = 0;
+            window.AppWindow.Resize(new Windows.Graphics.SizeInt32(720, 720));
             await Settle(frame);
             frame.CacheSize = 4;
             frame.Navigate(typeof(SettingsPage));
@@ -163,9 +180,16 @@ internal sealed partial class RegressionApp : Application, IXamlMetadataProvider
             await Settle(frame);
             var rebuiltPage = (SettingsPage)frame.Content;
             Check(!ReferenceEquals(historyPage, rebuiltPage), "Eviction creates a new settings page");
-            CheckSelection((SelectorBar)rebuiltPage.FindName("SectionSelector"), 5, "Rebuilt page still selects and highlights About");
-            Check(ProbeSection.Created.Count == 7 && ProbeSection.Created[^1] is AboutSettingsControl { IsLoaded: true },
+            var rebuiltSelector = (SelectorBar)rebuiltPage.FindName("SectionSelector");
+            CheckSelection(rebuiltSelector, syncIndex, "Rebuilt page still selects and highlights Sync");
+            Check(ProbeSection.Created.Count == sectionCount + 1 && ProbeSection.Created[^1] is SyncSettingsControl { IsLoaded: true },
                 "Rebuilt settings page creates only the remembered section");
+            var navigationScroll = FindAncestor<ScrollViewer>(rebuiltSelector);
+            Check(navigationScroll.ExtentWidth > navigationScroll.ViewportWidth, "Narrow Settings navigation supports horizontal scrolling");
+            var selected = rebuiltSelector.Items[syncIndex];
+            double selectedLeft = selected.TransformToVisual(navigationScroll).TransformPoint(new Windows.Foundation.Point(0, 0)).X;
+            Check(selectedLeft >= -1 && selectedLeft + selected.ActualWidth <= navigationScroll.ViewportWidth + 1,
+                $"Rebuilt narrow Settings scrolls the selected Sync tab into view ({selectedLeft:F1}, width {selected.ActualWidth:F1}, viewport {navigationScroll.ViewportWidth:F1})");
 
             File.WriteAllText(Path.Combine(AppContext.BaseDirectory, "result.txt"), string.Join("\r\n", _results) + "\r\n");
         }
@@ -176,6 +200,16 @@ internal sealed partial class RegressionApp : Application, IXamlMetadataProvider
         }
         finally { window?.Close(); Exit(); }
     }
+    private static T FindAncestor<T>(DependencyObject element) where T : DependencyObject
+    {
+        for (DependencyObject? ancestor = VisualTreeHelper.GetParent(element); ancestor is not null; ancestor = VisualTreeHelper.GetParent(ancestor))
+        {
+            if (ancestor is T match)
+                return match;
+        }
+        throw new InvalidOperationException($"No {typeof(T).Name} ancestor for {element.GetType().Name}.");
+    }
+
     private static async Task Settle(FrameworkElement element)
     {
         element.UpdateLayout();

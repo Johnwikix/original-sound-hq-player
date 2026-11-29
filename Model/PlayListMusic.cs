@@ -1,4 +1,4 @@
-﻿using SQLite;
+using SQLite;
 
 namespace WinUIMusicPlayer.Model
 {
@@ -13,5 +13,8 @@ namespace WinUIMusicPlayer.Model
         /// <summary>获取或设置固定版本；空值表示跟随歌曲策略。</summary>
         public int? RequestedMusicId { get; set; }
         public int Order { get; set; }
+        public string? RemoteTrackGuid { get; set; }
+        public int? RemoteSourceId { get; set; }
+        public string? RemoteAccountKey { get; set; }
     }
 }

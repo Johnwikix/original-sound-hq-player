@@ -3135,4 +3135,238 @@ SHA-256: {5}
   <data name="DspEditCorrectionCurve" xml:space="preserve">
     <value>Изменить кривую коррекции</value>
   </data>
+  <data name="PlaylistOriginLocal" xml:space="preserve">
+    <value>Создано локально</value>
+  </data>
+  <data name="PlaylistOriginFeiNiu" xml:space="preserve">
+    <value>Создано в FeiNiu Music</value>
+  </data>
+  <data name="PlaylistAccessibleName" xml:space="preserve">
+    <value>{0} ({1})</value>
+  </data>
+  <data name="FeiNiuSyncSource" xml:space="preserve">
+    <value>Подключение к FeiNiu Music</value>
+  </data>
+  <data name="FeiNiuSyncFavorites" xml:space="preserve">
+    <value>Синхронизировать избранное</value>
+  </data>
+  <data name="FeiNiuSyncPlaylists" xml:space="preserve">
+    <value>Синхронизировать плейлисты</value>
+  </data>
+  <data name="FeiNiuSyncPlayback" xml:space="preserve">
+    <value>Отправлять прослушивания</value>
+  </data>
+  <data name="FeiNiuSyncNow" xml:space="preserve">
+    <value>Синхронизировать сейчас</value>
+  </data>
+  <data name="FeiNiuSyncLoading" xml:space="preserve">
+    <value>Загрузка параметров…</value>
+  </data>
+  <data name="FeiNiuSyncNoSources" xml:space="preserve">
+    <value>Добавьте и включите FeiNiu Music в списке музыкальных источников.</value>
+  </data>
+  <data name="FeiNiuSyncOff" xml:space="preserve">
+    <value>Синхронизация выключена.</value>
+  </data>
+  <data name="FeiNiuSyncBusy" xml:space="preserve">
+    <value>Выполняется…</value>
+  </data>
+  <data name="FeiNiuSyncReady" xml:space="preserve">
+    <value>Синхронизация включена.</value>
+  </data>
+  <data name="FeiNiuSyncLastSuccess" xml:space="preserve">
+    <value>Последняя успешная синхронизация {0}</value>
+  </data>
+  <data name="FeiNiuSyncAuthentication" xml:space="preserve">
+    <value>Проверьте сохранённые данные входа в FeiNiu Music.</value>
+  </data>
+  <data name="FeiNiuSyncForbidden" xml:space="preserve">
+    <value>У текущего аккаунта нет доступа к этой операции.</value>
+  </data>
+  <data name="FeiNiuSyncAccountChanged" xml:space="preserve">
+    <value>Подключение относится к другому аккаунту FeiNiu.</value>
+  </data>
+  <data name="FeiNiuSyncConnection" xml:space="preserve">
+    <value>FeiNiu Music недоступен. Локальные изменения сохранены.</value>
+  </data>
+  <data name="FeiNiuSyncUnknown" xml:space="preserve">
+    <value>FeiNiu Music мог получить запрос. Проверьте ожидающие действия.</value>
+  </data>
+  <data name="FeiNiuSyncInvalidResponse" xml:space="preserve">
+    <value>FeiNiu Music вернул неполный или неожиданный ответ.</value>
+  </data>
+  <data name="FeiNiuSyncRejected" xml:space="preserve">
+    <value>FeiNiu Music отклонил запрос.</value>
+  </data>
+  <data name="FeiNiuSyncError" xml:space="preserve">
+    <value>Не удалось завершить синхронизацию.</value>
+  </data>
+  <data name="FeiNiuSyncLocalPlaylist" xml:space="preserve">
+    <value>Плейлист на этом устройстве</value>
+  </data>
+  <data name="FeiNiuSyncRemotePlaylist" xml:space="preserve">
+    <value>Плейлист в FeiNiu Music</value>
+  </data>
+  <data name="FeiNiuSyncBoundPlaylistName" xml:space="preserve">
+    <value>{0} (связан)</value>
+  </data>
+  <data name="FeiNiuSyncReadOnlyPlaylistName" xml:space="preserve">
+    <value>{0} (только чтение)</value>
+  </data>
+  <data name="FeiNiuSyncPublishPlaylist" xml:space="preserve">
+    <value>Опубликовать в FeiNiu</value>
+  </data>
+  <data name="FeiNiuSyncImportPlaylist" xml:space="preserve">
+    <value>Импортировать на устройство</value>
+  </data>
+  <data name="FeiNiuSyncPreviewBinding" xml:space="preserve">
+    <value>Просмотреть связь</value>
+  </data>
+  <data name="FeiNiuSyncBindingPreview" xml:space="preserve">
+    <value>На этом устройстве — {0}&#10;{1}&#10;&#10;В FeiNiu Music — {2}&#10;{3}</value>
+  </data>
+  <data name="FeiNiuSyncNoTracks" xml:space="preserve">
+    <value>Нет песен</value>
+  </data>
+  <data name="FeiNiuSyncUseCloudName" xml:space="preserve">
+    <value>Использовать имя FeiNiu «{0}»</value>
+  </data>
+  <data name="FeiNiuSyncBindPlaylist" xml:space="preserve">
+    <value>Связать эти плейлисты</value>
+  </data>
+  <data name="FeiNiuSyncDetachPlaylist" xml:space="preserve">
+    <value>Разорвать связь и сохранить оба</value>
+  </data>
+  <data name="FeiNiuSyncDeleteBoth" xml:space="preserve">
+    <value>Удалить оба плейлиста</value>
+  </data>
+  <data name="FeiNiuSyncDeleteBothConfirm" xml:space="preserve">
+    <value>Удалить «{0}» с устройства и из FeiNiu Music?</value>
+  </data>
+  <data name="FeiNiuSyncIssues" xml:space="preserve">
+    <value>Проблемы синхронизации</value>
+  </data>
+  <data name="FeiNiuSyncIssue" xml:space="preserve">
+    <value>Проблема</value>
+  </data>
+  <data name="FeiNiuSyncIssueTrack" xml:space="preserve">
+    <value>Выберите версию из этого аккаунта FeiNiu.</value>
+  </data>
+  <data name="FeiNiuSyncIssuePlaylist" xml:space="preserve">
+    <value>Плейлист изменён с обеих сторон. Выберите, какое изменение сохранить.</value>
+  </data>
+  <data name="FeiNiuSyncIssueMissing" xml:space="preserve">
+    <value>FeiNiu Music больше не показывает этот плейлист. Локальная копия доступна.</value>
+  </data>
+  <data name="FeiNiuSyncIssueUnknownCreate" xml:space="preserve">
+    <value>Плейлист FeiNiu мог быть создан. Проверьте список перед повторной попыткой.</value>
+  </data>
+  <data name="FeiNiuSyncIssueUnknownPlayback" xml:space="preserve">
+    <value>FeiNiu мог получить прослушивание. Автоматической повторной отправки не будет.</value>
+  </data>
+  <data name="FeiNiuSyncIssueGeneric" xml:space="preserve">
+    <value>Проверьте операцию перед продолжением.</value>
+  </data>
+  <data name="FeiNiuSyncKeepLocal" xml:space="preserve">
+    <value>Оставить локальную версию</value>
+  </data>
+  <data name="FeiNiuSyncUseRemote" xml:space="preserve">
+    <value>Использовать версию FeiNiu</value>
+  </data>
+  <data name="FeiNiuSyncRetryIssue" xml:space="preserve">
+    <value>Повторить операцию</value>
+  </data>
+  <data name="FeiNiuSyncTrackChoice" xml:space="preserve">
+    <value>Версия песни в FeiNiu</value>
+  </data>
+  <data name="FeiNiuSyncChooseTrack" xml:space="preserve">
+    <value>Использовать эту версию</value>
+  </data>
+  <data name="FeiNiuSyncUnavailableTrack" xml:space="preserve">
+    <value>Песня FeiNiu ожидает добавления в каталог</value>
+  </data>
+  <data name="FeiNiuSyncPlaybackCounts" xml:space="preserve">
+    <value>Прослушивания — {0} в очереди · {1} не подтверждено · {2} не отправлено</value>
+  </data>
+  <data name="FeiNiuSyncPendingPlaylistName" xml:space="preserve">
+    <value>{0} (ожидает создания)</value>
+  </data>
+  <data name="FeiNiuSyncSameName" xml:space="preserve">
+    <value>Одноимённые плейлисты</value>
+  </data>
+  <data name="FeiNiuSyncSameNameAction" xml:space="preserve">
+    <value>Синхронизировать одноимённые плейлисты</value>
+  </data>
+  <data name="FeiNiuSyncSameNameHelp" xml:space="preserve">
+    <value>Связывает плейлисты с одинаковым уникальным названием на обеих сторонах и синхронизирует их в пределах подтверждённых прав.</value>
+  </data>
+  <data name="FeiNiuSyncSameNameResult" xml:space="preserve">
+    <value>Новые пары — {0}, существующие — {1}, нужен выбор — {2}, пропущено — {3}.</value>
+  </data>
+  <data name="FeiNiuSyncSameNameEmpty" xml:space="preserve">
+    <value>Подходящих одноимённых плейлистов нет.</value>
+  </data>
+  <data name="FeiNiuSyncOtherPlaylists" xml:space="preserve">
+    <value>Управление другими плейлистами</value>
+  </data>
+  <data name="FeiNiuSyncOtherPlaylistsHelp" xml:space="preserve">
+    <value>Импортируйте, публикуйте или связывайте плейлисты вручную.</value>
+  </data>
+  <data name="FeiNiuSyncIssueSameName" xml:space="preserve">
+    <value>Есть несколько плейлистов с таким названием. Выберите два плейлиста для связи.</value>
+  </data>
+  <data name="FeiNiuSyncIssuesEmpty" xml:space="preserve">
+    <value>Нет элементов, требующих внимания.</value>
+  </data>
+  <data name="FeiNiuSyncIssuesCount" xml:space="preserve">
+    <value>Требуют внимания ({0})</value>
+  </data>
+  <data name="FeiNiuSyncChoosePlaylists" xml:space="preserve">
+    <value>Выбрать плейлисты</value>
+  </data>
+  <data name="FeiNiuSyncReviewIssue" xml:space="preserve">
+    <value>Просмотреть конфликт</value>
+  </data>
+  <data name="FeiNiuSyncNoTrackChoices" xml:space="preserve">
+    <value>Нет доступных версий трека в FeiNiu.</value>
+  </data>
+  <data name="FeiNiuSyncStatusHeading" xml:space="preserve">
+    <value>Состояние синхронизации</value>
+  </data>
+  <data name="FeiNiuSyncSetFailed" xml:space="preserve">
+    <value>Не удалось сохранить настройки синхронизации.</value>
+  </data>
+  <data name="FeiNiuSyncPlaylistSection" xml:space="preserve">
+    <value>Синхронизация плейлистов</value>
+  </data>
+  <data name="FeiNiuSyncPlaylistDisabled" xml:space="preserve">
+    <value>Включите синхронизацию, чтобы связать плейлисты.</value>
+  </data>
+  <data name="FeiNiuSyncIssueDelete" xml:space="preserve">
+    <value>FeiNiu не подтвердил, был ли удалён этот плейлист.</value>
+  </data>
+  <data name="FeiNiuSyncIssueFavorite" xml:space="preserve">
+    <value>FeiNiu не подтвердил это изменение в избранном.</value>
+  </data>
+  <data name="FeiNiuSyncPendingCount" xml:space="preserve">
+    <value>Ожидают отправки ({0})</value>
+  </data>
+  <data name="FeiNiuSyncChooseTrackAction" xml:space="preserve">
+    <value>Выбрать версию FeiNiu</value>
+  </data>
+  <data name="FeiNiuSyncSameNameAwaitingPermission" xml:space="preserve">
+    <value>Из них для {0} требуется подтверждение права на редактирование.</value>
+  </data>
+  <data name="FeiNiuSyncIssueVerification" xml:space="preserve">
+    <value>Полные права на редактирование в FeiNiu ещё не подтверждены. Проверенные изменения можно синхронизировать.</value>
+  </data>
+  <data name="SettingsSectionSync.Text" xml:space="preserve">
+    <value>Синхронизация</value>
+  </data>
+  <data name="FeiNiuSyncNoLocalPlaylists" xml:space="preserve">
+    <value>Нет доступных локальных плейлистов</value>
+  </data>
+  <data name="FeiNiuSyncNoRemotePlaylists" xml:space="preserve">
+    <value>Нет доступных плейлистов FeiNiu Music</value>
+  </data>
 </root>

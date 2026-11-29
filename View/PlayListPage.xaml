@@ -173,6 +173,7 @@
                             <Grid
                                 Width="170"
                                 Height="200"
+                                AutomationProperties.Name="{x:Bind tools:PlaylistPresentation.AccessibleName(Name, CreationOrigin), Mode=OneWay}"
                                 HorizontalAlignment="Center"
                                 VerticalAlignment="Center"
                                 PointerEntered="OnCoverPointerEntered"
@@ -279,9 +280,19 @@
                                     Width="160"
                                     Margin="0,6,0,6"
                                     HorizontalAlignment="Center"
-                                    ColumnDefinitions="*,Auto">
-                                    <TextBlock
+                                    ColumnDefinitions="Auto,*,Auto">
+                                    <FontIcon
                                         Grid.Column="0"
+                                        Margin="0,0,5,0"
+                                        VerticalAlignment="Center"
+                                        AutomationProperties.AccessibilityView="Raw"
+                                        FontFamily="{ThemeResource SymbolThemeFontFamily}"
+                                        FontSize="14"
+                                        Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                                        Glyph="{x:Bind tools:PlaylistPresentation.OriginGlyph(CreationOrigin), Mode=OneWay}"
+                                        ToolTipService.ToolTip="{x:Bind tools:PlaylistPresentation.OriginText(CreationOrigin), Mode=OneWay}" />
+                                    <TextBlock
+                                        Grid.Column="1"
                                         Margin="0,0,6,0"
                                         VerticalAlignment="Center"
                                         FontWeight="SemiBold"
@@ -290,7 +301,7 @@
                                         TextAlignment="Left"
                                         TextTrimming="CharacterEllipsis" />
                                     <TextBlock
-                                        Grid.Column="1"
+                                        Grid.Column="2"
                                         VerticalAlignment="Center"
                                         FontSize="12"
                                         Foreground="{ThemeResource TextFillColorSecondaryBrush}"

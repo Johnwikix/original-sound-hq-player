@@ -34,12 +34,15 @@ namespace WinUIMusicPlayer.Model
         public int? RequestedMusicId { get; set; }
         public Music Music { get; set; } = new(1, "");
         public int PlayListOrder { get; set; }
+        public bool IsUnavailable { get; set; }
     }
     public sealed record PlaylistLink(int MusicId, int PlayListId, int Order)
     {
         public int Id { get; init; }
         public int SongId { get; init; }
         public int? RequestedMusicId { get; init; }
+        public string? RemoteTrackGuid { get; init; }
+        public int? RemoteSourceId { get; init; }
     }
     public static partial class AppData { public static List<PlaylistLink> AllPlayListMusics { get; } = []; }
 }

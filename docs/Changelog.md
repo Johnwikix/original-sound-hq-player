@@ -1,3 +1,22 @@
+## 2026-11-29 整理同步设置和歌单选择
+
+- `SettingsPage` 将同步放在关于左侧，按飞牛音乐和 Last.fm 分组显示相关设置。
+- `FeiNiuSyncSettingsControl` 显示当前选定的连接，只有一个连接时也可查看其名称。
+- `FeiNiuPlaylistSettingsDialogContent` 和其他飞牛选择对话框在有选项时默认选择首项，固定下拉框的布局宽度。
+
+## 2026-11-29 独立飞牛音乐设置和多连接同步
+
+- `SettingsPage`、`FeiNiuSyncSettingsControl` 在设置中独立显示飞牛音乐。同步开关即时保存，待处理项按类型显示相应操作。
+- `FeiNiuSyncService` 支持多个飞牛连接及一键同步同名歌单。唯一同名自动配对并按已确认权限同步，重名歧义待选。
+- `LibraryDatabaseMigration` 将曲库升级到 v11。已有飞牛连接默认启用同步，原先显式保存的同步开关保留。
+- `FeiNiuPlaybackBridge` 按连接核验真实曲目版本，同一播放会话对同一已验证的飞牛账号只上报一次。
+
+## 2026-11-29 支持飞牛音乐收藏、歌单和播放同步
+
+- `FeiNiuSyncService` 将收藏与可同步歌单关联到选定的飞牛账号，同组具有有效飞牛版本的歌曲可同步并上报实际播放。
+- `FeiNiuSyncSettingsControl` 提供独立开关、写入前预览、歌单配对和待处理操作，存量用户的同步默认关闭。
+- `PlayListPage`、`PlaylistDetailControl` 和歌单选择菜单显示持久化的本地或飞牛创建来源，同名的云端歌单不作为 M3U 自动合入目标。
+
 ## 2026-11-29 在系统任务栏显示播放进度
 
 - `MainWindow`、`TaskbarHelper` 将当前曲目的进度同步到 Windows 任务栏应用图标，暂停时保留进度，停止或播完时清除。

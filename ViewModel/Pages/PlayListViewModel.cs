@@ -254,7 +254,8 @@ namespace WinUIMusicPlayer.ViewModel
             if (!AppViewModel.CanStartPlayback) return;
             if (playList is null) return;
             var items = MusicDatabaseService.GetMusicByPlayListIdFromMem(playList.Id, AppViewModel.SearchText, AppViewModel.State.Browse.SourceFilterId);
-            if (items.Count > 0) await MusicCommands.PlayPlaylistEntryAsync(items[0], playlistItems: items);
+            var first = items.FirstOrDefault(static item => !item.IsUnavailable);
+            if (first is not null) await MusicCommands.PlayPlaylistEntryAsync(first, playlistItems: items);
         }
     }
 }

@@ -25,8 +25,10 @@ public sealed class RemotePlaybackService(WebDavLibraryService library, RemoteAu
     private Task _monitor = Task.CompletedTask;
     private Guid _sessionId;
     private long _generation, _sessionGeneration, _intentVersion, _seekId;
+    private long _playbackOccurrence;
     private long _failedPositionMs, _startPositionMs;
     private bool _intent = true, _active, _needsRestart, _holdFailedProgress;
+    private bool _canResumeOccurrence, _resumedOccurrence;
     private Snapshot? _snapshot;
     private Music? _music;
     private sealed record Snapshot(ProgressSnapshot Progress);
@@ -47,20 +49,23 @@ public sealed class RemotePlaybackService(WebDavLibraryService library, RemoteAu
     {
         lock (_gate)
         {
-            _startPositionMs = resumeInterrupted && _needsRestart && ReferenceEquals(_music, music)
-                ? _failedPositionMs : 0;
+            _resumedOccurrence = resumeInterrupted && _needsRestart && _canResumeOccurrence &&
+                (ReferenceEquals(_music, music) || (music.Id > 0 && _music?.Id == music.Id));
+            _startPositionMs = _resumedOccurrence ? _failedPositionMs : 0;
             long totalMs = _snapshot?.Progress.TotalMs ?? (long)music.Duration.TotalMilliseconds;
             _music = music;
             _failedPositionMs = 0;
             _active = true;
             _needsRestart = false;
             _holdFailedProgress = false;
+            _canResumeOccurrence = false;
             _intent = true;
             _intentVersion++;
             long generation = ++_generation;
+            if (!_resumedOccurrence) _playbackOccurrence = generation;
             _snapshot = _startPositionMs > 0
                 ? new(new ProgressSnapshot(0, -generation, _startPositionMs, Math.Max(0, totalMs),
-                    Stopwatch.GetTimestamp(), false)) : null;
+                    Stopwatch.GetTimestamp(), false, PlaybackId: _playbackOccurrence)) : null;
             return generation;
         }
     }
@@ -229,7 +234,8 @@ public sealed class RemotePlaybackService(WebDavLibraryService library, RemoteAu
                         positionMs = Math.Max(positionMs, lastProgress.Progress.CurrentMs);
                     _snapshot = new(new ProgressSnapshot(0, -generation, positionMs, reply.DurationMs ?? 0,
                         Stopwatch.GetTimestamp(), reply.Phase == StreamPhase.Playing, reply.SeekId,
-                        double.IsFinite(reply.PlaybackRate) ? Math.Clamp(reply.PlaybackRate, 0.25, 5) : 1));
+                        double.IsFinite(reply.PlaybackRate) ? Math.Clamp(reply.PlaybackRate, 0.25, 5) : 1,
+                        PlaybackId: _playbackOccurrence));
                 }
                 // Opening and initial buffering can report the descriptor's hint before the decoder is ready.
                 bool canSeek = reply.CanSeek && _bridge?.CanSeek == true &&
@@ -264,7 +270,7 @@ public sealed class RemotePlaybackService(WebDavLibraryService library, RemoteAu
                                 statistics.StartSession(music);
                                 started = true;
                                 countStart = true;
-                                if (GetProgress() is { } confirmed) PlaybackStarted?.Invoke(music, confirmed, _startPositionMs > 0);
+                                if (GetProgress() is { } confirmed) PlaybackStarted?.Invoke(music, confirmed, _resumedOccurrence);
                             }
                             state.StartProgressTimer();
                         }
@@ -303,6 +309,7 @@ public sealed class RemotePlaybackService(WebDavLibraryService library, RemoteAu
             _failedPositionMs = Math.Max(0, _snapshot?.Progress.CurrentMs ?? _startPositionMs);
             _intent = false;
             _needsRestart = true;
+            _canResumeOccurrence = true;
         }
         if (sourceUnavailable) library.ReportSourceFailure(music.SourceId);
         logger.LogWarning("Remote playback failed: {Code}", code);
@@ -340,6 +347,7 @@ public sealed class RemotePlaybackService(WebDavLibraryService library, RemoteAu
                 _failedPositionMs = Math.Max(_failedPositionMs, _snapshot?.Progress.CurrentMs ?? 0);
                 _needsRestart = true;
                 _holdFailedProgress = true;
+                _canResumeOccurrence = true;
                 if (_snapshot is { } last)
                     _snapshot = new(last.Progress with { Playing = false, Timestamp = Stopwatch.GetTimestamp() });
             }
@@ -348,6 +356,7 @@ public sealed class RemotePlaybackService(WebDavLibraryService library, RemoteAu
                 _failedPositionMs = 0;
                 _needsRestart = false;
                 _holdFailedProgress = false;
+                _canResumeOccurrence = false;
                 _snapshot = null;
             }
             generation = ++_generation;

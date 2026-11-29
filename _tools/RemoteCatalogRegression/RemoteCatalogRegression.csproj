@@ -14,6 +14,7 @@
     <Compile Include="../../Model/WebDavSource.cs;../../Model/Music.cs;../../Model/AdditionalMusicMetadata.cs;../../Model/SongRecord.cs;../../Model/LyricsDocument.cs" />
     <Compile Include="../../Services/MusicDatabaseService.RemoteCatalog.cs;../../Services/MusicMetadataStorage.cs;../../Services/LibraryDatabaseMigration.cs" />
     <Compile Include="../../Services/RemoteSources/*.cs" />
+    <Compile Include="../../Services/FeiNiuSync/FeiNiuPlaybackProgress.cs" />
     <Compile Include="../../Services/WebDav/WebDavTransport.cs;../../Services/WebDav/WebDavCertificates.cs" />
     <Compile Include="../../Services/WebDav/RemoteReadSession.cs;../../Services/WebDav/RemoteResourceVersion.cs;../../Services/WebDav/RemoteAudioCache.cs;../../Services/WebDav/WebDavCachePaths.cs;../../Services/WebDav/WebDavPlaybackBridge.cs;../../Services/WebDav/WebDavReadFailure.cs" />
     <Compile Include="../SongVersionRegression/Stubs.cs" Link="CommandStubs.cs" />

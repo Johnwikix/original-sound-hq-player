@@ -1,0 +1,34 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net11.0-windows10.0.26100.0</TargetFramework>
+    <TargetPlatformMinVersion>10.0.19041.0</TargetPlatformMinVersion>
+    <UseWinUI>true</UseWinUI>
+    <WindowsPackageType>None</WindowsPackageType>
+    <WindowsAppSDKSelfContained>true</WindowsAppSDKSelfContained>
+    <RuntimeIdentifier>win-x64</RuntimeIdentifier>
+    <PlatformTarget>x64</PlatformTarget>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <NuGetAudit>false</NuGetAudit>
+    <DefineConstants>$(DefineConstants);DISABLE_XAML_GENERATED_MAIN</DefineConstants>
+  </PropertyGroup>
+  <ItemGroup>
+    <Page Include="../../View/SubView/Settings/FeiNiuSyncSettingsControl.xaml" Link="Views/FeiNiuSyncSettingsControl.xaml" />
+    <Page Include="../../View/SubView/Settings/FeiNiuPlaylistSettingsDialogContent.xaml" Link="Views/FeiNiuPlaylistSettingsDialogContent.xaml" />
+    <Compile Include="../../View/SubView/Settings/FeiNiuSyncSettingsControl.xaml.cs;../../View/SubView/Settings/FeiNiuPlaylistSettingsDialogContent.xaml.cs" />
+    <Compile Include="../../ViewModel/Pages/FeiNiuSyncViewModel.cs;../../Utils/PlaylistPresentation.cs" />
+    <Page Include="../../View/SubView/Settings/SyncSettingsControl.xaml" Link="Views/SyncSettingsControl.xaml" />
+    <Page Include="../../View/SubView/Settings/LastFmSettingsControl.xaml" Link="Views/LastFmSettingsControl.xaml" />
+    <Compile Include="../../View/SubView/Settings/SyncSettingsControl.xaml.cs;../../View/SubView/Settings/LastFmSettingsControl.xaml.cs" />
+    <Page Include="../../Style/SettingsStyle.xaml" Link="Style/SettingsStyle.xaml" />
+    <None Include="../../Strings/zh-CN/Resources.resw" Link="Fixtures/CombinedResources.resw" CopyToOutputDirectory="Always" />
+    <PackageReference Include="Microsoft.WindowsAppSDK" Version="2.7.0" />
+    <PackageReference Include="Microsoft.Windows.CsWinRT" Version="2.3.2-prerelease.261026.1-nogcpressure" />
+    <PackageReference Include="CommunityToolkit.WinUI.Controls.Primitives" Version="8.2.251219" />
+    <PackageReference Include="CommunityToolkit.WinUI.Controls.SettingsControls" Version="8.2.251219" />
+    <PackageReference Include="CommunityToolkit.Mvvm" Version="8.4.2" />
+    <PackageReference Include="Microsoft.Extensions.DependencyInjection" Version="10.0.13" />
+    <PackageReference Include="Microsoft.Extensions.Logging.Abstractions" Version="10.0.13" />
+  </ItemGroup>
+</Project>

@@ -62,6 +62,17 @@ namespace WinUIMusicPlayer.ViewModel
 }
 namespace WinUIMusicPlayer.Utils
 {
+    public static class ToolUtils
+    {
+        public static string GetString(string key) => key switch
+        {
+            "PlaylistOriginLocal" => "Created locally",
+            "PlaylistOriginFeiNiu" => "Created in FeiNiu Music",
+            "PlaylistAccessibleName" => "{0} ({1})",
+            _ => throw new System.ArgumentException(nameof(key))
+        };
+    }
+
     public static class BindUtils
     {
         public static Visibility BoolToVisibilityConverter(bool value) => value ? Visibility.Visible : Visibility.Collapsed;

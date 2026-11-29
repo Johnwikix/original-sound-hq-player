@@ -1,8 +1,10 @@
 ﻿using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Controls;
 using System.Collections.Generic;
 using System.Windows.Input;
 using WinUIMusicPlayer.Model;
+using WinUIMusicPlayer.Utils;
 using ZLinq;
 
 namespace WinUIMusicPlayer.Extensions
@@ -82,13 +84,21 @@ namespace WinUIMusicPlayer.Extensions
             }
 
             // 处理普通菜单项
-            return new MenuFlyoutItem
+            var item = new MenuFlyoutItem
             {
                 Text = model.Title,
                 Command = model.Command,
                 CommandParameter = model.Tag,
                 IsEnabled = model.IsEnabled
             };
+            if (model.PlaylistOrigin is { } origin) ApplyPlaylistOrigin(item, origin);
+            return item;
+        }
+
+        internal static void ApplyPlaylistOrigin(MenuFlyoutItem item, PlaylistCreationOrigin origin)
+        {
+            item.Icon = new FontIcon { Glyph = PlaylistPresentation.OriginGlyph(origin) };
+            AutomationProperties.SetName(item, PlaylistPresentation.AccessibleName(item.Text, origin));
         }
     }
 }
