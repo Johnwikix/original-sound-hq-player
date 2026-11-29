@@ -37,6 +37,8 @@
                         <ComboBox
                             x:Name="FirstLyricsFormat"
                             MinWidth="86"
+                            DropDownClosed="OnPriorityDropDownClosed"
+                            DropDownOpened="OnPriorityDropDownOpened"
                             AutomationProperties.Name="{x:Bind tool:ToolUtils.GetString('LyricsPriorityFirst')}"
                             ItemsSource="{x:Bind ViewModel.LyricsFormatOptions}"
                             SelectedIndex="{x:Bind ViewModel.FirstLyricsFormatIndex, Mode=TwoWay}" />
@@ -47,6 +49,8 @@
                         <ComboBox
                             x:Name="SecondLyricsFormat"
                             MinWidth="86"
+                            DropDownClosed="OnPriorityDropDownClosed"
+                            DropDownOpened="OnPriorityDropDownOpened"
                             AutomationProperties.Name="{x:Bind tool:ToolUtils.GetString('LyricsPrioritySecond')}"
                             ItemsSource="{x:Bind ViewModel.LyricsFormatOptions}"
                             SelectedIndex="{x:Bind ViewModel.SecondLyricsFormatIndex, Mode=TwoWay}" />
@@ -57,6 +61,8 @@
                         <ComboBox
                             x:Name="ThirdLyricsFormat"
                             MinWidth="86"
+                            DropDownClosed="OnPriorityDropDownClosed"
+                            DropDownOpened="OnPriorityDropDownOpened"
                             AutomationProperties.Name="{x:Bind tool:ToolUtils.GetString('LyricsPriorityThird')}"
                             ItemsSource="{x:Bind ViewModel.LyricsFormatOptions}"
                             SelectedIndex="{x:Bind ViewModel.ThirdLyricsFormatIndex, Mode=TwoWay}" />
@@ -67,6 +73,8 @@
                         <ComboBox
                             x:Name="FourthLyricsFormat"
                             MinWidth="86"
+                            DropDownClosed="OnPriorityDropDownClosed"
+                            DropDownOpened="OnPriorityDropDownOpened"
                             AutomationProperties.Name="{x:Bind tool:ToolUtils.GetString('LyricsPriorityFourth')}"
                             ItemsSource="{x:Bind ViewModel.LyricsFormatOptions}"
                             SelectedIndex="{x:Bind ViewModel.FourthLyricsFormatIndex, Mode=TwoWay}" />
@@ -77,16 +85,17 @@
                     <controls:WrapPanel
                         x:Name="LyricsSourceOrderPanel"
                         VerticalAlignment="Center"
-                        HorizontalSpacing="8"
                         Orientation="Horizontal"
                         VerticalSpacing="8">
                         <ComboBox
                             x:Name="FirstLyricsSource"
                             MinWidth="86"
+                            DropDownClosed="OnPriorityDropDownClosed"
+                            DropDownOpened="OnPriorityDropDownOpened"
                             AutomationProperties.Name="{x:Bind tool:ToolUtils.GetString('LyricsPriorityFirst')}"
                             ItemsSource="{x:Bind ViewModel.LyricsSourceOptions}"
                             SelectedIndex="{x:Bind ViewModel.FirstLyricsSourceIndex, Mode=TwoWay}" />
-                        <StackPanel Orientation="Horizontal" Spacing="8">
+                        <StackPanel Margin="8,0,0,0" Orientation="Horizontal" Spacing="8">
                             <TextBlock
                                 VerticalAlignment="Center"
                                 AutomationProperties.AccessibilityView="Raw"
@@ -95,11 +104,13 @@
                             <ComboBox
                                 x:Name="SecondLyricsSource"
                                 MinWidth="86"
+                                DropDownClosed="OnPriorityDropDownClosed"
+                                DropDownOpened="OnPriorityDropDownOpened"
                                 AutomationProperties.Name="{x:Bind tool:ToolUtils.GetString('LyricsPrioritySecond')}"
                                 ItemsSource="{x:Bind ViewModel.LyricsSourceOptions}"
                                 SelectedIndex="{x:Bind ViewModel.SecondLyricsSourceIndex, Mode=TwoWay}" />
                         </StackPanel>
-                        <StackPanel Orientation="Horizontal" Spacing="8">
+                        <StackPanel Margin="8,0,0,0" Orientation="Horizontal" Spacing="8">
                             <TextBlock
                                 VerticalAlignment="Center"
                                 AutomationProperties.AccessibilityView="Raw"
@@ -108,11 +119,13 @@
                             <ComboBox
                                 x:Name="ThirdLyricsSource"
                                 MinWidth="86"
+                                DropDownClosed="OnPriorityDropDownClosed"
+                                DropDownOpened="OnPriorityDropDownOpened"
                                 AutomationProperties.Name="{x:Bind tool:ToolUtils.GetString('LyricsPriorityThird')}"
                                 ItemsSource="{x:Bind ViewModel.LyricsSourceOptions}"
                                 SelectedIndex="{x:Bind ViewModel.ThirdLyricsSourceIndex, Mode=TwoWay}" />
                         </StackPanel>
-                        <StackPanel Orientation="Horizontal" Spacing="8">
+                        <StackPanel Margin="8,0,0,0" Orientation="Horizontal" Spacing="8">
                             <TextBlock
                                 VerticalAlignment="Center"
                                 AutomationProperties.AccessibilityView="Raw"
@@ -121,6 +134,8 @@
                             <ComboBox
                                 x:Name="FourthLyricsSource"
                                 MinWidth="86"
+                                DropDownClosed="OnPriorityDropDownClosed"
+                                DropDownOpened="OnPriorityDropDownOpened"
                                 AutomationProperties.Name="{x:Bind tool:ToolUtils.GetString('LyricsPriorityFourth')}"
                                 ItemsSource="{x:Bind ViewModel.LyricsSourceOptions}"
                                 SelectedIndex="{x:Bind ViewModel.FourthLyricsSourceIndex, Mode=TwoWay}" />

@@ -18,6 +18,18 @@ namespace WinUIMusicPlayer.View.SubView.Settings
             DataContext = this;
         }
 
+        private void OnPriorityDropDownOpened(object sender, object args)
+        {
+            var comboBox = (ComboBox)sender;
+            // WinUI clears the displayed selection before laying out the open dropdown.
+            comboBox.Width = comboBox.ActualWidth;
+        }
+
+        private void OnPriorityDropDownClosed(object sender, object args)
+        {
+            ((ComboBox)sender).ClearValue(WidthProperty);
+        }
+
         private void OnLyricsSourcePrioritySizeChanged(object sender, SizeChangedEventArgs args)
         {
             if (args.PreviousSize.Width == args.NewSize.Width) return;
