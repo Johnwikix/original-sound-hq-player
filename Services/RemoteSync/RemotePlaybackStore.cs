@@ -4,14 +4,12 @@ using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using SQLite;
-using WinUIMusicPlayer.Services.RemoteSources;
 
 namespace WinUIMusicPlayer.Services.RemoteSync;
 
 internal enum RemotePlaybackDelivery { Ready, Sending, Uncertain, Reported, Unsent }
 
 internal sealed record RemotePlaybackTarget(RemoteSyncSettings Settings, string TrackGuid);
-internal sealed record RemotePlaybackResolution(IReadOnlyList<RemotePlaybackTarget> Targets, IReadOnlyList<int> ChoiceSourceIds);
 
 internal sealed class RemotePlaybackEvent
 {
@@ -33,6 +31,7 @@ internal sealed class RemotePlaybackEvent
 
 internal static class RemotePlaybackStore
 {
+    private const long DispatchWindowMilliseconds = 45_000;
     private const long RetentionMilliseconds = 30L * 24 * 60 * 60 * 1000;
 
     internal static void Initialize(SQLiteConnection db)
@@ -64,41 +63,36 @@ internal static class RemotePlaybackStore
             """);
     }
 
-    internal static async Task<RemotePlaybackResolution> ResolveTargetsAsync(SQLiteAsyncConnection db,
+    internal static async Task<IReadOnlyList<RemotePlaybackTarget>> ResolveTargetsAsync(SQLiteAsyncConnection db,
         IReadOnlyList<RemoteSyncSettings> connections, int actualSourceId, int musicId, CancellationToken token)
     {
+        token.ThrowIfCancellationRequested();
+        int songId = await RemoteTrackEligibility.ReadSongIdAsync(db, musicId).ConfigureAwait(false);
+        if (songId <= 0) return [];
         var targets = new List<RemotePlaybackTarget>();
-        List<int>? choiceSourceIds = null;
         var accounts = connections.Where(settings => settings is { PlaybackEnabled: true, SourceId: > 0, AccountKey.Length: > 0 })
             .OrderByDescending(settings => settings.SourceId == actualSourceId).ThenBy(settings => settings.SourceId)
             .GroupBy(settings => settings.AccountKey, StringComparer.Ordinal);
         foreach (var account in accounts)
         {
             token.ThrowIfCancellationRequested();
-            RemotePlaybackTarget? target = null;
+            RemoteTrackCandidate? best = null;
+            RemoteSyncSettings? route = null;
             foreach (var settings in account)
             {
-                string? guid = await RemoteTrackEligibility.ResolveMusicAsync(db, settings, musicId, preferActual: true, token)
+                var (candidate, hasPreference) = await RemoteTrackEligibility.ResolveCandidateAsync(db, settings, songId, musicId, token)
                     .ConfigureAwait(false);
-                if (guid is null) continue;
-                target = new(settings, guid);
-                break;
+                if (candidate is null) continue;
+                if (hasPreference || best is null || RemoteTrackEligibility.CompareQuality(candidate, best) < 0)
+                {
+                    best = candidate;
+                    route = settings;
+                }
+                if (hasPreference) break;
             }
-            if (target is not null)
-            {
-                targets.Add(target);
-                continue;
-            }
-            // An alias that can report for the same verified account already resolves its playback target.
-            bool choiceAdded = false;
-            foreach (var settings in account)
-                choiceAdded |= await RecordTargetChoiceAsync(db, settings, musicId, token).ConfigureAwait(false);
-            if (!choiceAdded) continue;
-            // Aliases share the pending choice. Refresh their status without a library reconciliation.
-            choiceSourceIds ??= [];
-            foreach (var settings in account) choiceSourceIds.Add(settings.SourceId);
+            if (best is not null && route is not null) targets.Add(new(route, best.TrackGuid));
         }
-        return new(targets, choiceSourceIds is null ? Array.Empty<int>() : choiceSourceIds);
+        return targets;
     }
 
     internal static string EventKey(string occurrenceId, string accountKey) => occurrenceId + ":" + accountKey;
@@ -111,7 +105,7 @@ internal static class RemotePlaybackStore
             (EventId, RunId, SourceId, AccountKey, ConfigurationRevision, MusicId, TrackGuid, OccurredAt, EnqueuedAt, Delivery,
                 DurationMs, PlayedMs, PositionMs, PlaySessionId)
             SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ? FROM RemoteSyncSource
-            WHERE SourceId=? AND AccountKey=? AND Revision=? AND PlaybackEnabled=1
+            WHERE SourceId=? AND AccountKey=? AND PlaybackRevision=? AND PlaybackEnabled=1
             """, play.EventId, play.RunId, play.SourceId, play.AccountKey, play.ConfigurationRevision,
             play.MusicId, play.TrackGuid, play.OccurredAt, play.EnqueuedAt, RemotePlaybackDelivery.Ready,
             play.DurationMs, play.PlayedMs, play.PositionMs, play.PlaySessionId,
@@ -119,46 +113,8 @@ internal static class RemotePlaybackStore
         return added != 0;
     }
 
-    internal static async Task<bool> RecordTargetChoiceAsync(SQLiteAsyncConnection db, RemoteSyncSettings settings,
-        int musicId, CancellationToken token)
-    {
-        token.ThrowIfCancellationRequested();
-        int songId = await db.ExecuteScalarAsync<int>("SELECT SongId FROM Music WHERE Id=? AND IsMissing=0 AND IsDetached=0", musicId)
-            .ConfigureAwait(false);
-        if (songId <= 0) return false;
-        var candidates = await RemoteTrackEligibility.ReadSongAsync(db, settings.SourceId, songId).ConfigureAwait(false);
-        if (candidates.Count < 2 || candidates.Exists(candidate => candidate.MusicId == musicId)) return false;
-
-        bool added = false;
-        string scope = RemoteSyncStore.Scope(settings);
-        await db.RunInTransactionAsync(connection =>
-        {
-            token.ThrowIfCancellationRequested();
-            if (!IsCurrent(connection, settings) ||
-                connection.ExecuteScalar<int>("SELECT SongId FROM Music WHERE Id=? AND IsMissing=0 AND IsDetached=0", musicId) != songId)
-                return;
-
-            string? selected = connection.ExecuteScalar<string?>("SELECT TrackGuid FROM RemoteSyncTrackSelection WHERE AccountKey=? AND SongId=?",
-                scope, songId);
-            if (!string.IsNullOrEmpty(selected) && RemoteTrackEligibility.IsEligible(connection, settings.SourceId, selected, songId)) return;
-
-            int eligibleCount = 0;
-            foreach (var candidate in candidates)
-            {
-                if (!RemoteTrackEligibility.IsEligible(connection, settings.SourceId, candidate.TrackGuid, songId)) continue;
-                if (++eligibleCount < 2) continue;
-                added = connection.Execute("""
-                    INSERT OR IGNORE INTO RemoteSyncOperation(AccountKey,Kind,LocalId,ItemKey,Title,Conflict)
-                    VALUES(?,'TrackChoice',?,'',?,1)
-                    """, scope, songId, candidate.Title) != 0;
-                return;
-            }
-        }).ConfigureAwait(false);
-        return added;
-    }
-
     internal static async Task<RemotePlaybackEvent?> ClaimAsync(SQLiteAsyncConnection db, RemoteSyncSettings settings,
-        string runId, long now, RemoteSyncCapabilities capabilities, CancellationToken token)
+        string runId, long now, CancellationToken token)
     {
         token.ThrowIfCancellationRequested();
         RemotePlaybackEvent? sending = null;
@@ -173,11 +129,9 @@ internal static class RemotePlaybackStore
             connection.Execute("""
                 UPDATE RemoteSyncPlaybackOutbox SET Delivery=?
                 WHERE SourceId=? AND AccountKey=? AND Delivery=? AND
-                    ((?=0 AND RunId<>?) OR ConfigurationRevision<>? OR
-                     CASE WHEN ?=1 THEN OccurredAt ELSE EnqueuedAt END<? OR OccurredAt>? OR EnqueuedAt>?)
+                    (RunId<>? OR ConfigurationRevision<>? OR EnqueuedAt<? OR OccurredAt>? OR EnqueuedAt>?)
                 """, RemotePlaybackDelivery.Unsent, settings.SourceId, settings.AccountKey, RemotePlaybackDelivery.Ready,
-                capabilities.SupportsHistoricalPlayback, runId, settings.Revision, capabilities.SupportsHistoricalPlayback,
-                now - capabilities.PlaybackDispatchWindowMs, now, now);
+                runId, settings.PlaybackRevision, now - DispatchWindowMilliseconds, now, now);
             connection.Execute("""
                 DELETE FROM RemoteSyncPlaybackOutbox
                 WHERE SourceId=? AND AccountKey=? AND Delivery IN (?,?) AND EnqueuedAt<?
@@ -196,7 +150,7 @@ internal static class RemotePlaybackStore
                     connection.Execute("UPDATE RemoteSyncPlaybackOutbox SET Delivery=? WHERE EventId=?", RemotePlaybackDelivery.Unsent, play.EventId);
                     continue;
                 }
-                connection.Execute("UPDATE RemoteSyncPlaybackOutbox SET Delivery=?,RunId=? WHERE EventId=?", RemotePlaybackDelivery.Sending, runId, play.EventId);
+                connection.Execute("UPDATE RemoteSyncPlaybackOutbox SET Delivery=? WHERE EventId=?", RemotePlaybackDelivery.Sending, play.EventId);
                 sending = play;
                 return;
             }
@@ -205,8 +159,8 @@ internal static class RemotePlaybackStore
     }
 
     private static bool IsCurrent(SQLiteConnection db, RemoteSyncSettings settings) => db.ExecuteScalar<int>("""
-        SELECT COUNT(*) FROM RemoteSyncSource WHERE SourceId=? AND AccountKey=? AND Revision=? AND PlaybackEnabled=1
-        """, settings.SourceId, settings.AccountKey, settings.Revision) == 1;
+        SELECT COUNT(*) FROM RemoteSyncSource WHERE SourceId=? AND AccountKey=? AND PlaybackRevision=? AND PlaybackEnabled=1
+        """, settings.SourceId, settings.AccountKey, settings.PlaybackRevision) == 1;
 
     internal static Task FinishAsync(SQLiteAsyncConnection db, string id, RemotePlaybackDelivery delivery) =>
         db.ExecuteAsync("UPDATE RemoteSyncPlaybackOutbox SET Delivery=? WHERE EventId=? AND Delivery=?",

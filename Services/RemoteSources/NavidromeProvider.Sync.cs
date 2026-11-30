@@ -10,9 +10,7 @@ namespace WinUIMusicPlayer.Services.RemoteSources;
 
 internal sealed partial class NavidromeProvider
 {
-    public RemoteSyncCapabilities Capabilities { get; } = new(255, false, false,
-        RemotePlaylistRemoveMode.ByIndex, RemotePlaybackTriggerMode.ListeningThreshold,
-        14L * 24 * 60 * 60 * 1000, SupportsNowPlaying: true, SupportsHistoricalPlayback: true);
+    public RemoteSyncCapabilities Capabilities { get; } = new(255, false, false, RemotePlaylistRemoveMode.ByIndex);
 
     public RemoteSyncException ClassifyConnectionFailure(WebDavException error) => RemoteSyncHttp.Classify(error);
 
@@ -21,7 +19,7 @@ internal sealed partial class NavidromeProvider
         await ReadSyncAsync(session, "ping", "", static _ => true, token).ConfigureAwait(false);
         string username = await ReadSyncAsync(session, "getUser", "&username=" + CatalogJson.Escape(session.UserName),
             static response => response.Property("user").RequiredId("username"), token).ConfigureAwait(false);
-        string root = session.Root.GetLeftPart(UriPartial.Path).TrimEnd('/').ToLowerInvariant();
+        string root = session.Root.GetLeftPart(UriPartial.Path).TrimEnd('/');
         return new(Kind, root, username);
     }
 
@@ -133,12 +131,6 @@ internal sealed partial class NavidromeProvider
         await VerifySyncAccountAsync(session, expectedAccountKey, token).ConfigureAwait(false);
         await WriteSyncAsync(session, "scrobble", SyncIdParameter(report.TrackGuid) +
             "&time=" + CatalogJson.Number(report.OccurredAt) + "&submission=true", token).ConfigureAwait(false);
-    }
-
-    public async Task ReportNowPlayingAsync(CatalogSession session, string expectedAccountKey, string trackGuid, CancellationToken token)
-    {
-        await VerifySyncAccountAsync(session, expectedAccountKey, token).ConfigureAwait(false);
-        await WriteSyncAsync(session, "scrobble", SyncIdParameter(trackGuid) + "&submission=false", token).ConfigureAwait(false);
     }
 
     private async Task<RemoteAccountIdentity> VerifySyncAccountAsync(CatalogSession session, string? expectedAccountKey, CancellationToken token)

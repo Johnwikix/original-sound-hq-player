@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
@@ -18,11 +19,13 @@ public sealed partial class RemoteSyncService
         token = linked.Token;
         var worker = await GetWorkerAsync(sourceId, token).ConfigureAwait(false);
         await worker.Gate.WaitAsync(token).ConfigureAwait(false);
-        RemoteSameNameSyncResult result;
+        lock (_lifecycle) worker.ActiveRun = linked;
+        SyncRun? run = null;
         SemaphoreSlim? acquiredAccountGate = null;
         try
         {
-            var run = await OpenSyncRunAsync(worker, token).ConfigureAwait(false);
+            Publish(worker, status => status with { IsBusy = true });
+            run = (await OpenSyncRunAsync(worker, token).ConfigureAwait(false)) with { IsManual = true };
             var accountGate = GetAccountGate(run.Settings.AccountKey);
             await accountGate.WaitAsync(token).ConfigureAwait(false);
             acquiredAccountGate = accountGate;
@@ -34,14 +37,18 @@ public sealed partial class RemoteSyncService
                 .ToLookup(playlist => playlist.Name, StringComparer.Ordinal);
             var remoteById = remote.ToDictionary(playlist => playlist.Guid, StringComparer.Ordinal);
             int paired = 0, alreadyPaired = 0, needsChoice = 0, skipped = 0, awaitingPermission = 0;
+            List<(PlayList Local, RemoteSyncPlaylistBinding Binding)> writable = [];
             await InTransactionAsync(run, db =>
             {
                 var local = db.Query<PlayList>("SELECT * FROM PlayList");
                 var localById = local.ToDictionary(playlist => playlist.Id);
-                var bindings = db.Query<RemoteSyncPlaylistBinding>("SELECT * FROM RemoteSyncPlaylistBinding");
-                var scopeBindings = bindings.Where(binding => binding.AccountKey == run.Scope).ToArray();
+                var scopeBindings = db.Query<RemoteSyncPlaylistBinding>("SELECT * FROM RemoteSyncPlaylistBinding WHERE AccountKey=?", run.Scope);
+                var createOperations = db.Query<RemoteSyncOperation>("""
+                    SELECT LocalId FROM RemoteSyncOperation WHERE AccountKey=? AND Kind='Create'
+                    """, run.Scope).Select(operation => operation.LocalId).ToHashSet();
                 // A cloud mirror remains with its account. An authored local playlist can join another account explicitly.
-                var reservedLocal = bindings.Where(binding => binding.AccountKey == run.Scope)
+                var reservedLocal = scopeBindings.Where(binding => binding.Detached || binding.DeleteRequested ||
+                    binding.RemoteGuid.Length != 0 || createOperations.Contains(binding.LocalId))
                     .Select(binding => binding.LocalId).ToHashSet();
                 foreach (var item in local)
                     if (item.CreationOrigin != PlaylistCreationOrigin.Local) reservedLocal.Add(item.Id);
@@ -64,6 +71,9 @@ public sealed partial class RemoteSyncService
                     var existingBindings = existingPairsByName[name];
                     int existing = existingBindings.Count();
                     alreadyPaired += existing;
+                    foreach (var binding in existingBindings)
+                        if (!binding.DeleteRequested && CanWrite(remoteById[binding.RemoteGuid], binding.CreatedRemotely))
+                            writable.Add((localById[binding.LocalId], binding));
                     if (existing == 1 && group.Count() == 1 && cloud.Count() == 1)
                     {
                         var binding = existingBindings.Single();
@@ -108,12 +118,21 @@ public sealed partial class RemoteSyncService
                     bool pending = !CanWrite(remoteCandidate, false);
                     db.Execute("""
                         INSERT INTO RemoteSyncPlaylistBinding(AccountKey,LocalId,RemoteGuid,BaseName,VerificationPending,AddPermission) VALUES(?,?,?,?,?,?)
+                        ON CONFLICT(AccountKey,LocalId) DO UPDATE SET RemoteGuid=excluded.RemoteGuid,BaseName=excluded.BaseName,
+                            VerificationPending=excluded.VerificationPending,AddPermission=excluded.AddPermission
                         """, run.Scope, localId, remoteCandidate.Guid, name, pending,
                         pending ? RemoteSyncPlaylistAddPermission.UserApproved : RemoteSyncPlaylistAddPermission.Unverified);
                     if (pending)
                     {
                         RecordVerificationIssue(db, run.Scope, localId, remoteCandidate.Guid, name);
                         awaitingPermission++;
+                    }
+                    else
+                    {
+                        writable.Add((localCandidates[0], new RemoteSyncPlaylistBinding
+                        {
+                            AccountKey = run.Scope, LocalId = localId, RemoteGuid = remoteCandidate.Guid, BaseName = name
+                        }));
                     }
                     db.Execute("INSERT OR IGNORE INTO RemoteSyncPlaylistKnown(AccountKey,RemoteGuid) VALUES(?,?)",
                         run.Scope, remoteCandidate.Guid);
@@ -123,15 +142,27 @@ public sealed partial class RemoteSyncService
                 foreach (var resolved in priorIssues.Values)
                     db.Execute("DELETE FROM RemoteSyncOperation WHERE Id=?", resolved.Id);
             }).ConfigureAwait(false);
-            result = new(paired, alreadyPaired, needsChoice, skipped, awaitingPermission);
+            if (writable.Count > 0)
+            {
+                PlaylistCatalog? catalog = null;
+                await InTransactionAsync(run, db => catalog = ReadPlaylistCatalog(db, run)).ConfigureAwait(false);
+                foreach (var (local, binding) in writable)
+                {
+                    token.ThrowIfCancellationRequested();
+                    await SyncBoundPlaylistAsync(run, binding, local, catalog!, sameNameOnly: true).ConfigureAwait(false);
+                }
+            }
+            return new(paired, alreadyPaired, needsChoice, skipped, awaitingPermission);
         }
         finally
         {
             acquiredAccountGate?.Release();
+            if (run is not null) await PublishRunChangesAsync(worker, run).ConfigureAwait(false);
+            Publish(worker, status => status with { IsBusy = false });
+            lock (_lifecycle) worker.ActiveRun = null;
             worker.Gate.Release();
+            if (run is not null) RequestSync(sourceId);
         }
-        RequestSync(sourceId);
-        return result;
     }
 
     private static void RecordVerificationIssue(SQLiteConnection db, string scope, int localId, string guid, string title) =>

@@ -76,10 +76,10 @@ namespace WinUIMusicPlayer.Services
 
     internal sealed class RemotePlaybackService
     {
-        internal event Action? Ended;
+        internal event Action<ProgressSnapshot>? PlaybackCompleted;
         internal event Action<Music, ProgressSnapshot, bool>? PlaybackStarted;
         internal void Confirm(Music music, ProgressSnapshot progress) => PlaybackStarted?.Invoke(music, progress, false);
-        internal void End() => Ended?.Invoke();
+        internal void End(ProgressSnapshot final) => PlaybackCompleted?.Invoke(final);
     }
 }
 

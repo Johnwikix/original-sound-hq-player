@@ -33,6 +33,7 @@ public sealed class RemotePlaybackService(WebDavLibraryService library, RemoteAu
     private Music? _music;
     private sealed record Snapshot(ProgressSnapshot Progress);
     public event Action? Ended;
+    internal event Action<ProgressSnapshot>? PlaybackCompleted;
     public event Action<Music, ProgressSnapshot, bool>? PlaybackStarted;
     public event Action<Music, long, bool>? Failed;
     public bool IsActive { get { lock (_gate) return _active; } }
@@ -224,6 +225,7 @@ public sealed class RemotePlaybackService(WebDavLibraryService library, RemoteAu
                     return;
                 }
                 if (!reply.Accepted || reply.SessionId != id) throw new WebDavException("PlaybackFailed");
+                ProgressSnapshot progress;
                 lock (_gate)
                 {
                     if (generation != _generation) return;
@@ -232,10 +234,11 @@ public sealed class RemotePlaybackService(WebDavLibraryService library, RemoteAu
                     if (reply.Phase == StreamPhase.Failed && _snapshot is { } lastProgress &&
                         lastProgress.Progress.SeekId == reply.SeekId)
                         positionMs = Math.Max(positionMs, lastProgress.Progress.CurrentMs);
-                    _snapshot = new(new ProgressSnapshot(0, -generation, positionMs, reply.DurationMs ?? 0,
+                    progress = new ProgressSnapshot(0, -generation, positionMs, reply.DurationMs ?? 0,
                         Stopwatch.GetTimestamp(), reply.Phase == StreamPhase.Playing, reply.SeekId,
                         double.IsFinite(reply.PlaybackRate) ? Math.Clamp(reply.PlaybackRate, 0.25, 5) : 1,
-                        PlaybackId: _playbackOccurrence));
+                        PlaybackId: _playbackOccurrence);
+                    _snapshot = new(progress);
                 }
                 // Opening and initial buffering can report the descriptor's hint before the decoder is ready.
                 bool canSeek = reply.CanSeek && _bridge?.CanSeek == true &&
@@ -260,6 +263,8 @@ public sealed class RemotePlaybackService(WebDavLibraryService library, RemoteAu
                     await App.MainWindow.DispatcherQueue.EnqueueAsync(() =>
                     {
                         if (token.IsCancellationRequested || generation != _generation || !state.CanPublishState) return;
+                        // Publish the final render clock before stop/advance observers replace the active occurrence.
+                        if (reply.Phase == StreamPhase.Ended) PlaybackCompleted?.Invoke(progress);
                         state.IsPlaying = reply.Phase == StreamPhase.Playing;
                         state.RemotePlaybackStatus = ToolUtils.GetString("WebDav" + reply.Phase);
                         if (reply.DurationMs is > 0) music.Duration = TimeSpan.FromMilliseconds(reply.DurationMs.Value);

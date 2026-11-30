@@ -3153,6 +3153,15 @@ Consulta el registro para ver todos los detalles.</value></data>
   <data name="RemoteSyncSource" xml:space="preserve">
     <value>Conexión al servidor multimedia</value>
   </data>
+  <data name="RemoteSyncEnabled" xml:space="preserve">
+    <value>Activar sincronización</value>
+  </data>
+  <data name="RemoteSyncEnabledHelp" xml:space="preserve">
+    <value>Sincroniza los favoritos y las listas de reproducción de esta conexión y registra las reproducciones.</value>
+  </data>
+  <data name="RemoteSyncPartialHelp" xml:space="preserve">
+    <value>Funciones activas: {0}. Desactiva y vuelve a activar la sincronización para habilitar las tres funciones.</value>
+  </data>
   <data name="RemoteSyncFavorites" xml:space="preserve">
     <value>Sincronizar favoritos</value>
   </data>
@@ -3164,6 +3173,9 @@ Consulta el registro para ver todos los detalles.</value></data>
   </data>
   <data name="RemoteSyncNow" xml:space="preserve">
     <value>Sincronizar ahora</value>
+  </data>
+  <data name="RemoteSyncNowHelp" xml:space="preserve">
+    <value>Sincronizar ahora también publica las listas aptas que solo existen en este dispositivo.</value>
   </data>
   <data name="RemoteSyncLoading" xml:space="preserve">
     <value>Cargando ajustes…</value>
@@ -3253,7 +3265,10 @@ Consulta el registro para ver todos los detalles.</value></data>
     <value>Eliminar ambas listas</value>
   </data>
   <data name="RemoteSyncDeleteBothConfirm" xml:space="preserve">
-    <value>¿Eliminar «{0}» de este dispositivo y del servidor?</value>
+    <value>¿Eliminar ambas listas de forma permanente?
+
+Local: {0}
+Servidor: {1}</value>
   </data>
   <data name="RemoteSyncIssues" xml:space="preserve">
     <value>Problemas de sincronización</value>
@@ -3307,7 +3322,7 @@ Consulta el registro para ver todos los detalles.</value></data>
     <value>Sincronizar listas con el mismo nombre</value>
   </data>
   <data name="RemoteSyncSameNameHelp" xml:space="preserve">
-    <value>Vincula listas con un nombre idéntico y único en cada lado y sincroniza según los permisos verificados.</value>
+    <value>Vincula las listas cuyo nombre exacto aparece una vez en cada lado y sincroniza sus canciones según los permisos verificados.</value>
   </data>
   <data name="RemoteSyncSameNameResult" xml:space="preserve">
     <value>Nuevos vínculos {0}, existentes {1}, por elegir {2}, omitidos {3}.</value>
@@ -3316,10 +3331,10 @@ Consulta el registro para ver todos los detalles.</value></data>
     <value>No hay listas con el mismo nombre que se puedan vincular.</value>
   </data>
   <data name="RemoteSyncOtherPlaylists" xml:space="preserve">
-    <value>Gestionar otras listas</value>
+    <value>Gestionar listas</value>
   </data>
   <data name="RemoteSyncOtherPlaylistsHelp" xml:space="preserve">
-    <value>Importa, publica o vincula listas manualmente.</value>
+    <value>Consulta las listas vinculadas, sube o importa listas y vincúlalas manualmente.</value>
   </data>
   <data name="RemoteSyncIssueSameName" xml:space="preserve">
     <value>Varias listas tienen este nombre. Elige las dos que quieres vincular.</value>
@@ -3344,12 +3359,6 @@ Consulta el registro para ver todos los detalles.</value></data>
   </data>
   <data name="RemoteSyncSetFailed" xml:space="preserve">
     <value>No se pudo guardar la configuración de sincronización.</value>
-  </data>
-  <data name="RemoteSyncPlaylistSection" xml:space="preserve">
-    <value>Sincronización de listas</value>
-  </data>
-  <data name="RemoteSyncPlaylistDisabled" xml:space="preserve">
-    <value>Activa la sincronización de listas para poder vincularlas.</value>
   </data>
   <data name="RemoteSyncIssueDelete" xml:space="preserve">
     <value>El servidor aún no ha confirmado si se eliminó esta lista.</value>
@@ -3398,5 +3407,38 @@ Consulta el registro para ver todos los detalles.</value></data>
   </data>
   <data name="RemoteSyncSharedPlaylistName" xml:space="preserve">
     <value>{0} (compartida, editable)</value>
+  </data>
+  <data name="RemoteSyncPairedPlaylists" xml:space="preserve">
+    <value>Vinculadas</value>
+  </data>
+  <data name="RemoteSyncAddPlaylists" xml:space="preserve">
+    <value>Añadir listas</value>
+  </data>
+  <data name="RemoteSyncPairPlaylists" xml:space="preserve">
+    <value>Vincular manualmente</value>
+  </data>
+  <data name="RemoteSyncNoPairedPlaylists" xml:space="preserve">
+    <value>Esta conexión aún no tiene listas vinculadas.</value>
+  </data>
+  <data name="RemoteSyncPairLocalName" xml:space="preserve">
+    <value>Local: {0}</value>
+  </data>
+  <data name="RemoteSyncPairRemoteName" xml:space="preserve">
+    <value>Servidor: {0}</value>
+  </data>
+  <data name="RemoteSyncPairedUnavailable" xml:space="preserve">
+    <value>Lista no disponible</value>
+  </data>
+  <data name="RemoteSyncPairedHelp" xml:space="preserve">
+    <value>Al desvincular se conservan ambas listas y se detiene su sincronización.</value>
+  </data>
+  <data name="RemoteSyncPairDeleteRestricted" xml:space="preserve">
+    <value>La lista del servidor no está disponible o tu cuenta carece del permiso para eliminarla.</value>
+  </data>
+  <data name="RemoteSyncPairPlaylistsHelp" xml:space="preserve">
+    <value>Elige una lista en cada lado y revisa sus canciones antes de vincularlas.</value>
+  </data>
+  <data name="RemoteSyncPendingPublishHelp" xml:space="preserve">
+    <value>Consulta la subida pendiente en los problemas de sincronización o vincula la lista con una que ya exista en el servidor.</value>
   </data>
 </root>

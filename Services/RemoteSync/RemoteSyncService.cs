@@ -47,7 +47,7 @@ public sealed partial class RemoteSyncService
 
     internal bool IsPlaybackRouteCurrent(RemoteSyncSettings previous) =>
         _workers.TryGetValue(previous.SourceId, out var worker) && worker.Enabled &&
-        worker.Settings is { PlaybackEnabled: true } current && current.Revision == previous.Revision && current.AccountKey == previous.AccountKey;
+        worker.Settings is { PlaybackEnabled: true } current && current.PlaybackRevision == previous.PlaybackRevision && current.AccountKey == previous.AccountKey;
 
     public RemoteSyncStatus GetStatus(int sourceId) =>
         _workers.TryGetValue(sourceId, out var worker) ? worker.Status : new(SourceId: sourceId);
@@ -109,16 +109,11 @@ public sealed partial class RemoteSyncService
         if (!_stop.IsCancellationRequested && _workers.TryGetValue(sourceId, out var worker) &&
             worker.Enabled && worker.Settings.PlaybackEnabled)
         {
-            Interlocked.Exchange(ref worker.PlaybackRequested, 1);
-            Signal(worker.Wake);
+            Signal(worker.PlaybackWake);
         }
     }
 
-    private static void RequestFullSync(SourceWorker worker)
-    {
-        Interlocked.Exchange(ref worker.FullSyncRequested, 1);
-        Signal(worker.Wake);
-    }
+    private static void RequestFullSync(SourceWorker worker) => Signal(worker.Wake);
 
     private void OnSourcesChanged() => Signal(_sourceChanges);
 
@@ -168,6 +163,8 @@ public sealed partial class RemoteSyncService
                     worker.Enabled = false;
                     worker.Removed = true;
                     worker.ActiveRun?.Cancel();
+                    worker.ActivePlayback?.Cancel();
+                    Signal(worker.PlaybackWake);
                     Signal(worker.Wake);
                     if (worker.Loop is null || worker.Loop.IsCompleted) _workers.TryRemove(worker.Settings.SourceId, out _);
                 }
@@ -178,11 +175,15 @@ public sealed partial class RemoteSyncService
                     worker.Enabled = row.SourceEnabled;
                     worker.SourceRevision = row.SourceConfigurationRevision;
                     if (row.Revision >= worker.Settings.Revision) worker.Settings = row.ToSettings();
-                    if (sourceChanged) worker.ActiveRun?.Cancel();
+                    if (sourceChanged)
+                    {
+                        worker.ActiveRun?.Cancel();
+                        worker.ActivePlayback?.Cancel();
+                    }
                     if (!_started || worker.Loop is not null || !worker.Enabled) continue;
                     if (row.LastSuccessUnixMs > 0)
                         worker.Status = worker.Status with { LastSuccessUtc = DateTimeOffset.FromUnixTimeMilliseconds(row.LastSuccessUnixMs).UtcDateTime };
-                    worker.Loop = Task.Run(() => RunAsync(worker));
+                    worker.Loop = Task.Run(() => Task.WhenAll(RunAsync(worker), RunPlaybackAsync(worker)));
                     RequestFullSync(worker);
                 }
             }
@@ -206,17 +207,28 @@ public sealed partial class RemoteSyncService
         using var linked = CancellationTokenSource.CreateLinkedTokenSource(_stop.Token, token);
         token = linked.Token;
         var worker = await GetWorkerAsync(sourceId, token).ConfigureAwait(false);
-        lock (_lifecycle) worker.ActiveRun?.Cancel();
+        lock (_lifecycle)
+        {
+            worker.ActiveRun?.Cancel();
+            if (worker.Settings.PlaybackEnabled != playbackEnabled) worker.ActivePlayback?.Cancel();
+        }
         await worker.Gate.WaitAsync(token).ConfigureAwait(false);
         try
         {
-            token.ThrowIfCancellationRequested();
-            await Db.ExecuteAsync("""
-                UPDATE RemoteSyncSource SET FavoritesEnabled=?,PlaylistsEnabled=?,PlaybackEnabled=?,Revision=Revision+1
-                WHERE SourceId=? AND (FavoritesEnabled<>? OR PlaylistsEnabled<>? OR PlaybackEnabled<>?)
-                """, favoritesEnabled, playlistsEnabled, playbackEnabled, sourceId, favoritesEnabled, playlistsEnabled, playbackEnabled).ConfigureAwait(false);
-            worker.Settings = await RemoteSyncStore.ReadSettingsAsync(Db, sourceId).ConfigureAwait(false);
-            Publish(worker, worker.Status with { Problem = null });
+            bool changePlayback = worker.Settings.PlaybackEnabled != playbackEnabled;
+            if (changePlayback) await worker.PlaybackGate.WaitAsync(token).ConfigureAwait(false);
+            try
+            {
+                token.ThrowIfCancellationRequested();
+                await Db.ExecuteAsync("""
+                    UPDATE RemoteSyncSource SET FavoritesEnabled=?,PlaylistsEnabled=?,PlaybackEnabled=?,Revision=Revision+1,
+                        PlaybackRevision=PlaybackRevision+CASE WHEN PlaybackEnabled<>? THEN 1 ELSE 0 END
+                    WHERE SourceId=? AND (FavoritesEnabled<>? OR PlaylistsEnabled<>? OR PlaybackEnabled<>?)
+                    """, favoritesEnabled, playlistsEnabled, playbackEnabled, playbackEnabled, sourceId, favoritesEnabled, playlistsEnabled, playbackEnabled).ConfigureAwait(false);
+                worker.Settings = await RemoteSyncStore.ReadSettingsAsync(Db, sourceId).ConfigureAwait(false);
+            }
+            finally { if (changePlayback) worker.PlaybackGate.Release(); }
+            Publish(worker, status => status with { Problem = null });
         }
         finally { worker.Gate.Release(); }
         RequestFullSync(worker);
@@ -225,7 +237,7 @@ public sealed partial class RemoteSyncService
     public async Task SyncNowAsync(int sourceId, CancellationToken token = default)
     {
         var worker = await GetWorkerAsync(sourceId, token).ConfigureAwait(false);
-        await RunOnceAsync(worker, token).ConfigureAwait(false);
+        await RunOnceAsync(worker, token, isManual: true).ConfigureAwait(false);
     }
 
     private async Task<SourceWorker> GetWorkerAsync(int sourceId, CancellationToken token)
@@ -243,24 +255,67 @@ public sealed partial class RemoteSyncService
     {
         try
         {
-            long nextFullSync = Environment.TickCount64 + FullSyncIntervalMilliseconds;
-            while (!_stop.IsCancellationRequested && !worker.Removed)
+            while (!worker.Removed)
             {
-                var wait = TimeSpan.FromMilliseconds(Math.Max(0, nextFullSync - Environment.TickCount64));
-                bool woke = await worker.Wake.WaitAsync(wait, _stop.Token).ConfigureAwait(false);
-                bool fullSync = Interlocked.Exchange(ref worker.FullSyncRequested, 0) != 0 || !woke ||
-                    Environment.TickCount64 >= nextFullSync;
-                bool playback = Interlocked.Exchange(ref worker.PlaybackRequested, 0) != 0;
-                if ((fullSync || playback) && worker.Enabled && !worker.Removed && worker.Settings.Enabled)
-                    await RunOnceAsync(worker, _stop.Token, fullSync).ConfigureAwait(false);
-                if (fullSync) nextFullSync = Environment.TickCount64 + FullSyncIntervalMilliseconds;
+                await worker.Wake.WaitAsync(TimeSpan.FromMilliseconds(FullSyncIntervalMilliseconds), _stop.Token).ConfigureAwait(false);
+                if (worker.Enabled && !worker.Removed && worker.Settings.Enabled)
+                    await RunOnceAsync(worker, _stop.Token).ConfigureAwait(false);
             }
         }
         catch (OperationCanceledException) when (_stop.IsCancellationRequested) { }
     }
 
-    private async Task RunOnceAsync(SourceWorker worker, CancellationToken token, bool fullSync = true)
+    private async Task RunPlaybackAsync(SourceWorker worker)
     {
+        try
+        {
+            while (!worker.Removed)
+            {
+                await worker.PlaybackWake.WaitAsync(_stop.Token).ConfigureAwait(false);
+                try
+                {
+                    try { await DrainPlaybackAsync(worker, _stop.Token).ConfigureAwait(false); }
+                    finally
+                    {
+                        if (!worker.Removed && !_stop.IsCancellationRequested && worker.Settings is { AccountKey.Length: > 0 } settings)
+                            await RefreshCountsAsync(worker, settings).ConfigureAwait(false);
+                    }
+                }
+                catch (OperationCanceledException) { }
+                catch (RemoteSyncException error) { Publish(worker, status => status with { Problem = error.Failure.ToString() }); }
+                catch (Exception error) { _logger.LogWarning("Remote playback delivery failed ({ErrorType})", error.GetType().Name); }
+            }
+        }
+        catch (OperationCanceledException) when (_stop.IsCancellationRequested) { }
+    }
+
+    private async Task DrainPlaybackAsync(SourceWorker worker, CancellationToken token,
+        WebDavSource? verifiedSource = null, RemoteAccountIdentity? verifiedIdentity = null)
+    {
+        if (PlaybackDrain is not { } drain) return;
+        await worker.PlaybackGate.WaitAsync(token).ConfigureAwait(false);
+        using var active = CancellationTokenSource.CreateLinkedTokenSource(_stop.Token, token);
+        try
+        {
+            lock (_lifecycle) worker.ActivePlayback = active;
+            var settings = worker.Settings;
+            if (!worker.Enabled || worker.Removed || !settings.PlaybackEnabled || settings.AccountKey.Length == 0) return;
+            var source = verifiedSource ?? await GetSourceAsync(settings.SourceId).ConfigureAwait(false);
+            var identity = verifiedIdentity ?? await _api.GetIdentityAsync(source, active.Token).ConfigureAwait(false);
+            if (identity.Kind != source.Kind || identity.AccountKey != settings.AccountKey)
+                throw new RemoteSyncException(RemoteSyncFailure.AccountChanged);
+            await drain(settings, source, identity, active.Token).ConfigureAwait(false);
+        }
+        finally
+        {
+            lock (_lifecycle) worker.ActivePlayback = null;
+            worker.PlaybackGate.Release();
+        }
+    }
+
+    private async Task RunOnceAsync(SourceWorker worker, CancellationToken token, bool isManual = false)
+    {
+        CancellationToken playbackToken = token;
         using var linked = CancellationTokenSource.CreateLinkedTokenSource(_stop.Token, token);
         token = linked.Token;
         await worker.Gate.WaitAsync(token).ConfigureAwait(false);
@@ -270,8 +325,8 @@ public sealed partial class RemoteSyncService
         try
         {
             var settings = worker.Settings;
-            if (!worker.Enabled || !settings.Enabled || !fullSync && !settings.PlaybackEnabled) return;
-            Publish(worker, worker.Status with { IsBusy = true, Problem = fullSync ? null : worker.Status.Problem });
+            if (!worker.Enabled || !settings.Enabled) return;
+            Publish(worker, status => status with { IsBusy = true, Problem = null });
             var source = await GetSourceAsync(settings.SourceId).ConfigureAwait(false);
             var identity = await _api.GetIdentityAsync(source, token).ConfigureAwait(false);
             settings = await VerifyOrEnrollAsync(worker, source, identity, token).ConfigureAwait(false);
@@ -279,72 +334,61 @@ public sealed partial class RemoteSyncService
             var accountGate = GetAccountGate(settings.AccountKey);
             await accountGate.WaitAsync(token).ConfigureAwait(false);
             acquiredAccountGate = accountGate;
-            run = new(settings, source, Capabilities(source.Kind), RemoteSyncStore.Scope(settings), token);
+            run = new(settings, source, Capabilities(source.Kind), RemoteSyncStore.Scope(settings), token) { IsManual = isManual };
             RemoteSyncException? featureError = null;
-            if (settings.PlaybackEnabled && PlaybackDrain is { } drain)
+            if (settings.PlaybackEnabled)
             {
-                try { await drain(settings, source, identity, token).ConfigureAwait(false); }
+                try { await DrainPlaybackAsync(worker, playbackToken, source, identity).ConfigureAwait(false); }
                 catch (RemoteSyncException error) when (error.Failure != RemoteSyncFailure.AccountChanged) { featureError = error; }
             }
-            if (fullSync && settings.FavoritesEnabled)
+            if (settings.FavoritesEnabled)
             {
                 try { await SyncFavoritesAsync(run).ConfigureAwait(false); }
                 catch (RemoteSyncException error) when (error.Failure != RemoteSyncFailure.AccountChanged) { featureError ??= error; }
             }
-            if (fullSync && settings.PlaylistsEnabled) await SyncPlaylistsAsync(run).ConfigureAwait(false);
+            if (settings.PlaylistsEnabled) await SyncPlaylistsAsync(run).ConfigureAwait(false);
             if (featureError is not null) throw featureError;
-            if (!fullSync) return;
             var completed = DateTimeOffset.UtcNow;
             await InTransactionAsync(run, db => db.Execute("UPDATE RemoteSyncSource SET LastSuccessUnixMs=? WHERE SourceId=?",
                 completed.ToUnixTimeMilliseconds(), source.Id)).ConfigureAwait(false);
-            Publish(worker, worker.Status with { LastSuccessUtc = completed.UtcDateTime });
+            Publish(worker, status => status with { LastSuccessUtc = completed.UtcDateTime });
         }
         catch (OperationCanceledException) { }
         catch (RemoteSyncException error)
         {
-            Publish(worker, worker.Status with { Problem = error.Failure.ToString() });
+            Publish(worker, status => status with { Problem = error.Failure.ToString() });
         }
         catch (Exception error)
         {
             _logger.LogWarning("Remote synchronization failed ({ErrorType})", error.GetType().Name);
-            Publish(worker, worker.Status with { Problem = "Storage" });
+            Publish(worker, status => status with { Problem = "Storage" });
         }
         finally
         {
             acquiredAccountGate?.Release();
-            try
-            {
-                if (run is not null)
-                {
-                    worker.NeedsPublication |= run.NeedsPublication;
-                    if (worker.NeedsPublication && !_stop.IsCancellationRequested)
-                    {
-                        await _database.PublishRemoteSyncChangesAsync(token).ConfigureAwait(false);
-                        if (!token.IsCancellationRequested) worker.NeedsPublication = false;
-                    }
-                    int pending = await Db.ExecuteScalarAsync<int>(
-                        "SELECT COUNT(*) FROM RemoteSyncOperation WHERE AccountKey=? AND Conflict=0", run.Scope).ConfigureAwait(false);
-                    int conflicts = await Db.ExecuteScalarAsync<int>(
-                        "SELECT COUNT(*) FROM RemoteSyncOperation WHERE AccountKey=? AND Conflict=1", run.Scope).ConfigureAwait(false);
-                    int sourceId = run.Settings.SourceId;
-                    string account = run.Settings.AccountKey;
-                    Publish(worker, worker.Status with
-                    {
-                        Pending = pending, Conflicts = conflicts,
-                        PlaybackPending = await CountPlaybackAsync(sourceId, account, RemotePlaybackDelivery.Ready, RemotePlaybackDelivery.Sending).ConfigureAwait(false),
-                        PlaybackUncertain = await CountPlaybackAsync(sourceId, account, RemotePlaybackDelivery.Uncertain, RemotePlaybackDelivery.Uncertain).ConfigureAwait(false),
-                        PlaybackUnsent = await CountPlaybackAsync(sourceId, account, RemotePlaybackDelivery.Unsent, RemotePlaybackDelivery.Unsent).ConfigureAwait(false)
-                    });
-                }
-            }
-            catch (OperationCanceledException) { }
-            catch (Exception error)
-            {
-                _logger.LogWarning("Remote synchronization publication failed ({ErrorType})", error.GetType().Name);
-            }
-            Publish(worker, worker.Status with { IsBusy = false });
+            if (run is not null) await PublishRunChangesAsync(worker, run).ConfigureAwait(false);
+            Publish(worker, status => status with { IsBusy = false });
             lock (_lifecycle) worker.ActiveRun = null;
             worker.Gate.Release();
+        }
+    }
+
+    private async Task PublishRunChangesAsync(SourceWorker worker, SyncRun run)
+    {
+        try
+        {
+            worker.NeedsPublication |= run.NeedsPublication;
+            if (worker.NeedsPublication && !_stop.IsCancellationRequested)
+            {
+                await _database.PublishRemoteSyncChangesAsync(run.Token).ConfigureAwait(false);
+                if (!run.Token.IsCancellationRequested) worker.NeedsPublication = false;
+            }
+            await RefreshCountsAsync(worker, run.Settings).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException) { }
+        catch (Exception error)
+        {
+            _logger.LogWarning("Remote synchronization publication failed ({ErrorType})", error.GetType().Name);
         }
     }
 
@@ -363,14 +407,27 @@ public sealed partial class RemoteSyncService
                 token.ThrowIfCancellationRequested();
                 RemoteSyncStore.RequireCurrent(db, settings, source.ConfigurationRevision, source.Kind);
                 db.Execute("INSERT OR IGNORE INTO RemoteSyncScope(AccountKey,SourceId) VALUES(?,?)", identity.AccountKey, source.Id);
-                db.Execute("UPDATE RemoteSyncSource SET AccountKey=?,Revision=Revision+1 WHERE SourceId=?", identity.AccountKey, source.Id);
+                db.Execute("UPDATE RemoteSyncSource SET AccountKey=?,Revision=Revision+1,PlaybackRevision=PlaybackRevision+1 WHERE SourceId=?", identity.AccountKey, source.Id);
             }).ConfigureAwait(false);
             worker.Settings = settings = await RemoteSyncStore.ReadSettingsAsync(Db, source.Id).ConfigureAwait(false);
-            Publish(worker, worker.Status);
+            Publish(worker, static status => status);
         }
         if (!string.Equals(settings.AccountKey, identity.AccountKey, StringComparison.Ordinal))
             throw new RemoteSyncException(RemoteSyncFailure.AccountChanged);
         return settings;
+    }
+
+    private async Task RefreshCountsAsync(SourceWorker worker, RemoteSyncSettings settings)
+    {
+        string scope = RemoteSyncStore.Scope(settings);
+        int pending = await Db.ExecuteScalarAsync<int>(
+            "SELECT COUNT(*) FROM RemoteSyncOperation WHERE AccountKey=? AND Conflict=0 AND Kind<>'TrackChoice'", scope).ConfigureAwait(false);
+        int conflicts = await Db.ExecuteScalarAsync<int>(
+            "SELECT COUNT(*) FROM RemoteSyncOperation WHERE AccountKey=? AND Conflict=1 AND Kind<>'TrackChoice'", scope).ConfigureAwait(false);
+        int ready = await CountPlaybackAsync(settings.SourceId, settings.AccountKey, RemotePlaybackDelivery.Ready, RemotePlaybackDelivery.Sending).ConfigureAwait(false);
+        int uncertain = await CountPlaybackAsync(settings.SourceId, settings.AccountKey, RemotePlaybackDelivery.Uncertain, RemotePlaybackDelivery.Uncertain).ConfigureAwait(false);
+        int unsent = await CountPlaybackAsync(settings.SourceId, settings.AccountKey, RemotePlaybackDelivery.Unsent, RemotePlaybackDelivery.Unsent).ConfigureAwait(false);
+        Publish(worker, status => status with { Pending = pending, Conflicts = conflicts, PlaybackPending = ready, PlaybackUncertain = uncertain, PlaybackUnsent = unsent });
     }
 
     private Task<int> CountPlaybackAsync(int sourceId, string account, RemotePlaybackDelivery minimum, RemotePlaybackDelivery maximum) =>
@@ -387,9 +444,10 @@ public sealed partial class RemoteSyncService
     private RemoteSyncCapabilities Capabilities(RemoteSourceKind kind) =>
         _api.GetCapabilities(kind) ?? throw new RemoteSyncException(RemoteSyncFailure.Rejected);
 
-    private void Publish(SourceWorker worker, RemoteSyncStatus status)
+    private void Publish(SourceWorker worker, Func<RemoteSyncStatus, RemoteSyncStatus> update)
     {
-        worker.Status = status;
+        RemoteSyncStatus status;
+        lock (worker) worker.Status = status = update(worker.Status);
         try { Changed?.Invoke(status); }
         catch (Exception error) { _logger.LogWarning("Remote sync status publication failed ({ErrorType})", error.GetType().Name); }
     }
@@ -401,8 +459,9 @@ public sealed partial class RemoteSyncService
         public volatile bool Enabled;
         public volatile bool Removed;
         public int SourceRevision;
-        public int FullSyncRequested;
-        public int PlaybackRequested;
+        public SemaphoreSlim PlaybackWake { get; } = new(0, 1);
+        public SemaphoreSlim PlaybackGate { get; } = new(1, 1);
+        public CancellationTokenSource? ActivePlayback { get; set; }
         public SemaphoreSlim Gate { get; } = new(1, 1);
         public SemaphoreSlim Wake { get; } = new(0, 1);
         public Task? Loop { get; set; }
@@ -466,14 +525,14 @@ public sealed partial class RemoteSyncService
         var settings = (await GetWorkerAsync(sourceId, token).ConfigureAwait(false)).Settings;
         if (settings.AccountKey.Length == 0) return [];
         var rows = await Db.QueryAsync<RemoteSyncOperation>(
-            "SELECT * FROM RemoteSyncOperation WHERE AccountKey=? AND Conflict=1 ORDER BY Id", RemoteSyncStore.Scope(settings))
+            "SELECT * FROM RemoteSyncOperation WHERE AccountKey=? AND Conflict=1 AND Kind<>'TrackChoice' ORDER BY Id", RemoteSyncStore.Scope(settings))
             .ConfigureAwait(false);
         return rows.Select(row => new RemoteSyncIssue(row.Id, row.Kind, row.Title,
             row.Kind is "Rename" or "Member" or "Create" or "Delete" or "Unavailable" or "Verification",
             row.Kind is "Rename" or "Member",
             row.Kind is "Create" or "Delete" or "Favorite" or "Member",
-            row.Kind is "TrackChoice" or "Favorite" ? row.LocalId : 0,
-            row.Kind is "TrackChoice" or "Favorite" ? 0 : row.LocalId,
+            row.Kind == "Favorite" ? row.LocalId : 0,
+            row.Kind == "Favorite" ? 0 : row.LocalId,
             row.Kind is "Create" or "Delete" or "Unavailable" or "Verification" ? row.ItemKey : null)).ToArray();
     }
 
@@ -501,6 +560,7 @@ public sealed partial class RemoteSyncService
     {
         var worker = await GetWorkerAsync(sourceId, token).ConfigureAwait(false);
         var tracks = await RemoteTrackEligibility.ReadSongAsync(Db, worker.Settings.SourceId, songId).ConfigureAwait(false);
+        tracks.Sort(RemoteTrackEligibility.CompareQuality);
         return tracks.Select(track => new RemoteTrackChoice(track.TrackGuid, track.Title)).ToArray();
     }
 
@@ -521,6 +581,7 @@ public sealed partial class RemoteSyncService
 
     private sealed record SyncRun(RemoteSyncSettings Settings, WebDavSource Source, RemoteSyncCapabilities Capabilities, string Scope, CancellationToken Token)
     {
+        public bool IsManual { get; init; }
         public bool NeedsPublication { get; set; }
     }
 }

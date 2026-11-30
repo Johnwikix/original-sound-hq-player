@@ -19,8 +19,7 @@ internal sealed partial class FeiNiuProvider : IRemoteSyncProvider
 {
     internal static RemoteSyncCapabilities SyncCapabilities { get; } = new(
         32, RequiresFavoriteDoubleRead: true, SupportsUnverifiedPlaylistAdd: true, RemotePlaylistRemoveMode.ByTrackId,
-        RemotePlaybackTriggerMode.FirstProgress, PlaybackDispatchWindowMs: 45_000, SupportsNowPlaying: false,
-        SupportsHistoricalPlayback: false);
+        SupportsPlaylistOwnershipProof: true);
 
     public RemoteSyncCapabilities Capabilities => SyncCapabilities;
 
@@ -117,7 +116,7 @@ internal sealed partial class FeiNiuProvider : IRemoteSyncProvider
         bool provenCreatedByAccount) => WithEditablePlaylistAsync(session, expectedAccountKey, guid, provenCreatedByAccount,
         (root, cookie, playlist) =>
         {
-            if (!playlist.CanDelete) throw new RemoteSyncException(RemoteSyncFailure.Forbidden);
+            if (!playlist.CanDeleteFor(Capabilities, provenCreatedByAccount)) throw new RemoteSyncException(RemoteSyncFailure.Forbidden);
             return WriteSyncJsonAsync(root, cookie, "playlist/delete", new FeiNiuPlaylistReference(guid),
                 FeiNiuJsonContext.Wire.FeiNiuPlaylistReference, static _ => true, token);
         }, token);
@@ -128,7 +127,11 @@ internal sealed partial class FeiNiuProvider : IRemoteSyncProvider
             {
                 var (list, _) = ReadSyncPage(data);
                 var entries = new List<RemotePlayHistoryEntry>(list.Count);
-                foreach (var item in list) entries.Add(new(RequireSyncId(item.Text("guid")), Numeric(item, "lastPlayedAt")));
+                foreach (var item in list)
+                {
+                    long timestamp = Numeric(item, "lastPlayedAt");
+                    entries.Add(new(RequireSyncId(item.Text("guid")), timestamp > 0 ? timestamp : null));
+                }
                 return entries;
             }, token), token);
 

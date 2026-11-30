@@ -45,12 +45,14 @@ internal static class FeiNiuSyncChecks
         Check(await api.CreatePlaylistAsync(session, identity.AccountKey, "通勤", token) == "new-playlist", "FeiNiu playlist creation returns exact remote GUID");
         await api.RenamePlaylistAsync(session, identity.AccountKey, "owned", "更名", token, false);
         await api.SetPlaylistTrackAsync(session, identity.AccountKey, "unknown", new("track-4", true, AllowUnverifiedAdd: true), token);
+        await api.DeletePlaylistAsync(session, identity.AccountKey, "unknown", token, true);
         await api.DeletePlaylistAsync(session, identity.AccountKey, "owned", token, false);
         await api.SetFavoriteAsync(session, identity.AccountKey, "track-4", true, token);
         await api.ReportPlaybackAsync(session, identity.AccountKey, new("track-9", 1_700_000_000_123), token);
         var history = await api.ReadPlayHistoryAsync(session, token, identity.AccountKey);
-        Check(history is [{ TrackGuid: "track-9", LastPlayedAt: 1_700_000_000_123 }], "FeiNiu recent history parses remote timestamp and track id");
-        Check(handler.Writes == 7, "FeiNiu successful mutations use expected endpoints");
+        Check(history is [{ TrackGuid: "track-9", LastPlayedAt: 1_700_000_000_123 }, { TrackGuid: "track-8", LastPlayedAt: null }],
+            "FeiNiu recent history preserves service order and optional play timestamps");
+        Check(handler.Writes == 8, "FeiNiu successful mutations use expected endpoints");
 
         handler.RejectBusiness = true;
         await RejectAsync(() => api.ReportPlaybackAsync(session, identity.AccountKey, new("track-9", 1_700_000_000_123), token), RemoteSyncFailure.Rejected);
@@ -181,7 +183,7 @@ internal static class FeiNiuSyncChecks
                             "FeiNiu playlist membership is one exact remote track");
                         break;
                     case "playlist/delete":
-                        Check(root.GetProperty("guid").GetString() == "owned", "FeiNiu removes the exact authorized playlist");
+                        Check(root.GetProperty("guid").GetString() is "owned" or "unknown", "FeiNiu removes the exact authorized playlist");
                         break;
                     case "favorite-track/create":
                         Check(root.GetProperty("trackGUID").GetString() == "track-4", "FeiNiu favorite uses exact original GUID");
@@ -204,7 +206,7 @@ internal static class FeiNiuSyncChecks
                 "playlist/list" => Ok("""{"total":2,"list":[{"guid":"owned","name":"Mine","isOwner":true,"canEdit":true},{"guid":"unknown","name":"Unknown"}]}"""),
                 "playlist/detail" => PlaylistDetail(query),
                 "track/playlist-detail/list" => Ok("""{"total":3,"list":[{"guid":"track-0"},{"guid":"track-0"},{"guid":"track-3"}]}"""),
-                "play-history/list" => query == "?page=1&size=100" ? Ok("""{"total":1,"list":[{"guid":"track-9","lastPlayedAt":1700000000123}]}""") : new(HttpStatusCode.BadRequest),
+                "play-history/list" => query == "?page=1&size=100" ? Ok("""{"total":2,"list":[{"guid":"track-9","lastPlayedAt":1700000000123},{"guid":"track-8"}]}""") : new(HttpStatusCode.BadRequest),
                 _ => new(HttpStatusCode.NotFound)
             };
         }

@@ -23,8 +23,8 @@ internal sealed class RemoteFixture : IRemoteSyncApi
     internal Func<CancellationToken, Task>? BeforeFavoritesRead { get; set; }
     private int _favoriteReads;
 
-    internal static RemoteSyncCapabilities FeiNiuCapabilities { get; } = new(32, true, true,
-        RemotePlaylistRemoveMode.ByTrackId, RemotePlaybackTriggerMode.FirstProgress, 45_000, false, false);
+    internal static RemoteSyncCapabilities FeiNiuCapabilities { get; } = new(32, true, true, RemotePlaylistRemoveMode.ByTrackId,
+        SupportsPlaylistOwnershipProof: true);
 
     public RemoteSyncCapabilities? GetCapabilities(RemoteSourceKind kind) => kind == RemoteSourceKind.FeiNiu ? FeiNiuCapabilities : null;
 

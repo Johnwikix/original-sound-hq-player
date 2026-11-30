@@ -39,7 +39,8 @@ public sealed partial class RemoteSyncService
                     remoteBound.TryGetValue(playlist.Guid, out var binding);
                     bool proof = binding?.CreatedRemotely == true;
                     return new RemotePlaylistSummary(playlist.Guid, playlist.Name, binding is not null,
-                        !playlist.WriteDenied && (playlist.Owned || proof), CanWrite(playlist, proof), !playlist.WriteDenied, CanDelete: playlist.CanDelete && !playlist.WriteDenied);
+                        !playlist.WriteDenied && (playlist.Owned || proof), CanWrite(playlist, proof), !playlist.WriteDenied,
+                        CanDelete: playlist.CanDeleteFor(run.Capabilities, proof));
                 }).ToArray(), run.Settings.AccountKey);
         }
         finally { worker.Gate.Release(); }
@@ -145,11 +146,28 @@ public sealed partial class RemoteSyncService
         {
             if (deleteRemote) throw new ArgumentException(nameof(deleteRemote));
             if (FindBinding(db, run.Scope, localId) is not { Detached: false }) return;
-            db.Execute("UPDATE RemoteSyncPlaylistBinding SET Detached=1,DeleteRequested=0 WHERE AccountKey=? AND LocalId=?",
-                run.Scope, localId);
-            db.Execute("DELETE FROM RemoteSyncOperation WHERE AccountKey=? AND LocalId=? AND Kind NOT IN ('TrackChoice','Favorite')",
-                run.Scope, localId);
+            DetachPlaylistBinding(db, run.Scope, localId);
         }), requireIdentity: false, token);
+
+    public Task DetachPlaylistPairAsync(int sourceId, int localId, string expectedRemoteGuid, string expectedAccountKey,
+        CancellationToken token = default) =>
+        ChangePlaylistAsync(sourceId, run => InTransactionAsync(run, db =>
+        {
+            if (expectedAccountKey.Length == 0 || !string.Equals(run.Settings.AccountKey, expectedAccountKey, StringComparison.Ordinal))
+                throw new RemoteSyncException(RemoteSyncFailure.AccountChanged);
+            if (expectedRemoteGuid.Length == 0 || FindBinding(db, run.Scope, localId) is not { Detached: false } binding ||
+                !string.Equals(binding.RemoteGuid, expectedRemoteGuid, StringComparison.Ordinal))
+                throw new RemoteSyncException(RemoteSyncFailure.NotFound);
+            DetachPlaylistBinding(db, run.Scope, localId);
+        }), requireIdentity: false, token);
+
+    private static void DetachPlaylistBinding(SQLiteConnection db, string scope, int localId)
+    {
+        db.Execute("UPDATE RemoteSyncPlaylistBinding SET Detached=1,DeleteRequested=0 WHERE AccountKey=? AND LocalId=?",
+            scope, localId);
+        db.Execute("DELETE FROM RemoteSyncOperation WHERE AccountKey=? AND LocalId=? AND Kind NOT IN ('TrackChoice','Favorite')",
+            scope, localId);
+    }
 
     public Task DeletePlaylistPairAsync(int sourceId, int localId, string expectedRemoteGuid, string expectedAccountKey,
         CancellationToken cancellationToken = default) =>
@@ -164,7 +182,7 @@ public sealed partial class RemoteSyncService
                 throw new RemoteSyncException(RemoteSyncFailure.NotFound);
             long revision = await Db.ExecuteScalarAsync<long>("SELECT LibraryRevision FROM RemoteSyncConfiguration WHERE Id=1").ConfigureAwait(false);
             var snapshot = await _api.GetPlaylistAsync(run.Source, expectedRemoteGuid, run.Token, run.Settings.AccountKey).ConfigureAwait(false);
-            if (!CanDelete(snapshot)) throw new RemoteSyncException(RemoteSyncFailure.Forbidden);
+            if (!CanDelete(run, binding, snapshot)) throw new RemoteSyncException(RemoteSyncFailure.Forbidden);
             await InTransactionAsync(run, db =>
             {
                 if (FindBinding(db, run.Scope, localId) is not { Detached: false } current || current.RemoteGuid != expectedRemoteGuid)
@@ -212,8 +230,8 @@ public sealed partial class RemoteSyncService
         return new(settings, source, Capabilities(source.Kind), RemoteSyncStore.Scope(settings), token);
     }
 
-    private static bool CanDelete(RemotePlaylistSnapshot snapshot) =>
-        snapshot.Playlist.CanDelete && !snapshot.Playlist.WriteDenied && snapshot.NonAudioEntryCount == 0;
+    private static bool CanDelete(SyncRun run, RemoteSyncPlaylistBinding binding, RemotePlaylistSnapshot snapshot) =>
+        snapshot.Playlist.CanDeleteFor(run.Capabilities, binding.CreatedRemotely) && snapshot.NonAudioEntryCount == 0;
 
     private static bool CanWrite(RemotePlaylist playlist, bool ownCreation) =>
         !playlist.WriteDenied && (playlist.CanEdit || ownCreation);

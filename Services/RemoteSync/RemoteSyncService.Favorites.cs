@@ -22,7 +22,8 @@ public sealed partial class RemoteSyncService
         List<RemoteTrackCandidate> tracks = [];
         Dictionary<int, RemoteSyncFavoritePair> pairs = [];
         Dictionary<int, string> selected = [];
-        Dictionary<int, string> favorites = [];
+        HashSet<int> favorites = [];
+        Dictionary<int, HashSet<string>> attemptsBySong = [];
         await InTransactionAsync(run, db =>
         {
             tracks = RemoteTrackEligibility.ReadSource(db, run.Source.Id);
@@ -30,8 +31,12 @@ public sealed partial class RemoteSyncService
                 .ToDictionary(pair => pair.SongId);
             selected = db.Query<RemoteSyncFavoritePair>("SELECT SongId,TrackGuid FROM RemoteSyncTrackSelection WHERE AccountKey=?", run.Scope)
                 .ToDictionary(row => row.SongId, row => row.TrackGuid);
-            favorites = db.Query<RemoteSyncFavoriteSong>("SELECT Id AS SongId,Title FROM Song WHERE MergedIntoSongId IS NULL AND IsFavorite=1")
-                .ToDictionary(row => row.SongId, row => row.Title);
+            favorites = db.Query<RemoteSyncFavoriteSong>("SELECT Id AS SongId FROM Song WHERE MergedIntoSongId IS NULL AND IsFavorite=1")
+                .Select(row => row.SongId).ToHashSet();
+            attemptsBySong = db.Query<RemoteSyncOperation>(
+                "SELECT LocalId,ItemKey FROM RemoteSyncOperation WHERE AccountKey=? AND Kind='Favorite'", run.Scope)
+                .GroupBy(row => row.LocalId).ToDictionary(group => group.Key,
+                    group => group.Select(row => row.ItemKey).ToHashSet(StringComparer.Ordinal));
         }).ConfigureAwait(false);
 
         bool changed = false;
@@ -43,17 +48,17 @@ public sealed partial class RemoteSyncService
             run.Token.ThrowIfCancellationRequested();
             int songId = group.Key;
             var candidates = group.ToArray();
-            pairs.TryGetValue(songId, out var pair);
-            var priorTrackPairs = candidates.Where(track => pairByTrack.ContainsKey(track.TrackGuid)).ToArray();
-            if (pair is null && priorTrackPairs.Length == 1) pair = pairByTrack[priorTrackPairs[0].TrackGuid];
-            string? preferred = selected.GetValueOrDefault(songId) ?? pair?.TrackGuid;
-            if (pair is null && !favorites.ContainsKey(songId) && !candidates.Any(track => remote.Contains(track.TrackGuid))) continue;
-            if (priorTrackPairs.Length > 1 && !selected.ContainsKey(songId) ||
-                RemoteTrackEligibility.Choose(candidates, 0, preferred) is not { } track)
-            {
-                await SaveIssueAsync(run, "TrackChoice", songId, "", candidates[0].Title).ConfigureAwait(false);
-                continue;
-            }
+            var bound = RemoteTrackEligibility.FindPreferred(candidates, 0, pairs.GetValueOrDefault(songId)?.TrackGuid)
+                ?? RemoteTrackEligibility.ChooseBest(candidates.Where(candidate => pairByTrack.ContainsKey(candidate.TrackGuid)));
+            var remoteLovedTrack = RemoteTrackEligibility.ChooseBest(candidates.Where(candidate => remote.Contains(candidate.TrackGuid)));
+            var attempted = attemptsBySong.TryGetValue(songId, out var attemptGuids)
+                ? RemoteTrackEligibility.ChooseBest(candidates.Where(candidate => attemptGuids.Contains(candidate.TrackGuid))) : null;
+            if (bound is null && attempted is null && remoteLovedTrack is null && !favorites.Contains(songId)) continue;
+
+            // Preserve a known target across retries and remote imports, even if a better file arrives later.
+            var track = RemoteTrackEligibility.FindPreferred(candidates, 0, selected.GetValueOrDefault(songId))
+                ?? attempted ?? bound ?? remoteLovedTrack ?? RemoteTrackEligibility.ChooseBest(candidates)!;
+            var pair = pairByTrack.GetValueOrDefault(track.TrackGuid);
 
             bool remoteLoved = remote.Contains(track.TrackGuid);
             RemoteSyncFavoriteSong? local = null;
@@ -62,7 +67,6 @@ public sealed partial class RemoteSyncService
             {
                 local = ReadFavoriteSong(db, songId, run.Scope);
                 attempt = ReadOperation(db, run.Scope, "Favorite", songId, track.TrackGuid);
-                DeleteOperation(db, run.Scope, "TrackChoice", songId, "");
             }).ConfigureAwait(false);
             if (local is null) continue;
 
@@ -74,7 +78,7 @@ public sealed partial class RemoteSyncService
                 explicitChange ? localLoved : remoteChanged ? remoteLoved : baseLoved;
             if (desired != remoteLoved)
             {
-                if (attempts == 32) { RequestSync(run.Source.Id); break; }
+                if (!run.IsManual && attempts == 32) { RequestSync(run.Source.Id); break; }
                 string expected = remoteLoved ? "1" : "0";
                 string value = desired ? "1" : "0";
                 if (!await MarkAttemptAsync(run, "Favorite", songId, track.TrackGuid, local.Title, expected, value,

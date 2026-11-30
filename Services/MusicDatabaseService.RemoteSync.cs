@@ -11,6 +11,7 @@ namespace WinUIMusicPlayer.Services;
 
 public partial class MusicDatabaseService
 {
+    partial void RegisterRemoteSyncSource(SQLiteConnection db, WebDavSource source) => RemoteSyncStore.RegisterNewSource(db, source);
     partial void RemoveRemoteSyncSource(SQLiteConnection db, int sourceId) => RemoteSyncStore.RemoveSource(db, sourceId);
 
     internal event Action? RemoteSyncDataChanged;

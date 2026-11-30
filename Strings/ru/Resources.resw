@@ -3153,6 +3153,15 @@ SHA-256: {5}
   <data name="RemoteSyncSource" xml:space="preserve">
     <value>Подключение к медиасерверу</value>
   </data>
+  <data name="RemoteSyncEnabled" xml:space="preserve">
+    <value>Включить синхронизацию</value>
+  </data>
+  <data name="RemoteSyncEnabledHelp" xml:space="preserve">
+    <value>Синхронизировать избранное и плейлисты этого подключения и отправлять сведения о прослушиваниях.</value>
+  </data>
+  <data name="RemoteSyncPartialHelp" xml:space="preserve">
+    <value>Сейчас включено: {0}. Чтобы включить все три функции, выключите и снова включите синхронизацию.</value>
+  </data>
   <data name="RemoteSyncFavorites" xml:space="preserve">
     <value>Синхронизировать избранное</value>
   </data>
@@ -3164,6 +3173,9 @@ SHA-256: {5}
   </data>
   <data name="RemoteSyncNow" xml:space="preserve">
     <value>Синхронизировать сейчас</value>
+  </data>
+  <data name="RemoteSyncNowHelp" xml:space="preserve">
+    <value>Команда «Синхронизировать сейчас» также публикует подходящие плейлисты, которые есть только на этом устройстве.</value>
   </data>
   <data name="RemoteSyncLoading" xml:space="preserve">
     <value>Загрузка параметров…</value>
@@ -3253,7 +3265,10 @@ SHA-256: {5}
     <value>Удалить оба плейлиста</value>
   </data>
   <data name="RemoteSyncDeleteBothConfirm" xml:space="preserve">
-    <value>Удалить «{0}» с этого устройства и с сервера?</value>
+    <value>Удалить оба плейлиста без возможности восстановления?
+
+Локально: {0}
+На сервере: {1}</value>
   </data>
   <data name="RemoteSyncIssues" xml:space="preserve">
     <value>Проблемы синхронизации</value>
@@ -3307,7 +3322,7 @@ SHA-256: {5}
     <value>Синхронизировать одноимённые плейлисты</value>
   </data>
   <data name="RemoteSyncSameNameHelp" xml:space="preserve">
-    <value>Связывает плейлисты с одинаковым уникальным названием на обеих сторонах и синхронизирует их в пределах подтверждённых прав.</value>
+    <value>Связывает плейлисты, точное название которых встречается по одному разу на каждой стороне, и синхронизирует треки согласно подтверждённым разрешениям.</value>
   </data>
   <data name="RemoteSyncSameNameResult" xml:space="preserve">
     <value>Новые пары — {0}, существующие — {1}, нужен выбор — {2}, пропущено — {3}.</value>
@@ -3316,10 +3331,10 @@ SHA-256: {5}
     <value>Подходящих одноимённых плейлистов нет.</value>
   </data>
   <data name="RemoteSyncOtherPlaylists" xml:space="preserve">
-    <value>Управление другими плейлистами</value>
+    <value>Управление плейлистами</value>
   </data>
   <data name="RemoteSyncOtherPlaylistsHelp" xml:space="preserve">
-    <value>Импортируйте, публикуйте или связывайте плейлисты вручную.</value>
+    <value>Просматривайте связанные плейлисты, загружайте, импортируйте и связывайте их вручную.</value>
   </data>
   <data name="RemoteSyncIssueSameName" xml:space="preserve">
     <value>Есть несколько плейлистов с таким названием. Выберите два плейлиста для связи.</value>
@@ -3344,12 +3359,6 @@ SHA-256: {5}
   </data>
   <data name="RemoteSyncSetFailed" xml:space="preserve">
     <value>Не удалось сохранить настройки синхронизации.</value>
-  </data>
-  <data name="RemoteSyncPlaylistSection" xml:space="preserve">
-    <value>Синхронизация плейлистов</value>
-  </data>
-  <data name="RemoteSyncPlaylistDisabled" xml:space="preserve">
-    <value>Включите синхронизацию, чтобы связать плейлисты.</value>
   </data>
   <data name="RemoteSyncIssueDelete" xml:space="preserve">
     <value>Сервер ещё не подтвердил, был ли удалён этот плейлист.</value>
@@ -3398,5 +3407,38 @@ SHA-256: {5}
   </data>
   <data name="RemoteSyncSharedPlaylistName" xml:space="preserve">
     <value>{0} (общий, можно редактировать)</value>
+  </data>
+  <data name="RemoteSyncPairedPlaylists" xml:space="preserve">
+    <value>Связанные</value>
+  </data>
+  <data name="RemoteSyncAddPlaylists" xml:space="preserve">
+    <value>Добавить</value>
+  </data>
+  <data name="RemoteSyncPairPlaylists" xml:space="preserve">
+    <value>Связать вручную</value>
+  </data>
+  <data name="RemoteSyncNoPairedPlaylists" xml:space="preserve">
+    <value>Для этого подключения нет связанных плейлистов.</value>
+  </data>
+  <data name="RemoteSyncPairLocalName" xml:space="preserve">
+    <value>Локально: {0}</value>
+  </data>
+  <data name="RemoteSyncPairRemoteName" xml:space="preserve">
+    <value>На сервере: {0}</value>
+  </data>
+  <data name="RemoteSyncPairedUnavailable" xml:space="preserve">
+    <value>Плейлист недоступен</value>
+  </data>
+  <data name="RemoteSyncPairedHelp" xml:space="preserve">
+    <value>При разрыве связи оба плейлиста сохраняются, а синхронизация между ними прекращается.</value>
+  </data>
+  <data name="RemoteSyncPairDeleteRestricted" xml:space="preserve">
+    <value>Плейлист на сервере недоступен или у вашей учётной записи нет права на его удаление.</value>
+  </data>
+  <data name="RemoteSyncPairPlaylistsHelp" xml:space="preserve">
+    <value>Выберите по одному плейлисту с каждой стороны и просмотрите треки перед связыванием.</value>
+  </data>
+  <data name="RemoteSyncPendingPublishHelp" xml:space="preserve">
+    <value>Проверьте ожидающую загрузку в списке проблем синхронизации или свяжите плейлист с уже существующим на сервере.</value>
   </data>
 </root>

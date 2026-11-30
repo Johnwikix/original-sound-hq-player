@@ -46,6 +46,7 @@ internal static class CrossProtocolSyncChecks
         foreach (var peer in peers) await AddTrackAsync(peer, song.Id, peer.Track);
         var navSecond = await AddSideTrackAsync(navi, "nav-2");
         var navThird = await AddSideTrackAsync(navi, "nav-3");
+        var navFourth = await AddSideTrackAsync(navi, "nav-4");
 
         var api = new RemoteSyncApi(library);
         var engine = new RemoteSyncService(database, library, api, NullLogger<RemoteSyncService>.Instance);
@@ -112,34 +113,37 @@ internal static class CrossProtocolSyncChecks
                     "pair delete preserves both sides when permission or non-audio guard fails");
             }
 
-            var batch = navi.Playlist("batch", "Index batch", navi.Track, "nav-2", "nav-3");
+            var batch = navi.Playlist("batch", "Index batch", navi.Track, "nav-2", "nav-3", "nav-4");
             navi.Playlists.Add("batch", batch);
             await engine.ImportPlaylistAsync(navi.SourceId, "batch", token);
             await SyncAsync(navi);
             var localBatch = await db.FindWithQueryAsync<PlayList>("SELECT * FROM PlayList WHERE Name='Index batch'");
             await RemoveLocalAsync(db, localBatch.Id, song.Id);
             await RemoveLocalAsync(db, localBatch.Id, navThird.SongId);
+            await RemoveLocalAsync(db, localBatch.Id, navFourth.SongId);
             navi.OverrideDetails = (id, read) => id == "batch" && read > 1
-                ? navi.Playlist(id, "Index batch", navi.Track, "nav-3", "nav-2") : null;
+                ? navi.Playlist(id, "Index batch", navi.Track, "nav-3", "nav-2", "nav-4") : null;
             await SyncAsync(navi);
-            Check(navi.Removals.Count == 0 && navi.Playlists["batch"].Entries.Count == 3,
+            Check(navi.Removals.Count == 0 && navi.Playlists["batch"].Entries.Count == 4,
                 "Navidrome same-timestamp drift blocks deletion even when the target index still matches");
+            navi.OverrideDetails = (id, _) => id == "batch" && navi.Removals.Count == 1
+                ? navi.Playlist(id, "Index batch", "nav-3", "nav-2", "nav-4") : null;
+            await SyncAsync(navi);
+            Check(navi.Removals.SequenceEqual([0]) && navi.Playlists["batch"].Entries.Count == 3,
+                "Navidrome stops the batch when a confirmed deletion is accompanied by a conflicting reorder");
             navi.OverrideDetails = null;
             await SyncAsync(navi);
-            Check(navi.Removals.Count == 1 && navi.Playlists["batch"].Entries.Count == 2,
-                "Navidrome reconciliation sends one index delete per snapshot");
-            await SyncAsync(navi);
-            Check(navi.Removals.Count == 2 && navi.Playlists["batch"].TrackGuids.SequenceEqual(["nav-2"]) && navSecond.SongId > 0,
-                "Navidrome next pass deletes using the shifted index from a fresh snapshot");
+            Check(navi.Removals.SequenceEqual([0, 1, 1]) && navi.Playlists["batch"].TrackGuids.SequenceEqual(["nav-2"]) && navSecond.SongId > 0,
+                "Navidrome manual sync finishes both stable removals using the shifted index from each fresh snapshot");
 
-            await VerifyWindowsAsync(db, engine.GetSettings(navi.SourceId), navi, localFlac, token);
+            await VerifyWindowsAsync(db, engine, peers, localFlac, token);
             foreach (var peer in peers) await engine.ConfigureAsync(peer.SourceId, false, false, true, token);
             await engine.StartAsync();
             await VerifyPlaybackAsync(db, database, engine, api, peers, localFlac, token);
         }
         finally { await engine.StopAsync(); }
 
-        Console.WriteLine("PASS coexistence: FLAC plus three protocols, favorite origin and fan-out, playlist scopes, deletion guards, independent playback wakes and historical retry");
+        Console.WriteLine("PASS coexistence: three protocols, favorite origin and fan-out, playlist scopes, deletion guards, first-progress reporting and real-time delivery");
 
         Task<bool> IsLocalFavoriteAsync() => db.ExecuteScalarAsync<bool>("SELECT IsFavorite FROM Song WHERE Id=?", song.Id);
 
@@ -173,35 +177,56 @@ internal static class CrossProtocolSyncChecks
         }
     }
 
-    private static async Task VerifyWindowsAsync(SQLiteAsyncConnection db, RemoteSyncSettings settings, Peer nav, Music music, CancellationToken token)
+    private static async Task VerifyWindowsAsync(SQLiteAsyncConnection db, RemoteSyncService engine, Peer[] peers, Music music, CancellationToken token)
     {
         long now = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
-        long window = nav.Capabilities.PlaybackDispatchWindowMs;
-        foreach (var (key, time) in new[] { ("nav-still-valid", now - window), ("nav-expired", now - window - 1) })
-            Check(await RemotePlaybackStore.EnqueueAsync(db, new()
+        var nav = peers.Single(peer => peer.Kind == RemoteSourceKind.Navidrome);
+        var navSettings = engine.GetSettings(nav.SourceId);
+        await engine.ConfigureAsync(nav.SourceId, false, true, true, token);
+        Check(engine.IsPlaybackRouteCurrent(navSettings), "favorite toggle interrupted a listening occurrence");
+        foreach (var peer in peers)
+        {
+            var settings = engine.GetSettings(peer.SourceId);
+            foreach (var (key, run, time) in new[]
             {
-                EventId = key, RunId = "previous", SourceId = settings.SourceId, AccountKey = settings.AccountKey,
-                ConfigurationRevision = settings.Revision, MusicId = music.Id, TrackGuid = nav.Track,
-                OccurredAt = time, EnqueuedAt = time
-            }, token), "Navidrome history fixture could not enqueue");
-        var claim = await RemotePlaybackStore.ClaimAsync(db, settings, "new", now, nav.Capabilities, token);
-        Check(claim is { EventId: "nav-still-valid" } && claim.OccurredAt == now - window &&
-            await db.ExecuteScalarAsync<RemotePlaybackDelivery>("SELECT Delivery FROM RemoteSyncPlaybackOutbox WHERE EventId='nav-expired'") ==
-                RemotePlaybackDelivery.Unsent, "Navidrome resumes the exact 14-day boundary and drops an older event");
-        await RemotePlaybackStore.FinishAsync(db, claim!.EventId, RemotePlaybackDelivery.Reported);
+                ("within-window", "current", now - 45_000), ("expired", "current", now - 45_001),
+                ("previous-run", "previous", now - 1_000)
+            })
+            {
+                Check(await RemotePlaybackStore.EnqueueAsync(db, new()
+                {
+                    EventId = peer.Track + key, RunId = run, SourceId = settings.SourceId, AccountKey = settings.AccountKey,
+                    ConfigurationRevision = settings.PlaybackRevision, MusicId = music.Id, TrackGuid = peer.Track,
+                    OccurredAt = time, EnqueuedAt = time
+                }, token), "playback delivery window fixture could not enqueue");
+            }
+            var claim = await RemotePlaybackStore.ClaimAsync(db, settings, "current", now, token);
+            Check(claim?.EventId == peer.Track + "within-window" && claim.OccurredAt == now - 45_000 &&
+                await db.ExecuteScalarAsync<int>("SELECT COUNT(*) FROM RemoteSyncPlaybackOutbox WHERE SourceId=? AND Delivery=?",
+                    peer.SourceId, RemotePlaybackDelivery.Unsent) == 2,
+                $"{peer.Kind} must honor the 45-second boundary and discard expired or previous-run records");
+            await RemotePlaybackStore.FinishAsync(db, claim!.EventId, RemotePlaybackDelivery.Reported);
+        }
+        await engine.ConfigureAsync(nav.SourceId, false, true, false, token);
+        await engine.ConfigureAsync(nav.SourceId, false, true, true, token);
+        Check(!engine.IsPlaybackRouteCurrent(navSettings), "disabling and re-enabling playback revived an old occurrence");
         await db.ExecuteAsync("DELETE FROM RemoteSyncPlaybackOutbox");
     }
 
     private static async Task VerifyPlaybackAsync(SQLiteAsyncConnection db, MusicDatabaseService database, RemoteSyncService engine,
         IRemoteSyncApi api, Peer[] peers, Music local, CancellationToken token)
     {
+        var fei = peers.Single(peer => peer.Kind == RemoteSourceKind.FeiNiu);
         var nav = peers.Single(peer => peer.Kind == RemoteSourceKind.Navidrome);
+        var jelly = peers.Single(peer => peer.Kind == RemoteSourceKind.Jellyfin);
         var state = new AppState();
         var coordinator = new PlaybackCoordinator();
         var ipc = new IpcService();
         var dispatcher = new DispatcherQueue();
         var logger = new PlaybackLogger();
-        var bridge = new RemotePlaybackBridge(state, coordinator, new(), ipc, engine, database, api, logger);
+        var remote = new RemotePlaybackService();
+        remote.PlaybackCompleted += _ => ipc.Snapshot = default;
+        var bridge = new RemotePlaybackBridge(state, coordinator, remote, ipc, engine, database, api, logger);
         bridge.Start(dispatcher);
         try
         {
@@ -211,43 +236,80 @@ internal static class CrossProtocolSyncChecks
             var sample = new ProgressSnapshot(1, 0, 0, 10_000, frequency, true, PlaybackId: 1);
             ipc.Snapshot = sample;
             coordinator.Confirm(local, sample);
-            await nav.NowPlayingSeen.Task.WaitAsync(TimeSpan.FromSeconds(10), token);
             coordinator.Confirm(local, sample);
-            Check(await db.ExecuteScalarAsync<int>("SELECT COUNT(*) FROM RemoteSyncPlaybackOutbox") == 0,
-                "now playing creates no outbox record");
-            Advance(1);
-            await EventuallyAsync(async () => await db.FindWithQueryAsync<RemotePlaybackEvent>(
-                "SELECT * FROM RemoteSyncPlaybackOutbox WHERE SourceId=? AND Delivery=?", peers[0].SourceId, RemotePlaybackDelivery.Reported),
-                () => Task.Delay(50, token), "FeiNiu first-progress wake did not report", 100);
-            Check(await db.ExecuteScalarAsync<int>("SELECT COUNT(*) FROM RemoteSyncPlaybackOutbox") == 1 &&
-                peers[0].Reports.Count == 1 && peers[1].Reports.IsEmpty && nav.Reports.IsEmpty,
-                "first render interval reports to FeiNiu alone");
-
-            nav.FailedReport = RemoteSyncFailure.Connection;
-            for (int second = 2; second <= 5; second++) Advance(second);
-            await EventuallyAsync(async () =>
+            dispatcher.Timer.Advance();
+            Check(await db.ExecuteScalarAsync<int>("SELECT COUNT(*) FROM RemoteSyncPlaybackOutbox") == 0 &&
+                peers.All(peer => peer.AttemptedReports == 0), "confirmation without rendered progress sent a playback report");
+            var rows = await EventuallyAsync(async () =>
             {
-                var ready = await db.FindWithQueryAsync<RemotePlaybackEvent>(
-                    "SELECT * FROM RemoteSyncPlaybackOutbox WHERE SourceId=? AND Delivery=?", nav.SourceId, RemotePlaybackDelivery.Ready);
-                return nav.AttemptedReports == 1 && peers[1].Reports.Count == 1 ? ready : null;
-            }, () => Task.Delay(50, token), "Navidrome connection failure did not leave a ready row and Jellyfin did not report", 100);
-            nav.FailedReport = null;
-            engine.RequestPlaybackSync(nav.SourceId);
-            await EventuallyAsync(async () => await db.FindWithQueryAsync<RemotePlaybackEvent>(
-                "SELECT * FROM RemoteSyncPlaybackOutbox WHERE SourceId=? AND Delivery=?", nav.SourceId, RemotePlaybackDelivery.Reported),
-                () => Task.Delay(50, token), "Navidrome next wake did not resend the ready event", 100);
-            var rows = await db.QueryAsync<RemotePlaybackEvent>("SELECT * FROM RemoteSyncPlaybackOutbox ORDER BY SourceId");
-            Check(rows.Count == 3 && rows.All(row => row.MusicId == local.Id && row.Delivery == RemotePlaybackDelivery.Reported) &&
+                var reports = await db.QueryAsync<RemotePlaybackEvent>("SELECT * FROM RemoteSyncPlaybackOutbox WHERE Delivery=? ORDER BY SourceId",
+                    RemotePlaybackDelivery.Reported);
+                return reports.Count == peers.Length ? reports : null;
+            }, async () => { Advance(1); await Task.Delay(25, token); },
+                "first render interval did not report to all enabled sources", 100);
+            Check(rows.Count == 3 && rows.All(row => row.MusicId == local.Id && row.PlayedMs == 1000 && row.PositionMs == 1000) &&
                 rows.Select(row => row.TrackGuid).SequenceEqual(peers.Select(peer => peer.Track)) &&
-                rows.Select(row => row.PlayedMs).SequenceEqual([1000L, 5000L, 5000L]) && nav.AttemptedReports == 2 &&
-                peers[0].NowPlayingCalls == 0 && peers[1].NowPlayingCalls == 0 && nav.NowPlayingCalls == 1 && logger.Warnings == 0,
-                "per-protocol threshold, now-playing capability, silent failure, and exactly one reported event per account");
+                rows.Select(row => row.OccurredAt).Distinct().Count() == 1 && peers.All(peer => peer.AttemptedReports == 1),
+                "all three protocols must report once at the first continuous interval for their own catalog version");
+            Advance(2);
+            Advance(3);
+
+            fei.IdentityUnavailable = true;
+            nav.FailedReport = RemoteSyncFailure.Connection;
+            jelly.FailedReport = RemoteSyncFailure.UnknownWriteOutcome;
+            coordinator.LocalPlaybackOccurrence = 2;
+            sample = sample with { PlaybackId = 2 };
+            ipc.Snapshot = sample;
+            coordinator.Confirm(local, sample);
+            await EventuallyAsync(async () => fei.IdentityFailed &&
+                await DeliveryCountAsync(fei.SourceId, RemotePlaybackDelivery.Ready) == 1 &&
+                await DeliveryCountAsync(nav.SourceId, RemotePlaybackDelivery.Unsent) == 1 &&
+                await DeliveryCountAsync(jelly.SourceId, RemotePlaybackDelivery.Uncertain) == 1 ? fei : null,
+                async () => { Advance(1); await Task.Delay(25, token); },
+                "preflight, claimed and ambiguous playback failures did not settle as ready, unsent and uncertain", 100);
+            Check(fei.AttemptedReports == 1, "failed identity preflight reached a report submission");
+            fei.IdentityUnavailable = false;
+            nav.FailedReport = null;
+            jelly.FailedReport = null;
+            engine.RequestPlaybackSync(nav.SourceId);
+            engine.RequestPlaybackSync(jelly.SourceId);
+            await engine.SyncNowAsync(nav.SourceId, token);
+            await engine.SyncNowAsync(jelly.SourceId, token);
+            await engine.SyncNowAsync(fei.SourceId, token);
+            Check(fei.Reports.Count == 2 && await DeliveryCountAsync(fei.SourceId, RemotePlaybackDelivery.Reported) == 2 &&
+                nav.AttemptedReports == 2 && jelly.AttemptedReports == 2 && logger.Warnings == 0,
+                "a later wake must deliver a ready record without replaying failed or uncertain submissions");
+
+            jelly.BlockListing = new(TaskCreationOptions.RunContinuationsAsynchronously);
+            await engine.ConfigureAsync(jelly.SourceId, false, true, true, token);
+            await jelly.ListingEntered.Task.WaitAsync(TimeSpan.FromSeconds(5), token);
+            try
+            {
+                var shortTrack = sample with { Epoch = -2, PlaybackId = 42, TotalMs = 2000 };
+                remote.Confirm(local, shortTrack);
+                var end = shortTrack with { Playing = false, CurrentMs = 2000, Timestamp = 3 * frequency };
+                ipc.Snapshot = end;
+                dispatcher.Timer.Advance(); // EOF clock is already visible before the UI completion callback runs.
+                remote.End(end with { PlaybackId = 41 });
+                remote.End(end);
+                await EventuallyAsync(async () => await db.FindWithQueryAsync<RemotePlaybackEvent>(
+                    "SELECT * FROM RemoteSyncPlaybackOutbox WHERE SourceId=? AND Delivery=? AND DurationMs=2000",
+                    jelly.SourceId, RemotePlaybackDelivery.Reported), () => Task.Delay(25, token),
+                    "short remote EOF report waited for the blocked Jellyfin reconciliation or lost the final clock");
+                Check(jelly.Reports.Count == 2 && jelly.Reports.Last().PlayedMs == 2000,
+                    "one natural-end report uses the matching final render interval");
+            }
+            finally { jelly.BlockListing.TrySetResult(); }
 
             void Advance(int seconds)
             {
                 ipc.Snapshot = sample with { CurrentMs = seconds * 1000, Timestamp = (seconds + 1) * frequency };
                 dispatcher.Timer.Advance();
             }
+
+            Task<int> DeliveryCountAsync(int sourceId, RemotePlaybackDelivery delivery) => db.ExecuteScalarAsync<int>(
+                "SELECT COUNT(*) FROM RemoteSyncPlaybackOutbox WHERE SourceId=? AND Delivery=?", sourceId, delivery);
+
         }
         finally { await bridge.StopAsync(); }
     }
@@ -276,17 +338,24 @@ internal static class CrossProtocolSyncChecks
         internal Queue<int> Removals { get; } = [];
         internal Func<string, int, RemotePlaylistSnapshot?>? OverrideDetails { get; set; }
         internal ConcurrentQueue<RemotePlaybackReport> Reports { get; } = new();
+        internal volatile bool IdentityUnavailable;
+        internal volatile bool IdentityFailed;
         internal volatile int AttemptedReports;
         internal int FavoriteWrites { get; private set; }
-        internal int NowPlayingCalls { get; private set; }
-        internal TaskCompletionSource NowPlayingSeen { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
         internal RemoteSyncFailure? FailedReport;
+        internal TaskCompletionSource? BlockListing;
+        internal TaskCompletionSource ListingEntered { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
         private int _detailReads;
 
         internal RemotePlaylistSnapshot Playlist(string id, string name, params string[] tracks) =>
             new(new(id, name, true, true, UpdatedAt: 1), tracks.Select((track, i) => new RemotePlaylistTrackEntry(track, Index: i)).ToArray());
 
-        public Task<RemoteAccountIdentity> ReadSyncIdentityAsync(CatalogSession session, CancellationToken token) => Task.FromResult(Identity);
+        public Task<RemoteAccountIdentity> ReadSyncIdentityAsync(CatalogSession session, CancellationToken token)
+        {
+            if (!IdentityUnavailable) return Task.FromResult(Identity);
+            IdentityFailed = true;
+            throw new RemoteSyncException(RemoteSyncFailure.Connection);
+        }
         public Task<IReadOnlySet<string>> ReadFavoritesAsync(CatalogSession session, CancellationToken token, string? account = null) =>
             Task.FromResult<IReadOnlySet<string>>(Favorites.ToHashSet());
         public Task SetFavoriteAsync(CatalogSession session, string account, string guid, bool favorite, CancellationToken token)
@@ -297,10 +366,15 @@ internal static class CrossProtocolSyncChecks
             return Task.CompletedTask;
         }
 
-        public Task<IReadOnlyList<RemotePlaylist>> ReadPlaylistsAsync(CatalogSession session, CancellationToken token, string? account = null)
+        public async Task<IReadOnlyList<RemotePlaylist>> ReadPlaylistsAsync(CatalogSession session, CancellationToken token, string? account = null)
         {
             _detailReads = 0;
-            return Task.FromResult<IReadOnlyList<RemotePlaylist>>(Playlists.Values.Select(value => value.Playlist).ToArray());
+            if (BlockListing is { } block)
+            {
+                ListingEntered.TrySetResult();
+                await block.Task.WaitAsync(token);
+            }
+            return Playlists.Values.Select(value => value.Playlist).ToArray();
         }
 
         public Task<RemotePlaylistSnapshot> ReadPlaylistAsync(CatalogSession session, string id, CancellationToken token, string? account = null) =>
@@ -322,13 +396,6 @@ internal static class CrossProtocolSyncChecks
             if (FailedReport is { } error) throw new RemoteSyncException(error);
             Reports.Enqueue(report);
             return Task.CompletedTask;
-        }
-
-        public Task ReportNowPlayingAsync(CatalogSession session, string account, string track, CancellationToken token)
-        {
-            NowPlayingCalls++;
-            NowPlayingSeen.TrySetResult();
-            throw new RemoteSyncException(RemoteSyncFailure.Connection);
         }
 
         public RemoteSyncException ClassifyConnectionFailure(WebDavException error) => RemoteSyncHttp.Classify(error);

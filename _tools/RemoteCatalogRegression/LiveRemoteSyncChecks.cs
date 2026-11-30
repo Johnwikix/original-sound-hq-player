@@ -47,7 +47,7 @@ internal static class LiveRemoteSyncChecks
             var dbService = new MusicDatabaseService(db);
             library = new WebDavLibraryService(dbService);
             var source = new WebDavSource { Kind = provider.Kind, Name = protocol, BaseUri = root.AbsoluteUri };
-            await db.InsertAsync(source);
+            await dbService.SaveWebDavSourceAsync(source);
             await provider.ProbeAsync(listener, token);
             List<CatalogTrack> tracks = [];
             await foreach (var track in provider.EnumerateAsync(listener, token)) tracks.Add(track);
@@ -66,9 +66,8 @@ internal static class LiveRemoteSyncChecks
             var api = new RemoteSyncApi(library);
             sync = new RemoteSyncService(dbService, library, api, NullLogger<RemoteSyncService>.Instance);
             await sync.StartAsync();
-            Check(sync.GetSettings(source.Id) is { FavoritesEnabled: false, PlaylistsEnabled: false, PlaybackEnabled: false },
-                $"{protocol} defaults to disabled");
-            await sync.ConfigureAsync(source.Id, true, true, true, token);
+            Check(sync.GetSettings(source.Id) is { FavoritesEnabled: true, PlaylistsEnabled: true, PlaybackEnabled: true },
+                $"{protocol} defaults to all sync switches enabled");
             await SyncAsync();
             Check(sync.GetSettings(source.Id).AccountKey == key, $"{protocol} engine enrolled the verified account");
 
@@ -190,7 +189,7 @@ internal static class LiveRemoteSyncChecks
                 version = ping.RootElement.GetProperty("subsonic-response").GetProperty("serverVersion").GetString()!;
                 Check(version.Contains("0.64.2", StringComparison.Ordinal), "Unexpected Navidrome test-service version");
             }
-            Console.WriteLine($"PASS {protocol} {version} live: {tracks.Count} scanned tracks, favorite round trips, playlist publish/import/rename/members/pair delete, threshold playback readback");
+            Console.WriteLine($"PASS {protocol} {version} live: {tracks.Count} scanned tracks, favorite round trips, playlist publish/import/rename/members/pair delete, first-progress playback readback");
 
             async Task LocalFavoriteAsync(bool loved)
             {
@@ -278,20 +277,19 @@ internal static class LiveRemoteSyncChecks
             var baseline = new ProgressSnapshot(1, 0, 0, 10_000, tick, true, PlaybackId: 1);
             ipc.Snapshot = baseline;
             coordinator.Confirm(music, baseline);
-            Advance(1);
             Check((await ReadPlaybackAsync(raw, session, source.Kind, id, token)).Count == before.Count,
-                "Starting playback must leave the remote play count unchanged before threshold");
+                "Starting playback must leave the remote play count unchanged before rendering");
             Check(await db.ExecuteScalarAsync<int>("SELECT COUNT(*) FROM RemoteSyncPlaybackOutbox") == 0,
-                "Starting playback must leave the durable outbox empty before threshold");
-            for (int i = 2; i <= 5; i++) Advance(i);
+                "Starting playback must leave the durable outbox empty before rendering");
 
             var delivered = await EventuallyAsync<RemotePlaybackEvent>(async () => await db.FindWithQueryAsync<RemotePlaybackEvent>(
                 "SELECT * FROM RemoteSyncPlaybackOutbox WHERE SourceId=? AND Delivery=?", source.Id, RemotePlaybackDelivery.Reported),
-                () => Task.Delay(100, token), "Playback worker did not acknowledge the threshold report", attempts: 100);
+                async () => { Advance(1); await Task.Delay(100, token); },
+                "Playback worker did not acknowledge the first-progress report", attempts: 100);
             var after = await ReadPlaybackAsync(raw, session, source.Kind, id, token);
             Check(after.Count == before.Count + 1 && after.PlayedAt == delivered.OccurredAt &&
-                delivered.PlayedMs == 5_000 && delivered.TrackGuid == id,
-                $"{source.Kind} remote count or precise play timestamp did not match one threshold submission");
+                delivered.PlayedMs == 1000 && delivered.TrackGuid == id,
+                $"{source.Kind} remote count or precise play timestamp did not match one first-progress submission");
 
             void Advance(int seconds)
             {

@@ -22,6 +22,9 @@ internal sealed class RemoteSyncApi(WebDavLibraryService library) : IRemoteSyncA
     public Task<IReadOnlyList<RemotePlaylist>> GetPlaylistsAsync(WebDavSource source, CancellationToken token, string? expectedAccountKey = null) =>
         library.UseSyncAccountAsync(source, (provider, session, stop) => provider.ReadPlaylistsAsync(session, stop, expectedAccountKey), token);
 
+    public Task<IReadOnlyList<RemotePlaylist>> GetPlaylistIndexAsync(WebDavSource source, CancellationToken token, string accountKey) =>
+        library.UseSyncAccountAsync(source, (provider, session, stop) => provider.ReadPlaylistIndexAsync(session, stop, accountKey), token);
+
     public Task<RemotePlaylistSnapshot> GetPlaylistAsync(WebDavSource source, string guid, CancellationToken token, string? expectedAccountKey = null) =>
         library.UseSyncAccountAsync(source, (provider, session, stop) => provider.ReadPlaylistAsync(session, guid, stop, expectedAccountKey), token);
 
@@ -47,11 +50,6 @@ internal sealed class RemoteSyncApi(WebDavLibraryService library) : IRemoteSyncA
 
     public Task ReportPlaybackAsync(WebDavSource source, string expectedAccountKey, RemotePlaybackReport report, CancellationToken token) =>
         WriteAsync(source, (provider, session, stop) => provider.ReportPlaybackAsync(session, expectedAccountKey, report, stop), token);
-
-    public Task ReportNowPlayingAsync(WebDavSource source, string expectedAccountKey, string trackGuid, CancellationToken token) =>
-        GetCapabilities(source.Kind)?.SupportsNowPlaying == true
-            ? WriteAsync(source, (provider, session, stop) => provider.ReportNowPlayingAsync(session, expectedAccountKey, trackGuid, stop), token)
-            : Task.CompletedTask;
 
     private Task WriteAsync(WebDavSource source, Func<IRemoteSyncProvider, CatalogSession, CancellationToken, Task> operation, CancellationToken token) =>
         library.UseSyncAccountAsync(source, async (provider, session, stop) =>

@@ -3152,6 +3152,15 @@ SHA-256：{5}
   <data name="RemoteSyncSource" xml:space="preserve">
     <value>媒体服务器连接</value>
   </data>
+  <data name="RemoteSyncEnabled" xml:space="preserve">
+    <value>启用同步</value>
+  </data>
+  <data name="RemoteSyncEnabledHelp" xml:space="preserve">
+    <value>同步此连接的收藏和歌单，并上报播放记录。</value>
+  </data>
+  <data name="RemoteSyncPartialHelp" xml:space="preserve">
+    <value>当前启用：{0}。关闭后重新开启可启用全部同步功能。</value>
+  </data>
   <data name="RemoteSyncFavorites" xml:space="preserve">
     <value>同步收藏</value>
   </data>
@@ -3163,6 +3172,9 @@ SHA-256：{5}
   </data>
   <data name="RemoteSyncNow" xml:space="preserve">
     <value>立即同步</value>
+  </data>
+  <data name="RemoteSyncNowHelp" xml:space="preserve">
+    <value>立即同步也会补发符合条件、仅在本地存在的歌单。</value>
   </data>
   <data name="RemoteSyncLoading" xml:space="preserve">
     <value>正在读取设置…</value>
@@ -3252,7 +3264,10 @@ SHA-256：{5}
     <value>删除两端歌单</value>
   </data>
   <data name="RemoteSyncDeleteBothConfirm" xml:space="preserve">
-    <value>从本机和服务器删除「{0}」？</value>
+    <value>确定永久删除这两份歌单？
+
+本地：{0}
+服务端：{1}</value>
   </data>
   <data name="RemoteSyncIssues" xml:space="preserve">
     <value>同步待处理项</value>
@@ -3306,7 +3321,7 @@ SHA-256：{5}
     <value>同步同名歌单</value>
   </data>
   <data name="RemoteSyncSameNameHelp" xml:space="preserve">
-    <value>自动配对两端各有一份的同名歌单，并按已确认的权限同步。</value>
+    <value>两端各有一份同名歌单时自动配对，并按已确认的权限同步歌曲。</value>
   </data>
   <data name="RemoteSyncSameNameResult" xml:space="preserve">
     <value>已配对 {0} 份，已有配对 {1} 份，待选择 {2} 组，已跳过 {3} 组。</value>
@@ -3315,10 +3330,10 @@ SHA-256：{5}
     <value>没有可配对的同名歌单。</value>
   </data>
   <data name="RemoteSyncOtherPlaylists" xml:space="preserve">
-    <value>管理其他歌单</value>
+    <value>管理歌单</value>
   </data>
   <data name="RemoteSyncOtherPlaylistsHelp" xml:space="preserve">
-    <value>导入、发布或手动选择两端的歌单。</value>
+    <value>查看已配对的歌单，上传、导入或手动配对。</value>
   </data>
   <data name="RemoteSyncIssueSameName" xml:space="preserve">
     <value>两端存在多个同名歌单。请选择要配对的两份。</value>
@@ -3343,12 +3358,6 @@ SHA-256：{5}
   </data>
   <data name="RemoteSyncSetFailed" xml:space="preserve">
     <value>无法保存同步设置。</value>
-  </data>
-  <data name="RemoteSyncPlaylistSection" xml:space="preserve">
-    <value>歌单同步</value>
-  </data>
-  <data name="RemoteSyncPlaylistDisabled" xml:space="preserve">
-    <value>开启同步歌单后可配对。</value>
   </data>
   <data name="RemoteSyncIssueDelete" xml:space="preserve">
     <value>服务器尚未确认是否已删除此歌单。</value>
@@ -3397,5 +3406,38 @@ SHA-256：{5}
   </data>
   <data name="RemoteSyncSharedPlaylistName" xml:space="preserve">
     <value>{0}（共享，可编辑）</value>
+  </data>
+  <data name="RemoteSyncPairedPlaylists" xml:space="preserve">
+    <value>已配对</value>
+  </data>
+  <data name="RemoteSyncAddPlaylists" xml:space="preserve">
+    <value>添加歌单</value>
+  </data>
+  <data name="RemoteSyncPairPlaylists" xml:space="preserve">
+    <value>手动配对</value>
+  </data>
+  <data name="RemoteSyncNoPairedPlaylists" xml:space="preserve">
+    <value>此连接还没有已配对的歌单。</value>
+  </data>
+  <data name="RemoteSyncPairLocalName" xml:space="preserve">
+    <value>本地：{0}</value>
+  </data>
+  <data name="RemoteSyncPairRemoteName" xml:space="preserve">
+    <value>服务端：{0}</value>
+  </data>
+  <data name="RemoteSyncPairedUnavailable" xml:space="preserve">
+    <value>歌单不可用</value>
+  </data>
+  <data name="RemoteSyncPairedHelp" xml:space="preserve">
+    <value>解除配对会保留两端歌单，并停止在这两份歌单之间同步。</value>
+  </data>
+  <data name="RemoteSyncPairDeleteRestricted" xml:space="preserve">
+    <value>服务端歌单不可用，或当前账号没有删除权限。</value>
+  </data>
+  <data name="RemoteSyncPairPlaylistsHelp" xml:space="preserve">
+    <value>从两端各选一份歌单，预览歌曲后配对。</value>
+  </data>
+  <data name="RemoteSyncPendingPublishHelp" xml:space="preserve">
+    <value>请在同步待处理项中查看这次上传，或手动配对服务端已有的歌单。</value>
   </data>
 </root>

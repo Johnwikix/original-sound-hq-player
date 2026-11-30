@@ -11,17 +11,13 @@ using WinUIMusicPlayer.Services.WebDav;
 namespace WinUIMusicPlayer.Services.RemoteSources;
 
 internal enum RemotePlaylistRemoveMode { ByTrackId, ByEntryId, ByIndex }
-internal enum RemotePlaybackTriggerMode { FirstProgress = 1, ListeningThreshold = 2 }
 
 internal sealed record RemoteSyncCapabilities(
     int MaxPlaylistNameLength,
     bool RequiresFavoriteDoubleRead,
     bool SupportsUnverifiedPlaylistAdd,
     RemotePlaylistRemoveMode PlaylistRemoveMode,
-    RemotePlaybackTriggerMode PlaybackTriggerMode,
-    long PlaybackDispatchWindowMs,
-    bool SupportsNowPlaying,
-    bool SupportsHistoricalPlayback);
+    bool SupportsPlaylistOwnershipProof = false);
 
 internal sealed record RemoteAccountIdentity(RemoteSourceKind Kind, string ServerGuid, string UserGuid)
 {
@@ -32,7 +28,7 @@ internal sealed record RemoteAccountIdentity(RemoteSourceKind Kind, string Serve
     {
         RemoteSourceKind.FeiNiu => "feiniu",
         RemoteSourceKind.Jellyfin => "jellyfin",
-        RemoteSourceKind.Navidrome => "navidrome",
+        RemoteSourceKind.Navidrome => "navidrome:v2",
         _ => throw new ArgumentOutOfRangeException(nameof(kind))
     };
 }
@@ -40,8 +36,12 @@ internal sealed record RemoteAccountIdentity(RemoteSourceKind Kind, string Serve
 internal sealed record RemotePlaylist(string Guid, string Name, bool Owned, bool CanEdit,
     long CreatedAt = 0, long UpdatedAt = 0, string CoverId = "", bool WriteDenied = false)
 {
+    public bool PermissionsKnown { get; init; } = true;
     private readonly bool? _canDelete;
     public bool CanDelete { get => _canDelete ?? (Owned && CanEdit && !WriteDenied); init => _canDelete = value; }
+
+    public bool CanDeleteFor(RemoteSyncCapabilities capabilities, bool createdByAccount) =>
+        !WriteDenied && (CanDelete || capabilities.SupportsPlaylistOwnershipProof && createdByAccount);
 }
 
 internal readonly record struct RemotePlaylistTrackEntry(string TrackGuid, string? EntryId = null, int? Index = null);
@@ -58,7 +58,7 @@ internal readonly record struct RemotePlaylistTrackMutation(string TrackGuid, bo
 internal readonly record struct RemotePlaybackReport(string TrackGuid, long OccurredAt,
     long DurationMs = 0, long PlayedMs = 0, long PositionMs = 0, string PlaySessionId = "");
 
-internal sealed record RemotePlayHistoryEntry(string TrackGuid, long LastPlayedAt);
+internal sealed record RemotePlayHistoryEntry(string TrackGuid, long? LastPlayedAt);
 
 internal enum RemoteSyncFailure
 {
@@ -88,6 +88,8 @@ internal interface IRemoteSyncProvider : IRemoteMediaProvider
     Task<IReadOnlySet<string>> ReadFavoritesAsync(CatalogSession session, CancellationToken token, string? expectedAccountKey = null);
     Task SetFavoriteAsync(CatalogSession session, string expectedAccountKey, string guid, bool favorite, CancellationToken token);
     Task<IReadOnlyList<RemotePlaylist>> ReadPlaylistsAsync(CatalogSession session, CancellationToken token, string? expectedAccountKey = null);
+    Task<IReadOnlyList<RemotePlaylist>> ReadPlaylistIndexAsync(CatalogSession session, CancellationToken token, string accountKey) =>
+        ReadPlaylistsAsync(session, token, accountKey);
     Task<RemotePlaylistSnapshot> ReadPlaylistAsync(CatalogSession session, string guid, CancellationToken token, string? expectedAccountKey = null);
     Task<string> CreatePlaylistAsync(CatalogSession session, string expectedAccountKey, string name, CancellationToken token);
     Task RenamePlaylistAsync(CatalogSession session, string expectedAccountKey, string guid, string name, CancellationToken token,
@@ -98,7 +100,6 @@ internal interface IRemoteSyncProvider : IRemoteMediaProvider
         bool provenCreatedByAccount = false);
     Task<IReadOnlyList<RemotePlayHistoryEntry>> ReadPlayHistoryAsync(CatalogSession session, CancellationToken token, string? expectedAccountKey = null);
     Task ReportPlaybackAsync(CatalogSession session, string expectedAccountKey, RemotePlaybackReport report, CancellationToken token);
-    Task ReportNowPlayingAsync(CatalogSession session, string expectedAccountKey, string trackGuid, CancellationToken token) => Task.CompletedTask;
 }
 
 internal interface IRemoteSyncApi
@@ -108,6 +109,8 @@ internal interface IRemoteSyncApi
     Task<IReadOnlySet<string>> GetFavoritesAsync(WebDavSource source, CancellationToken token, string? expectedAccountKey = null);
     Task SetFavoriteAsync(WebDavSource source, string expectedAccountKey, string guid, bool favorite, CancellationToken token);
     Task<IReadOnlyList<RemotePlaylist>> GetPlaylistsAsync(WebDavSource source, CancellationToken token, string? expectedAccountKey = null);
+    Task<IReadOnlyList<RemotePlaylist>> GetPlaylistIndexAsync(WebDavSource source, CancellationToken token, string accountKey) =>
+        GetPlaylistsAsync(source, token, accountKey);
     Task<RemotePlaylistSnapshot> GetPlaylistAsync(WebDavSource source, string guid, CancellationToken token, string? expectedAccountKey = null);
     Task<string> CreatePlaylistAsync(WebDavSource source, string expectedAccountKey, string name, CancellationToken token);
     Task RenamePlaylistAsync(WebDavSource source, string expectedAccountKey, string guid, string name, CancellationToken token,
@@ -118,5 +121,4 @@ internal interface IRemoteSyncApi
         bool provenCreatedByAccount = false);
     Task<IReadOnlyList<RemotePlayHistoryEntry>> GetPlayHistoryAsync(WebDavSource source, CancellationToken token, string? expectedAccountKey = null);
     Task ReportPlaybackAsync(WebDavSource source, string expectedAccountKey, RemotePlaybackReport report, CancellationToken token);
-    Task ReportNowPlayingAsync(WebDavSource source, string expectedAccountKey, string trackGuid, CancellationToken token) => Task.CompletedTask;
 }

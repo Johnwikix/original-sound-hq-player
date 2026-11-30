@@ -3153,6 +3153,15 @@ Tüm ayrıntılar için günlüğe bakın.</value></data>
   <data name="RemoteSyncSource" xml:space="preserve">
     <value>Medya sunucusu bağlantısı</value>
   </data>
+  <data name="RemoteSyncEnabled" xml:space="preserve">
+    <value>Eşitlemeyi etkinleştir</value>
+  </data>
+  <data name="RemoteSyncEnabledHelp" xml:space="preserve">
+    <value>Bu bağlantının favorilerini ve çalma listelerini eşitle, dinlemeleri bildir.</value>
+  </data>
+  <data name="RemoteSyncPartialHelp" xml:space="preserve">
+    <value>Şu anda etkin: {0}. Üç özelliği de etkinleştirmek için eşitlemeyi kapatıp yeniden açın.</value>
+  </data>
   <data name="RemoteSyncFavorites" xml:space="preserve">
     <value>Favorileri eşitle</value>
   </data>
@@ -3164,6 +3173,9 @@ Tüm ayrıntılar için günlüğe bakın.</value></data>
   </data>
   <data name="RemoteSyncNow" xml:space="preserve">
     <value>Şimdi eşitle</value>
+  </data>
+  <data name="RemoteSyncNowHelp" xml:space="preserve">
+    <value>Şimdi eşitle, yalnızca bu cihazda bulunan uygun çalma listelerini de yayımlar.</value>
   </data>
   <data name="RemoteSyncLoading" xml:space="preserve">
     <value>Ayarlar yükleniyor…</value>
@@ -3253,7 +3265,10 @@ Tüm ayrıntılar için günlüğe bakın.</value></data>
     <value>İki listeyi de sil</value>
   </data>
   <data name="RemoteSyncDeleteBothConfirm" xml:space="preserve">
-    <value>“{0}” bu cihazdan ve sunucudan silinsin mi?</value>
+    <value>Her iki çalma listesi de kalıcı olarak silinsin mi?
+
+Yerel: {0}
+Sunucu: {1}</value>
   </data>
   <data name="RemoteSyncIssues" xml:space="preserve">
     <value>Eşitleme sorunları</value>
@@ -3307,7 +3322,7 @@ Tüm ayrıntılar için günlüğe bakın.</value></data>
     <value>Aynı adlı listeleri eşitle</value>
   </data>
   <data name="RemoteSyncSameNameHelp" xml:space="preserve">
-    <value>Her iki tarafta da aynı adı taşıyan tek listeyi eşleştirir ve doğrulanmış izinlere göre eşitler.</value>
+    <value>Her iki tarafta da aynı ada sahip tek bir çalma listesi varsa listeleri eşleştirir ve parçalarını doğrulanmış izinlere göre eşitler.</value>
   </data>
   <data name="RemoteSyncSameNameResult" xml:space="preserve">
     <value>Yeni eşleşme {0}, mevcut eşleşme {1}, seçim bekleyen {2}, atlanan {3}.</value>
@@ -3316,10 +3331,10 @@ Tüm ayrıntılar için günlüğe bakın.</value></data>
     <value>Eşleştirilebilecek aynı adlı çalma listesi yok.</value>
   </data>
   <data name="RemoteSyncOtherPlaylists" xml:space="preserve">
-    <value>Diğer çalma listelerini yönet</value>
+    <value>Çalma listelerini yönet</value>
   </data>
   <data name="RemoteSyncOtherPlaylistsHelp" xml:space="preserve">
-    <value>Listeleri içe aktar, yayımla veya elle eşleştir.</value>
+    <value>Eşleştirilen listeleri görün, listeleri yükleyin, içe aktarın veya elle eşleştirin.</value>
   </data>
   <data name="RemoteSyncIssueSameName" xml:space="preserve">
     <value>Birden fazla liste aynı adı taşıyor. Eşleştirmek için iki liste seç.</value>
@@ -3344,12 +3359,6 @@ Tüm ayrıntılar için günlüğe bakın.</value></data>
   </data>
   <data name="RemoteSyncSetFailed" xml:space="preserve">
     <value>Eşitleme ayarları kaydedilemedi.</value>
-  </data>
-  <data name="RemoteSyncPlaylistSection" xml:space="preserve">
-    <value>Çalma listesi eşitleme</value>
-  </data>
-  <data name="RemoteSyncPlaylistDisabled" xml:space="preserve">
-    <value>Listeleri eşleştirmek için çalma listesi eşitlemeyi aç.</value>
   </data>
   <data name="RemoteSyncIssueDelete" xml:space="preserve">
     <value>Sunucu çalma listesinin silinip silinmediğini henüz doğrulamadı.</value>
@@ -3398,5 +3407,38 @@ Tüm ayrıntılar için günlüğe bakın.</value></data>
   </data>
   <data name="RemoteSyncSharedPlaylistName" xml:space="preserve">
     <value>{0} (paylaşılan, düzenlenebilir)</value>
+  </data>
+  <data name="RemoteSyncPairedPlaylists" xml:space="preserve">
+    <value>Eşleştirilenler</value>
+  </data>
+  <data name="RemoteSyncAddPlaylists" xml:space="preserve">
+    <value>Liste ekle</value>
+  </data>
+  <data name="RemoteSyncPairPlaylists" xml:space="preserve">
+    <value>Elle eşleştir</value>
+  </data>
+  <data name="RemoteSyncNoPairedPlaylists" xml:space="preserve">
+    <value>Bu bağlantıda eşleştirilmiş liste yok.</value>
+  </data>
+  <data name="RemoteSyncPairLocalName" xml:space="preserve">
+    <value>Yerel: {0}</value>
+  </data>
+  <data name="RemoteSyncPairRemoteName" xml:space="preserve">
+    <value>Sunucu: {0}</value>
+  </data>
+  <data name="RemoteSyncPairedUnavailable" xml:space="preserve">
+    <value>Çalma listesi kullanılamıyor</value>
+  </data>
+  <data name="RemoteSyncPairedHelp" xml:space="preserve">
+    <value>Eşleştirmeyi kaldırınca iki liste de kalır ve aralarındaki eşitleme durur.</value>
+  </data>
+  <data name="RemoteSyncPairDeleteRestricted" xml:space="preserve">
+    <value>Sunucudaki liste kullanılamıyor veya hesabınızın silme izni yok.</value>
+  </data>
+  <data name="RemoteSyncPairPlaylistsHelp" xml:space="preserve">
+    <value>Her iki taraftan birer liste seçin ve eşleştirmeden önce parçalarını önizleyin.</value>
+  </data>
+  <data name="RemoteSyncPendingPublishHelp" xml:space="preserve">
+    <value>Bekleyen yüklemeyi eşitleme sorunlarından kontrol edin veya sunucuda bulunan bir listeyle eşleştirin.</value>
   </data>
 </root>
