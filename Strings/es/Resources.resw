@@ -3157,13 +3157,16 @@ Consulta el registro para ver todos los detalles.</value></data>
     <value>Activar sincronización</value>
   </data>
   <data name="RemoteSyncEnabledHelp" xml:space="preserve">
-    <value>Sincroniza los favoritos y las listas de reproducción de esta conexión y registra las reproducciones.</value>
+    <value>Sincroniza las canciones favoritas y las listas de reproducción de esta conexión y registra las reproducciones.</value>
+  </data>
+  <data name="RemoteSyncNavidromeFavoritesHelp" xml:space="preserve">
+    <value>En Navidrome, abre Canciones, añade el filtro del corazón y elige «Sí» para ver las canciones favoritas.</value>
   </data>
   <data name="RemoteSyncPartialHelp" xml:space="preserve">
     <value>Funciones activas: {0}. Desactiva y vuelve a activar la sincronización para habilitar las tres funciones.</value>
   </data>
   <data name="RemoteSyncFavorites" xml:space="preserve">
-    <value>Sincronizar favoritos</value>
+    <value>Sincronizar canciones favoritas</value>
   </data>
   <data name="RemoteSyncPlaylists" xml:space="preserve">
     <value>Sincronizar listas</value>
@@ -3411,6 +3414,21 @@ Servidor: {1}</value>
   <data name="RemoteSyncPairedPlaylists" xml:space="preserve">
     <value>Vinculadas</value>
   </data>
+  <data name="RemoteSyncPullPlaylists" xml:space="preserve">
+    <value>Traer listas del servidor</value>
+  </data>
+  <data name="RemoteSyncPullSelected" xml:space="preserve">
+    <value>Traer la lista seleccionada</value>
+  </data>
+  <data name="RemoteSyncPullAll" xml:space="preserve">
+    <value>Traer todas</value>
+  </data>
+  <data name="RemoteSyncNoPullPlaylists" xml:space="preserve">
+    <value>No hay listas del servidor disponibles para traer.</value>
+  </data>
+  <data name="RemoteSyncPulledPlaylists" xml:space="preserve">
+    <value>Listas traídas: {0}</value>
+  </data>
   <data name="RemoteSyncAddPlaylists" xml:space="preserve">
     <value>Añadir listas</value>
   </data>
@@ -3428,6 +3446,12 @@ Servidor: {1}</value>
   </data>
   <data name="RemoteSyncPairedUnavailable" xml:space="preserve">
     <value>Lista no disponible</value>
+  </data>
+  <data name="RemoteSyncCheckPlaylistCoverage" xml:space="preserve">
+    <value>Comprobar coincidencias</value>
+  </data>
+  <data name="RemoteSyncPlaylistCoverage" xml:space="preserve">
+    <value>De {0} entradas locales, {1} tienen coincidencia y {2} no tienen ninguna disponible. La lista del servidor contiene {3} de las {4} canciones coincidentes distintas.</value>
   </data>
   <data name="RemoteSyncPairedHelp" xml:space="preserve">
     <value>Al desvincular se conservan ambas listas y se detiene su sincronización.</value>

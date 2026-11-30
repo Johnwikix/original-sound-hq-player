@@ -15,6 +15,7 @@ namespace WinUIMusicPlayer.View.SubView.Settings;
 public sealed partial class RemoteSyncSettingsControl : UserControl
 {
     private const double DialogWidth = 480;
+    private const double PlaylistDialogHeight = 560;
     private const double DialogSides = 32;
     private const double DialogContentPadding = 48;
     private bool _dialogOpen;
@@ -78,6 +79,10 @@ public sealed partial class RemoteSyncSettingsControl : UserControl
             if (!IsCurrent(session) || XamlRoot is not { } root) return;
             var content = new RemotePlaylistSettingsDialogContent(ViewModel);
             var dialog = NewDialog(root, Text(row is null ? "RemoteSyncOtherPlaylists" : "RemoteSyncChoosePlaylists"), content);
+            // Stretch the dialog surface up to this height. WinUI limits it to the space in XamlRoot.
+            dialog.FullSizeDesired = true;
+            dialog.Resources["ContentDialogMaxHeight"] = PlaylistDialogHeight;
+            dialog.Resources["ContentDialogMinHeight"] = 0d;
             RemotePlaylistDeleteTarget? deleteTarget = null;
             content.DeleteRequested += (_, _) =>
             {

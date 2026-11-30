@@ -34,10 +34,12 @@ public sealed partial class SongVersionStore
                     List<int> ids = new(dirty.Count);
                     foreach (var row in dirty) ids.Add(row.SongId);
                     string numbers = string.Join(',', ids);
+                    if (_hasRemoteCatalog) QueueRemoteAliases(db, numbers);
                     // 署名改动／解绑可能消除旧候选范围中的歧义，旧范围也要重新判断。
                     db.Execute($"INSERT OR IGNORE INTO SongAutoLinkPending(MatchKey) SELECT DISTINCT a.MatchKey FROM SongAutoLink a WHERE a.SongId IN ({numbers}) " +
                         "AND a.MatchKey IS NOT NULL AND EXISTS(SELECT 1 FROM SongAutoLink b WHERE b.MatchKey=a.MatchKey AND b.SongId<>a.SongId AND b.IsExcluded=0)");
                     IndexMemberTags(db, numbers, token);
+                    if (_hasRemoteCatalog) IndexRemoteAliases(db, numbers);
                     db.Execute($"DELETE FROM SongAutoLink WHERE SongId IN ({numbers}) AND NOT EXISTS(SELECT 1 FROM Song " +
                         "WHERE Id=SongAutoLink.SongId AND MergedIntoSongId IS NULL AND EXISTS(SELECT 1 FROM Music WHERE SongId=Song.Id AND IsDetached=0))");
                     db.Execute($"INSERT OR IGNORE INTO SongAutoLinkPending(MatchKey) SELECT DISTINCT a.MatchKey FROM SongAutoLink a " +
@@ -64,6 +66,11 @@ public sealed partial class SongVersionStore
                 foreach (var item in pending)
                 {
                     token.ThrowIfCancellationRequested();
+                    if (item.MatchKey.StartsWith(RemoteAliasPrefix, StringComparison.Ordinal))
+                    {
+                        merged += await ApplyRemoteAliasesAsync(item.MatchKey, lyrics, token).ConfigureAwait(false);
+                        continue;
+                    }
                     await database.RunInTransactionAsync(db =>
                     {
                         token.ThrowIfCancellationRequested();

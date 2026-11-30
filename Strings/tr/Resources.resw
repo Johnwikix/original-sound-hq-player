@@ -3157,13 +3157,16 @@ Tüm ayrıntılar için günlüğe bakın.</value></data>
     <value>Eşitlemeyi etkinleştir</value>
   </data>
   <data name="RemoteSyncEnabledHelp" xml:space="preserve">
-    <value>Bu bağlantının favorilerini ve çalma listelerini eşitle, dinlemeleri bildir.</value>
+    <value>Bu bağlantının favori şarkılarını ve çalma listelerini eşitle, dinlemeleri bildir.</value>
+  </data>
+  <data name="RemoteSyncNavidromeFavoritesHelp" xml:space="preserve">
+    <value>Navidrome’da favori şarkıları görmek için Şarkılar’ı açın, kalp filtresini ekleyin ve Evet’i seçin.</value>
   </data>
   <data name="RemoteSyncPartialHelp" xml:space="preserve">
     <value>Şu anda etkin: {0}. Üç özelliği de etkinleştirmek için eşitlemeyi kapatıp yeniden açın.</value>
   </data>
   <data name="RemoteSyncFavorites" xml:space="preserve">
-    <value>Favorileri eşitle</value>
+    <value>Favori şarkıları eşitle</value>
   </data>
   <data name="RemoteSyncPlaylists" xml:space="preserve">
     <value>Çalma listelerini eşitle</value>
@@ -3411,6 +3414,21 @@ Sunucu: {1}</value>
   <data name="RemoteSyncPairedPlaylists" xml:space="preserve">
     <value>Eşleştirilenler</value>
   </data>
+  <data name="RemoteSyncPullPlaylists" xml:space="preserve">
+    <value>Sunucudan çalma listelerini al</value>
+  </data>
+  <data name="RemoteSyncPullSelected" xml:space="preserve">
+    <value>Seçili listeyi al</value>
+  </data>
+  <data name="RemoteSyncPullAll" xml:space="preserve">
+    <value>Tümünü al</value>
+  </data>
+  <data name="RemoteSyncNoPullPlaylists" xml:space="preserve">
+    <value>Sunucudan alınabilecek çalma listesi yok.</value>
+  </data>
+  <data name="RemoteSyncPulledPlaylists" xml:space="preserve">
+    <value>Alınan çalma listesi: {0}</value>
+  </data>
   <data name="RemoteSyncAddPlaylists" xml:space="preserve">
     <value>Liste ekle</value>
   </data>
@@ -3428,6 +3446,12 @@ Sunucu: {1}</value>
   </data>
   <data name="RemoteSyncPairedUnavailable" xml:space="preserve">
     <value>Çalma listesi kullanılamıyor</value>
+  </data>
+  <data name="RemoteSyncCheckPlaylistCoverage" xml:space="preserve">
+    <value>Parça eşleşmelerini kontrol et</value>
+  </data>
+  <data name="RemoteSyncPlaylistCoverage" xml:space="preserve">
+    <value>Yereldeki {0} girdinin {1} tanesi eşleşiyor, {2} tanesi için eşleşme yok. Sunucudaki liste, eşleşen {4} farklı parçanın {3} tanesini içeriyor.</value>
   </data>
   <data name="RemoteSyncPairedHelp" xml:space="preserve">
     <value>Eşleştirmeyi kaldırınca iki liste de kalır ve aralarındaki eşitleme durur.</value>

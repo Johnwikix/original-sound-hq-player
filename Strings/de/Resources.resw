@@ -3157,13 +3157,16 @@ Vollständige Details stehen im Protokoll.</value></data>
     <value>Synchronisierung aktivieren</value>
   </data>
   <data name="RemoteSyncEnabledHelp" xml:space="preserve">
-    <value>Favoriten und Wiedergabelisten für diese Verbindung synchronisieren und Wiedergaben melden.</value>
+    <value>Lieblingstitel und Wiedergabelisten für diese Verbindung synchronisieren und Wiedergaben melden.</value>
+  </data>
+  <data name="RemoteSyncNavidromeFavoritesHelp" xml:space="preserve">
+    <value>Öffne in Navidrome die Titelliste, füge den Herzfilter hinzu und wähle „Ja“, um Lieblingstitel anzuzeigen.</value>
   </data>
   <data name="RemoteSyncPartialHelp" xml:space="preserve">
     <value>Derzeit aktiviert: {0}. Schalte die Synchronisierung aus und wieder ein, um alle drei Funktionen zu aktivieren.</value>
   </data>
   <data name="RemoteSyncFavorites" xml:space="preserve">
-    <value>Favoriten synchronisieren</value>
+    <value>Lieblingstitel synchronisieren</value>
   </data>
   <data name="RemoteSyncPlaylists" xml:space="preserve">
     <value>Wiedergabelisten synchronisieren</value>
@@ -3411,6 +3414,21 @@ Server: {1}</value>
   <data name="RemoteSyncPairedPlaylists" xml:space="preserve">
     <value>Verknüpft</value>
   </data>
+  <data name="RemoteSyncPullPlaylists" xml:space="preserve">
+    <value>Wiedergabelisten vom Server abrufen</value>
+  </data>
+  <data name="RemoteSyncPullSelected" xml:space="preserve">
+    <value>Ausgewählte abrufen</value>
+  </data>
+  <data name="RemoteSyncPullAll" xml:space="preserve">
+    <value>Alle abrufen</value>
+  </data>
+  <data name="RemoteSyncNoPullPlaylists" xml:space="preserve">
+    <value>Es sind keine Server-Wiedergabelisten zum Abrufen verfügbar.</value>
+  </data>
+  <data name="RemoteSyncPulledPlaylists" xml:space="preserve">
+    <value>Abgerufene Wiedergabelisten: {0}</value>
+  </data>
   <data name="RemoteSyncAddPlaylists" xml:space="preserve">
     <value>Hinzufügen</value>
   </data>
@@ -3428,6 +3446,12 @@ Server: {1}</value>
   </data>
   <data name="RemoteSyncPairedUnavailable" xml:space="preserve">
     <value>Playlist nicht verfügbar</value>
+  </data>
+  <data name="RemoteSyncCheckPlaylistCoverage" xml:space="preserve">
+    <value>Titelabgleich prüfen</value>
+  </data>
+  <data name="RemoteSyncPlaylistCoverage" xml:space="preserve">
+    <value>Von {0} lokalen Einträgen haben {1} eine Entsprechung und {2} keine verfügbare Entsprechung. Die Server-Wiedergabeliste enthält {3} der {4} unterschiedlichen passenden Titel.</value>
   </data>
   <data name="RemoteSyncPairedHelp" xml:space="preserve">
     <value>Beim Aufheben der Verknüpfung bleiben beide Playlists erhalten. Die Synchronisierung zwischen ihnen endet.</value>

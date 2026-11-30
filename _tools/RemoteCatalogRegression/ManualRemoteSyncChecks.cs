@@ -155,6 +155,10 @@ internal static class ManualRemoteSyncChecks
             Check(listener.Favorites.IsSupersetOf(bulkTracks) && listener.TracksNamed(bulkName).ToHashSet().SetEquals(bulkTracks),
                 "one immediate action writes every eligible favorite and playlist member past the periodic pass limits");
 
+            if (kind == RemoteSourceKind.FeiNiu)
+                await VerifyFeiNiuMirrorsAsync(engine, listener, db, favorite, token);
+            await VerifyPullAsync(engine, listener, peer, db, sameName.Id, token);
+
             retained = listener.Writes;
             listener.ReportedUser = "replacement";
             await engine.SyncNowAsync(listener.SourceId, token);
@@ -208,6 +212,167 @@ internal static class ManualRemoteSyncChecks
         }
     }
 
+    private static async Task VerifyFeiNiuMirrorsAsync(RemoteSyncService engine, Account listener, SQLiteAsyncConnection db,
+        Music localMusic, CancellationToken token)
+    {
+        var settings = engine.GetSettings(listener.SourceId);
+        string scope = RemoteSyncStore.Scope(settings);
+        var remoteMusic = await FindMusicAsync(db, listener.SourceId, LocalFavorite);
+        var normal = await SeedAsync("Mirrored local occurrence", 85);
+        var readOnly = await SeedAsync("Now read-only", 86, readOnly: true);
+        var addOnly = await SeedAsync("Unverified add-only pair", 87, unverified: true);
+        var repeated = await SeedAsync("Remote occurrence twice", 88, doubleRemote: true);
+        var localRepeat = await SeedAsync("Intentional local repeat", 89);
+        var pinned = await SeedAsync("Pinned local version", 90);
+        var moved = await SeedAsync("User moved mirror", 91);
+        var pending = await SeedAsync("Pending membership write", 92);
+        var differentSource = await SeedAsync("Another source's mirror", 93);
+        await db.RunInTransactionAsync(sql =>
+        {
+            sql.Insert(new PlayListMusic { PlayListId = localRepeat.PlaylistId, MusicId = localMusic.Id, SongId = localMusic.SongId, Order = 1 });
+            sql.Execute("UPDATE PlayListMusic SET RequestedMusicId=? WHERE Id=?", localMusic.Id, pinned.Original.Id);
+            sql.Execute("UPDATE PlayListMusic SET [Order]=6 WHERE Id=?", moved.Mirror.Id);
+            sql.Execute("UPDATE PlayListMusic SET RemoteSourceId=999 WHERE Id=?", differentSource.Mirror.Id);
+            sql.Execute("""
+                INSERT INTO RemoteSyncOperation(AccountKey,Kind,LocalId,ItemKey,Desired,Attempted,Conflict)
+                VALUES(?,'Member',?,?,'0',1,1)
+                """, scope, pending.PlaylistId, LocalFavorite);
+            RemoteSyncStore.AdvanceRevision(sql);
+        });
+        int writes = listener.Writes;
+
+        using var cancelled = new CancellationTokenSource();
+        cancelled.Cancel();
+        try { await engine.SyncNowAsync(listener.SourceId, cancelled.Token); }
+        catch (OperationCanceledException) { }
+        Check(await LocalMemberCountAsync(db, normal.PlaylistId) == 2 && listener.Writes == writes,
+            "cancelled sync leaves the original and mirror untouched");
+
+        await engine.SyncNowAsync(listener.SourceId, token);
+        Check(engine.GetStatus(listener.SourceId).Problem is null && listener.Writes == writes,
+            $"mirror reconciliation uses the real playlist sync read path without any provider writes (problem: {engine.GetStatus(listener.SourceId).Problem ?? "none"}, writes: {listener.Writes - writes})");
+        foreach (var item in new[] { normal, readOnly, addOnly })
+        {
+            var remaining = await db.FindAsync<PlayListMusic>(item.Original.Id);
+            Check(await LocalMemberCountAsync(db, item.PlaylistId) == 1 && remaining.Order == item.Original.Order &&
+                  remaining.MusicId == localMusic.Id && await LinkCountAsync(item, item.Original.Id) == 1 &&
+                  await LinkCountAsync(item, item.Mirror.Id) == 0,
+                "mirror reconciliation retains the original local ID and position and transfers its scoped link");
+        }
+        foreach (var item in new[] { repeated, localRepeat, pinned, moved, pending, differentSource })
+            Check(await db.FindAsync<PlayListMusic>(item.Mirror.Id) is not null && await LinkCountAsync(item, item.Mirror.Id) == 1,
+                "reconciliation preserves remote repeats, local repeats, a pin, a moved row, a pending write and another source");
+
+        long revision = await db.ExecuteScalarAsync<long>("SELECT LibraryRevision FROM RemoteSyncConfiguration WHERE Id=1");
+        await engine.SyncNowAsync(listener.SourceId, token);
+        Check(await db.ExecuteScalarAsync<long>("SELECT LibraryRevision FROM RemoteSyncConfiguration WHERE Id=1") == revision &&
+              listener.Writes == writes, "repeated reconciliation is idle after the first correction");
+
+        await RemoveLocalAsync(db, normal.PlaylistId, localMusic.SongId);
+        await engine.SyncNowAsync(listener.SourceId, token);
+        Check(listener.Writes == writes + 1 && listener.Playlists[normal.RemoteGuid].Tracks.Count == 0,
+            "removing the last remaining local entry retains the genuine remote removal path");
+
+        async Task<int> LinkCountAsync((int PlaylistId, string RemoteGuid, PlayListMusic Original, PlayListMusic Mirror) item, int entryId) =>
+            await db.ExecuteScalarAsync<int>("SELECT COUNT(*) FROM RemoteSyncPlaylistEntry WHERE AccountKey=? AND LocalId=? AND EntryId=? AND TrackGuid=?",
+                scope, item.PlaylistId, entryId, LocalFavorite);
+
+        async Task<(int PlaylistId, string RemoteGuid, PlayListMusic Original, PlayListMusic Mirror)> SeedAsync(string name, int id,
+            bool readOnly = false, bool unverified = false, bool doubleRemote = false)
+        {
+            string guid = Id(id);
+            listener.AddPlaylist(guid, name, doubleRemote ? [LocalFavorite, LocalFavorite] : [LocalFavorite], readOnly);
+            if (unverified) listener.UnverifiedPlaylists.Add(guid);
+            var list = new PlayList { Name = name };
+            await db.InsertAsync(list);
+            var original = new PlayListMusic { PlayListId = list.Id, MusicId = localMusic.Id, SongId = localMusic.SongId, Order = 5 };
+            var mirror = new PlayListMusic { PlayListId = list.Id, MusicId = remoteMusic.Id, SongId = localMusic.SongId, Order = 0,
+                RemoteSourceId = listener.SourceId, RemoteAccountKey = settings.AccountKey, RemoteTrackGuid = LocalFavorite };
+            await db.RunInTransactionAsync(sql =>
+            {
+                sql.Insert(original);
+                sql.Insert(mirror);
+                sql.Execute("INSERT INTO RemoteSyncPlaylistBinding(AccountKey,LocalId,RemoteGuid,BaseName,VerificationPending) VALUES(?,?,?,?,?)",
+                    scope, list.Id, guid, name, unverified);
+                sql.Execute("INSERT INTO RemoteSyncPlaylistEntry(AccountKey,LocalId,EntryId,TrackGuid) VALUES(?,?,?,?)",
+                    scope, list.Id, mirror.Id, LocalFavorite);
+                sql.Execute("INSERT INTO RemoteSyncPlaylistMember(AccountKey,LocalId,TrackGuid) VALUES(?,?,?)",
+                    scope, list.Id, LocalFavorite);
+                RemoteSyncStore.AdvanceRevision(sql);
+            });
+            return (list.Id, guid, original, mirror);
+        }
+    }
+
+    private static async Task VerifyPullAsync(RemoteSyncService engine, Account listener, Account peer,
+        SQLiteAsyncConnection db, int sameNameLocalId, CancellationToken token)
+    {
+        string firstId = Id(80), secondId = Id(81);
+        const string emptyCloudName = "Unpaired empty cloud playlist";
+        listener.AddPlaylist(firstId, SameName, [RemoteMember]);
+        listener.AddPlaylist(secondId, emptyCloudName, []);
+        peer.AddPlaylist(firstId, "Other account copy", []);
+        var actual = await engine.GetPlaylistsAsync(listener.SourceId, token);
+        string[] candidates = [SameId, firstId, secondId, ReadOnlyId, ReadOnlyId];
+        int writes = listener.Writes;
+        int oldCount = await LocalMemberCountAsync(db, sameNameLocalId);
+        Check(actual.Remote.Single(list => list.Guid == SameId) is { IsBound: true, CanImport: false } &&
+            actual.Remote.Single(list => list.Guid == ReadOnlyId) is { IsBound: false, CanImport: true },
+            "the list distinguishes paired and still importable read-only server playlists");
+
+        string peerKey = (await engine.GetPlaylistsAsync(peer.SourceId, token)).AccountKey;
+        await RejectAsync(() => engine.PullPlaylistsAsync(peer.SourceId, candidates, actual.AccountKey, token),
+            RemoteSyncFailure.AccountChanged);
+        listener.UnavailablePlaylist = secondId;
+        await RejectAsync(() => engine.PullPlaylistsAsync(listener.SourceId, candidates, actual.AccountKey, token),
+            RemoteSyncFailure.Connection);
+        listener.UnavailablePlaylist = null;
+        Check(await engine.PullPlaylistsAsync(listener.SourceId, candidates, actual.AccountKey, token) == 2 &&
+            await engine.PullPlaylistsAsync(listener.SourceId, candidates, actual.AccountKey, token) == 0,
+            "batch import resumes after a failed read, deduplicates selections and creates writable and read-only playlists");
+        var refreshed = await engine.GetPlaylistsAsync(listener.SourceId, token);
+        int duplicateId = refreshed.Local.Single(list => list.RemoteGuid == firstId).Id;
+        int emptyId = refreshed.Local.Single(list => list.RemoteGuid == secondId).Id;
+        Check(refreshed.Local.Single(list => list.Id == emptyId).Name == emptyCloudName &&
+            refreshed.Remote.Single(list => list.Guid == ReadOnlyId) is { IsBound: false, CanImport: false } &&
+            duplicateId != sameNameLocalId && await LocalMemberCountAsync(db, duplicateId) == 1 &&
+            await LocalMemberCountAsync(db, sameNameLocalId) == oldCount &&
+            await LocalMemberCountAsync(db, emptyId) == 0,
+            "real import preserves the existing same-name local playlist, empty lists and the read-only local copy");
+
+        var duplicateList = await db.FindAsync<PlayList>(duplicateId);
+        var serverSong = await FindMusicAsync(db, listener.SourceId, RemoteMember);
+        var matchedElsewhere = await FindMusicAsync(db, listener.SourceId, LocalFavorite);
+        var unmatched = await db.FindWithQueryAsync<Music>(
+            "SELECT * FROM Music WHERE Title='Local recording without a server track' AND SourceId=0");
+        await AddLocalAsync(db, duplicateList, serverSong);
+        await AddLocalAsync(db, duplicateList, matchedElsewhere);
+        await AddLocalAsync(db, duplicateList, unmatched);
+        var partial = await engine.CheckPlaylistCoverageAsync(listener.SourceId, duplicateId, firstId, actual.AccountKey, token);
+        var emptyList = await db.FindAsync<PlayList>(emptyId);
+        await AddLocalAsync(db, emptyList, unmatched);
+        var noMatches = await engine.CheckPlaylistCoverageAsync(listener.SourceId, emptyId, secondId, actual.AccountKey, token);
+        await AddLocalAsync(db, emptyList, matchedElsewhere);
+        var nothingUploaded = await engine.CheckPlaylistCoverageAsync(listener.SourceId, emptyId, secondId, actual.AccountKey, token);
+        await RejectAsync(() => engine.CheckPlaylistCoverageAsync(listener.SourceId, duplicateId, firstId, peerKey, token),
+            RemoteSyncFailure.AccountChanged);
+        Check(partial is { LocalEntries: 4, MatchedEntries: 3, MatchTargets: 2, PresentTargets: 1 } &&
+            noMatches is { LocalEntries: 1, MatchedEntries: 0, MatchTargets: 0, PresentTargets: 0 } &&
+            nothingUploaded is { LocalEntries: 2, MatchedEntries: 1, MatchTargets: 1, PresentTargets: 0 } &&
+            listener.Writes == writes,
+            "coverage uses the sync projection, distinguishes zero or partial remote presence and counts duplicate targets once");
+
+        await engine.DetachPlaylistPairAsync(listener.SourceId, emptyId, secondId, actual.AccountKey, token);
+        await RejectAsync(() => engine.CheckPlaylistCoverageAsync(listener.SourceId, emptyId, secondId, actual.AccountKey, token),
+            RemoteSyncFailure.NotFound);
+        var detached = (await engine.GetPlaylistsAsync(listener.SourceId, token)).Remote.Single(list => list.Guid == secondId);
+        Check(detached is { IsBound: false, CanPair: true, CanImport: false } &&
+            await engine.PullPlaylistsAsync(listener.SourceId, [secondId], actual.AccountKey, token) == 0 &&
+            await engine.PullPlaylistsAsync(peer.SourceId, [firstId], peerKey, token) == 1 &&
+            listener.Writes == writes && peer.Writes == 0,
+            "explicit unlink survives Pull All, identical GUIDs remain independent, and pull performs no server writes");
+    }
+
     private static string Id(int value) => value.ToString("x32", System.Globalization.CultureInfo.InvariantCulture);
 
     private sealed class Account(string user, RemoteSourceKind kind)
@@ -221,6 +386,8 @@ internal static class ManualRemoteSyncChecks
         internal List<string> Created { get; } = [];
         internal int Writes { get; private set; }
         internal bool LoseNextMemberResponse { get; set; }
+        internal string? UnavailablePlaylist { get; set; }
+        internal HashSet<string> UnverifiedPlaylists { get; } = [];
 
         internal void AddPlaylist(string id, string name, List<string> tracks, bool readOnly = false) =>
             Playlists.Add(id, new(name, tracks, readOnly));
@@ -241,6 +408,7 @@ internal static class ManualRemoteSyncChecks
             token.ThrowIfCancellationRequested();
             string method = Path.GetFileNameWithoutExtension(request.RequestUri!.AbsolutePath);
             string id = Query(request, "id") ?? "";
+            if (method == "getPlaylist" && id == UnavailablePlaylist) return new(System.Net.HttpStatusCode.ServiceUnavailable);
             string payload = method switch
             {
                 "ping" => "",
@@ -266,6 +434,8 @@ internal static class ManualRemoteSyncChecks
         {
             const string prefix = "/music/api/v1/";
             string path = request.RequestUri!.AbsolutePath[prefix.Length..];
+            if (path == "playlist/detail" && UnavailablePlaylist is { } unavailable && Query(request, "guid") == unavailable)
+                return new(System.Net.HttpStatusCode.ServiceUnavailable);
             string payload;
             if (request.Method == HttpMethod.Post)
             {
@@ -278,6 +448,7 @@ internal static class ManualRemoteSyncChecks
                     "favorite-track/create" => WriteFavorite(request, data.GetProperty("trackGUID").GetString()!),
                     "playlist/create" => $$"""{"guid":{{Quote(Create(request, data.GetProperty("name").GetString()!))}}}""",
                     "playlist/add-track" => AddMember(request, data.GetProperty("guid").GetString()!, data.GetProperty("trackGUIDs")[0].GetString()!),
+                    "playlist/remove-track" => RemoveMember(request, data.GetProperty("guid").GetString()!, data.GetProperty("trackGUIDs")[0].GetString()!),
                     _ => throw new CheckException($"Unexpected FeiNiu fixture write {path}")
                 };
             }
@@ -300,6 +471,8 @@ internal static class ManualRemoteSyncChecks
         private string DescribeFeiNiu(string id)
         {
             var list = Playlists[id];
+            if (UnverifiedPlaylists.Contains(id))
+                return $$"""{"guid":{{Quote(id)}},"name":{{Quote(list.Name)}},"trackCount":{{list.Tracks.Count}}}""";
             return $$"""{"guid":{{Quote(id)}},"name":{{Quote(list.Name)}},"ownerGUID":{{Quote(User)}},"canEdit":{{(!list.ReadOnly ? "true" : "false")}},"trackCount":{{list.Tracks.Count}}}""";
         }
 
@@ -338,6 +511,7 @@ internal static class ManualRemoteSyncChecks
                 return Json(DescribeJellyfin(item));
             if (parts is ["Playlists", var detail])
             {
+                if (detail == UnavailablePlaylist) return new(System.Net.HttpStatusCode.ServiceUnavailable);
                 var list = Playlists[detail];
                 string shares = list.ReadOnly ? $$"""[{"UserId":{{Quote(account)}},"CanEdit":false}]""" : "[]";
                 return Json($$"""{"OpenAccess":false,"Shares":{{shares}},"ItemIds":[{{string.Join(',', list.Tracks.Select(Quote))}}]}""");
@@ -395,6 +569,13 @@ internal static class ManualRemoteSyncChecks
         {
             Check(request.Method == HttpMethod.Post, "manual fixture writes must use POST");
             Writes++;
+        }
+
+        private string RemoveMember(HttpRequestMessage request, string playlistId, string track)
+        {
+            RecordWrite(request);
+            Check(Playlists[playlistId].Tracks.Remove(track), "expected an existing member to be removed");
+            return "";
         }
 
         private static string Entries(IEnumerable<string> ids) => string.Join(',', ids.Select(id => $$"""{"id":{{Quote(id)}}}"""));

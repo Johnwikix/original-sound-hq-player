@@ -42,7 +42,7 @@ namespace WinUIMusicPlayer.Helper
         {
             dialog.XamlRoot = root;
             Latest = dialog;
-            return dialog.ShowAsync();
+            return dialog.ShowWithLayoutAsync();
         }
     }
 }
@@ -66,10 +66,11 @@ namespace WinUIMusicPlayer.Services
         PlaylistCreationOrigin CreationOrigin = PlaylistCreationOrigin.Local, bool IsPendingCreate = false, string? RemoteGuid = null,
         string Disambiguator = "");
     public sealed record RemotePlaylistSummary(string Guid, string Name, bool IsBound, bool IsOwned, bool IsEditable,
-        bool CanPair = true, string Disambiguator = "", bool CanDelete = false);
+        bool CanPair = true, string Disambiguator = "", bool CanDelete = false, bool CanImport = true);
     public sealed record RemoteSyncPlaylists(IReadOnlyList<RemoteLocalPlaylist> Local, IReadOnlyList<RemotePlaylistSummary> Remote,
         string AccountKey = "");
     public sealed record RemotePlaylistPreview(IReadOnlyList<string> LocalTracks, IReadOnlyList<string> RemoteTracks);
+    public readonly record struct RemotePlaylistCoverage(int LocalEntries, int MatchedEntries, int MatchTargets, int PresentTargets);
     public sealed record RemoteSyncIssue(long Id, string Kind, string Title, bool CanKeepLocal = false, bool CanUseRemote = false,
         bool CanRetry = false, int SongId = 0, int LocalPlaylistId = 0, string? RemoteGuid = null);
     public sealed record RemoteTrackChoice(string Guid, string Name);
@@ -115,6 +116,10 @@ namespace WinUIMusicPlayer.Services
         internal TaskCompletionSource? PlaylistWait { get; set; }
         internal TaskCompletionSource? PreviewWait { get; set; }
         internal TaskCompletionSource? TrackWait { get; set; }
+        internal TaskCompletionSource? PullWait { get; set; }
+        internal (int Source, string Account, string[] Guids)? LastPull { get; private set; }
+        internal bool MarkPulled { get; set; }
+        internal (int Source, int Local, string Remote, string Account)? LastCoverage { get; private set; }
         internal int TrackReads { get; private set; }
         internal string AccountKey { get; set; } = "";
         internal (int SourceId, int LocalId, string RemoteGuid, string AccountKey)? LastDeletion { get; private set; }
@@ -154,8 +159,27 @@ namespace WinUIMusicPlayer.Services
             if (PreviewWait is { } wait) await wait.Task.WaitAsync(token);
             return new(new[] { "local song" }, new[] { "remote song" });
         }
+        public async Task<RemotePlaylistCoverage> CheckPlaylistCoverageAsync(int id, int local, string remote,
+            string account, CancellationToken token)
+        {
+            LastCoverage = (id, local, remote, account);
+            await Task.Yield();
+            token.ThrowIfCancellationRequested();
+            return new(4, 3, 2, 1);
+        }
+
         public Task PublishPlaylistAsync(int id, int local, CancellationToken token) => Write();
-        public Task ImportPlaylistAsync(int id, string remote, CancellationToken token) => Write();
+        public async Task<int> PullPlaylistsAsync(int id, IReadOnlyList<string> remote, string account, CancellationToken token)
+        {
+            LastPull = (id, account, remote.ToArray());
+            await Write();
+            if (PullWait is { } wait) await wait.Task.WaitAsync(token);
+            await Task.Yield();
+            if (MarkPulled)
+                Playlists = Playlists with { Remote = Playlists.Remote.Select(item => remote.Contains(item.Guid)
+                    ? item with { CanImport = false, IsBound = item.IsEditable } : item).ToArray() };
+            return remote.Count;
+        }
         public Task BindPlaylistAsync(int id, int local, string remote, string name, CancellationToken token) => Write();
         public Task DetachPlaylistPairAsync(int id, int local, string remote, string account, CancellationToken token)
         {

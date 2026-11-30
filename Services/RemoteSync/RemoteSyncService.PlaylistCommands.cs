@@ -11,6 +11,12 @@ namespace WinUIMusicPlayer.Services;
 
 public sealed partial class RemoteSyncService
 {
+    private const string UnavailablePullGuidsSql = """
+        SELECT RemoteGuid FROM RemoteSyncPlaylistBinding WHERE AccountKey=?1 AND RemoteGuid<>''
+        UNION ALL
+        SELECT k.RemoteGuid FROM RemoteSyncPlaylistKnown k JOIN PlayList p ON p.Id=k.ImportedCopyId WHERE k.AccountKey=?1
+        """;
+
     public async Task<RemoteSyncPlaylists> GetPlaylistsAsync(int sourceId, CancellationToken token = default)
     {
         using var linked = CancellationTokenSource.CreateLinkedTokenSource(_stop.Token, token);
@@ -24,6 +30,7 @@ public sealed partial class RemoteSyncService
                 return new(local.Select(playlist => new RemoteLocalPlaylist(playlist.Id, playlist.Name, false, playlist.CreationOrigin)).ToArray(), []);
             var run = await OpenSyncRunAsync(worker, token).ConfigureAwait(false);
             var bindings = await ReadBindingsAsync(run).ConfigureAwait(false);
+            var unavailable = await ReadUnavailablePullGuidsAsync(run).ConfigureAwait(false);
             var remote = await _api.GetPlaylistsAsync(run.Source, token, run.Settings.AccountKey).ConfigureAwait(false);
             var localBound = bindings.ToDictionary(binding => binding.LocalId);
             var remoteBound = bindings.Where(binding => binding.RemoteGuid.Length != 0)
@@ -40,7 +47,7 @@ public sealed partial class RemoteSyncService
                     bool proof = binding?.CreatedRemotely == true;
                     return new RemotePlaylistSummary(playlist.Guid, playlist.Name, binding is not null,
                         !playlist.WriteDenied && (playlist.Owned || proof), CanWrite(playlist, proof), !playlist.WriteDenied,
-                        CanDelete: playlist.CanDeleteFor(run.Capabilities, proof));
+                        CanDelete: playlist.CanDeleteFor(run.Capabilities, proof), CanImport: !unavailable.Contains(playlist.Guid));
                 }).ToArray(), run.Settings.AccountKey);
         }
         finally { worker.Gate.Release(); }
@@ -70,6 +77,40 @@ public sealed partial class RemoteSyncService
                 snapshot.TrackGuids.Select(id => titles.GetValueOrDefault(id) ?? "").ToArray());
         }
         finally { worker.Gate.Release(); }
+    }
+
+    public async Task<RemotePlaylistCoverage> CheckPlaylistCoverageAsync(int sourceId, int localId,
+        string remoteGuid, string expectedAccountKey, CancellationToken token = default)
+    {
+        RemotePlaylistCoverage result = default;
+        await ChangeAccountStateAsync(sourceId, async run =>
+        {
+            if (expectedAccountKey.Length == 0 || !string.Equals(run.Settings.AccountKey, expectedAccountKey, StringComparison.Ordinal))
+                throw new RemoteSyncException(RemoteSyncFailure.AccountChanged);
+
+            var snapshot = await _api.GetPlaylistAsync(run.Source, remoteGuid, run.Token, run.Settings.AccountKey).ConfigureAwait(false);
+            if (!string.Equals(snapshot.Playlist.Guid, remoteGuid, StringComparison.Ordinal))
+                throw new RemoteSyncException(RemoteSyncFailure.InvalidResponse);
+            var remoteTracks = snapshot.TrackGuids.ToHashSet(StringComparer.Ordinal);
+            await InTransactionAsync(run, db =>
+            {
+                if (FindBinding(db, run.Scope, localId) is not { Detached: false } binding ||
+                    binding.RemoteGuid != remoteGuid || db.Find<PlayList>(localId) is null)
+                    throw new RemoteSyncException(RemoteSyncFailure.NotFound);
+
+                var projection = ReadPlaylistProjection(db, run, localId, ReadPlaylistCatalog(db, run));
+                int matched = 0, targets = 0, present = 0;
+                foreach (var (guid, entries) in projection.Local)
+                {
+                    if (!projection.Catalog.ContainsKey(guid) || projection.InvalidLinks.Contains(guid)) continue;
+                    matched += entries.Count;
+                    targets++;
+                    if (remoteTracks.Contains(guid)) present++;
+                }
+                result = new(projection.EntryCount, matched, targets, present);
+            }).ConfigureAwait(false);
+        }, requireIdentity: true, requirePlaylists: true, token, requestSync: false).ConfigureAwait(false);
+        return result;
     }
 
     public Task BindPlaylistAsync(int sourceId, int localId, string remoteGuid, string? chosenName, CancellationToken token = default) =>
@@ -134,12 +175,53 @@ public sealed partial class RemoteSyncService
         }), requireIdentity: false, token);
 
     public Task ImportPlaylistAsync(int sourceId, string remoteGuid, CancellationToken token = default) =>
-        ChangePlaylistAsync(sourceId, async run =>
+        PullPlaylistsCoreAsync(sourceId, [remoteGuid], null, token);
+
+    public Task<int> PullPlaylistsAsync(int sourceId, IReadOnlyList<string> remoteGuids, string expectedAccountKey,
+        CancellationToken token = default) =>
+        PullPlaylistsCoreAsync(sourceId, remoteGuids, expectedAccountKey, token);
+
+    private async Task<int> PullPlaylistsCoreAsync(int sourceId, IReadOnlyList<string> remoteGuids, string? expectedAccountKey,
+        CancellationToken token)
+    {
+        int imported = 0;
+        string[] selected = remoteGuids.Distinct(StringComparer.Ordinal).ToArray();
+        if (selected.Length == 0) return imported;
+
+        await ChangeAccountStateAsync(sourceId, async run =>
         {
-            var snapshot = await _api.GetPlaylistAsync(run.Source, remoteGuid, run.Token, run.Settings.AccountKey).ConfigureAwait(false);
-            if (await ImportPlaylistSnapshotAsync(run, snapshot, copyIfReadOnly: true).ConfigureAwait(false))
-                await _database.PublishRemoteSyncChangesAsync(run.Token).ConfigureAwait(false);
-        }, requireIdentity: true, token);
+            if (expectedAccountKey is not null &&
+                (expectedAccountKey.Length == 0 || !string.Equals(run.Settings.AccountKey, expectedAccountKey, StringComparison.Ordinal)))
+                throw new RemoteSyncException(RemoteSyncFailure.AccountChanged);
+
+            var unavailable = await ReadUnavailablePullGuidsAsync(run).ConfigureAwait(false);
+            try
+            {
+                foreach (string guid in selected)
+                {
+                    run.Token.ThrowIfCancellationRequested();
+                    if (unavailable.Contains(guid)) continue;
+                    var snapshot = await _api.GetPlaylistAsync(run.Source, guid, run.Token, run.Settings.AccountKey).ConfigureAwait(false);
+                    if (!string.Equals(snapshot.Playlist.Guid, guid, StringComparison.Ordinal))
+                        throw new RemoteSyncException(RemoteSyncFailure.InvalidResponse);
+                    if (await ImportPlaylistSnapshotAsync(run, snapshot, copyIfReadOnly: true).ConfigureAwait(false)) imported++;
+                }
+            }
+            finally
+            {
+                // Publish committed playlists even if a later read fails or the settings page closes.
+                if (imported != 0 && !_stop.IsCancellationRequested)
+                    await _database.PublishRemoteSyncChangesAsync(_stop.Token).ConfigureAwait(false);
+            }
+        }, requireIdentity: true, requirePlaylists: true, token, requestSync: false).ConfigureAwait(false);
+        return imported;
+    }
+
+    private async Task<HashSet<string>> ReadUnavailablePullGuidsAsync(SyncRun run)
+    {
+        var blocked = await Db.QueryAsync<RemoteSyncPlaylistBinding>(UnavailablePullGuidsSql, run.Scope).ConfigureAwait(false);
+        return blocked.Select(item => item.RemoteGuid).ToHashSet(StringComparer.Ordinal);
+    }
 
     public Task DetachPlaylistAsync(int sourceId, int localId, bool deleteRemote, CancellationToken token = default) =>
         ChangePlaylistAsync(sourceId, run => InTransactionAsync(run, db =>
@@ -197,7 +279,7 @@ public sealed partial class RemoteSyncService
         ChangeAccountStateAsync(sourceId, action, requireIdentity, requirePlaylists: true, token);
 
     private async Task ChangeAccountStateAsync(int sourceId, Func<SyncRun, Task> action, bool requireIdentity,
-        bool requirePlaylists, CancellationToken token)
+        bool requirePlaylists, CancellationToken token, bool requestSync = true)
     {
         using var linked = CancellationTokenSource.CreateLinkedTokenSource(_stop.Token, token);
         var worker = await GetWorkerAsync(sourceId, linked.Token).ConfigureAwait(false);
@@ -211,7 +293,7 @@ public sealed partial class RemoteSyncService
             finally { accountGate.Release(); }
         }
         finally { worker.Gate.Release(); }
-        RequestSync(sourceId);
+        if (requestSync) RequestSync(sourceId);
     }
 
     private async Task<SyncRun> OpenSyncRunAsync(SourceWorker worker, CancellationToken token, bool requireIdentity = true,
@@ -263,7 +345,7 @@ public sealed partial class RemoteSyncService
         {
             bool bind = CanWrite(snapshot.Playlist, false);
             if (!bind && !copyIfReadOnly) return;
-            if (db.ExecuteScalar<int>("SELECT COUNT(*) FROM RemoteSyncPlaylistBinding WHERE AccountKey=? AND RemoteGuid=?",
+            if (db.ExecuteScalar<int>("SELECT 1 FROM (" + UnavailablePullGuidsSql + ") WHERE RemoteGuid=?2 LIMIT 1",
                 run.Scope, snapshot.Playlist.Guid) != 0) return;
             var playlist = new PlayList
             {
@@ -278,10 +360,11 @@ public sealed partial class RemoteSyncService
                 db.Execute("INSERT INTO RemoteSyncPlaylistBinding(AccountKey,LocalId,RemoteGuid,BaseName) VALUES(?,?,?,?)",
                     run.Scope, playlist.Id, snapshot.Playlist.Guid, snapshot.Playlist.Name);
             }
-            var catalog = RemoteTrackEligibility.ReadSource(db, run.Source.Id).ToDictionary(track => track.TrackGuid, StringComparer.Ordinal);
+            var catalog = RemoteTrackEligibility.ReadPlaylistTracks(db, run.Source.Id, snapshot.Entries);
             int order = snapshot.Entries.Count;
-            foreach (string guid in snapshot.TrackGuids)
+            foreach (var track in snapshot.Entries)
             {
+                string guid = track.TrackGuid;
                 catalog.TryGetValue(guid, out var song);
                 var entry = InsertRemoteEntry(db, run, playlist.Id, guid, song, order--);
                 if (bind)
@@ -290,8 +373,10 @@ public sealed partial class RemoteSyncService
                     SaveBaseMember(db, run.Scope, playlist.Id, guid);
                 }
             }
-            db.Execute("INSERT OR IGNORE INTO RemoteSyncPlaylistKnown(AccountKey,RemoteGuid) VALUES(?,?)",
-                run.Scope, snapshot.Playlist.Guid);
+            db.Execute("""
+                INSERT INTO RemoteSyncPlaylistKnown(AccountKey,RemoteGuid,ImportedCopyId) VALUES(?,?,?)
+                ON CONFLICT(AccountKey,RemoteGuid) DO UPDATE SET ImportedCopyId=excluded.ImportedCopyId
+                """, run.Scope, snapshot.Playlist.Guid, bind ? (int?)null : playlist.Id);
             RemoteSyncStore.AdvanceRevision(db);
             run.NeedsPublication = true;
             created = true;

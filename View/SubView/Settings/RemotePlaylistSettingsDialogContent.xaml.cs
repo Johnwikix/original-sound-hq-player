@@ -19,8 +19,8 @@ public sealed partial class RemotePlaylistSettingsDialogContent : UserControl
     private void OnContentSizeChanged(object sender, SizeChangedEventArgs args)
     {
         bool wide = args.NewSize.Width >= 400;
-        Navigation.MaxColumns = wide ? 3 : 1;
-        PairList.MaxHeight = wide ? 280 : 176;
+        Navigation.MaxColumns = wide ? 2 : 1;
+        PairList.MaxHeight = wide ? 280 : 164;
     }
 
     private void OnDeleteBoth(object sender, RoutedEventArgs args) => DeleteRequested?.Invoke(this, EventArgs.Empty);

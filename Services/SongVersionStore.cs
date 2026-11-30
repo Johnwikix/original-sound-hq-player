@@ -75,14 +75,16 @@ public sealed partial class SongVersionStore(SQLiteAsyncConnection database)
                     db.Execute("UPDATE Music SET IsDetached=1,IsMissing=1 WHERE SourceId>0 AND NOT EXISTS(SELECT 1 FROM WebDavSource s WHERE s.Id=Music.SourceId)");
                 if (schema is null || schema.Version < 2) RestoreAutomaticExclusions(db);
             }
-            if (schema is null || schema.Version < SongVersionSchemaRecord.CurrentVersion)
+            if (schema is null || schema.Version < 5)
             {
                 // 索引键格式及署名规则已改变。在同一事务中替换旧待办并记录重建任务。
                 db.Execute("DELETE FROM SongAutoLinkPending");
                 db.Execute("UPDATE SongAutoLink SET MatchKey=NULL WHERE MatchKey IS NOT NULL");
                 db.Execute("INSERT OR IGNORE INTO SongAutoLinkDirty(SongId) SELECT Id FROM Song WHERE MergedIntoSongId IS NULL");
-                db.InsertOrReplace(new SongVersionSchemaRecord());
             }
+            InitializeRemoteAliases(db, schema is null || schema.Version < 6);
+            if (schema is null || schema.Version < SongVersionSchemaRecord.CurrentVersion)
+                db.InsertOrReplace(new SongVersionSchemaRecord());
         });
         if (schema is null)
         {

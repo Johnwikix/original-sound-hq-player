@@ -60,6 +60,7 @@ try
     database = await LibraryDatabaseMigration.OpenAsync(directory, directory, Initialize,
         _ => throw new Exception("Same-version restart produced a backup"));
     Check(Directory.GetFiles(Path.GetDirectoryName(backup!)!, "*.db").Length == 1, "one backup survives retries");
+    await VerifyReadOnlyImportMigrationAsync(Path.Combine(directory, "v13-import"), Initialize);
     var legacy = await database.FindAsync<PlayList>(10);
     Check(legacy.CreationOrigin == PlaylistCreationOrigin.Local, "existing playlist defaults Local");
 
@@ -252,6 +253,49 @@ finally
 {
     if (database is not null) await database.CloseAsync();
     Directory.Delete(directory, recursive: true);
+}
+
+static async Task VerifyReadOnlyImportMigrationAsync(string directory, Func<SQLiteAsyncConnection, bool, Task> initialize)
+{
+    Directory.CreateDirectory(directory);
+    string path = Path.Combine(directory, LibraryDatabaseMigration.ActiveFile);
+    using (var old = new SQLiteConnection(path))
+    {
+        old.Execute("CREATE TABLE RemoteSyncPlaylistKnown(AccountKey TEXT NOT NULL, RemoteGuid TEXT NOT NULL, PRIMARY KEY(AccountKey,RemoteGuid))");
+        old.Execute("INSERT INTO RemoteSyncPlaylistKnown VALUES('scope','preexisting')");
+        old.Execute("PRAGMA user_version=13");
+    }
+
+    string? backup = null;
+    try
+    {
+        await LibraryDatabaseMigration.OpenAsync(directory, directory, async (db, upgrading) =>
+        {
+            await initialize(db, upgrading);
+            throw new InvalidOperationException("interrupted after adding import receipt");
+        }, path => backup = path);
+        throw new InvalidOperationException("v13 upgrade succeeded despite the interruption");
+    }
+    catch (InvalidOperationException error) when (error.Message == "interrupted after adding import receipt") { }
+
+    Check(backup is not null, "v13 backup was created");
+    using (var restored = new SQLiteConnection(backup!, SQLiteOpenFlags.ReadOnly))
+    {
+        Check(restored.ExecuteScalar<int>("PRAGMA user_version") == 13 &&
+            restored.ExecuteScalar<string>("SELECT RemoteGuid FROM RemoteSyncPlaylistKnown") == "preexisting" &&
+            restored.GetTableInfo("RemoteSyncPlaylistKnown").All(column => column.Name != "ImportedCopyId"),
+            "the standalone v13 backup retains the old schema and playlist inventory");
+    }
+
+    var database = await LibraryDatabaseMigration.OpenAsync(directory, directory, initialize,
+        path => Check(path == backup, "v13 restart reuses the same backup"));
+    Check(await database.ExecuteScalarAsync<int>("PRAGMA user_version") == LibraryDatabaseMigration.CurrentVersion &&
+        await database.ExecuteScalarAsync<string>("SELECT RemoteGuid FROM RemoteSyncPlaylistKnown WHERE ImportedCopyId IS NULL") == "preexisting",
+        "the v13 retry preserves discovered playlists and commits the import receipt schema");
+    await database.CloseAsync();
+    database = await LibraryDatabaseMigration.OpenAsync(directory, directory, initialize,
+        _ => throw new InvalidOperationException("Same-version import schema produced another backup"));
+    await database.CloseAsync();
 }
 
 static async Task DeleteConfirmationChecksAsync(SQLiteAsyncConnection database, RemoteSyncService service, RemoteFixture api)

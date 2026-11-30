@@ -201,6 +201,7 @@ internal static class RemoteSyncChecks
             await database.RunInTransactionAsync(db =>
             {
                 db.Execute("ALTER TABLE RemoteSyncSource DROP COLUMN PlaybackRevision");
+                db.Execute("ALTER TABLE RemoteSyncPlaylistKnown DROP COLUMN ImportedCopyId");
                 db.Execute("PRAGMA user_version=12");
                 foreach (var (id, uri, key) in new[] { (1, root, oldKey), (2, folded, ambiguous), (3, root, ambiguous) })
                 {
