@@ -3157,13 +3157,16 @@ SHA-256: {5}
     <value>同期を有効にする</value>
   </data>
   <data name="RemoteSyncEnabledHelp" xml:space="preserve">
-    <value>この接続のお気に入りとプレイリストを同期し、再生履歴を送信します。</value>
+    <value>この接続のお気に入りの曲とプレイリストを同期し、再生履歴を送信します。</value>
+  </data>
+  <data name="RemoteSyncNavidromeFavoritesHelp" xml:space="preserve">
+    <value>Navidrome のウェブ画面で「曲」を開き、ハートのフィルターを追加して「はい」を選ぶと、お気に入りの曲が表示されます。</value>
   </data>
   <data name="RemoteSyncPartialHelp" xml:space="preserve">
     <value>現在有効な機能：{0}。同期を一度オフにしてからオンにすると、すべての機能が有効になります。</value>
   </data>
   <data name="RemoteSyncFavorites" xml:space="preserve">
-    <value>お気に入りを同期</value>
+    <value>お気に入りの曲を同期</value>
   </data>
   <data name="RemoteSyncPlaylists" xml:space="preserve">
     <value>プレイリストを同期</value>
@@ -3411,6 +3414,21 @@ SHA-256: {5}
   <data name="RemoteSyncPairedPlaylists" xml:space="preserve">
     <value>ペア設定済み</value>
   </data>
+  <data name="RemoteSyncPullPlaylists" xml:space="preserve">
+    <value>サーバーからプレイリストを取得</value>
+  </data>
+  <data name="RemoteSyncPullSelected" xml:space="preserve">
+    <value>選択した項目を取得</value>
+  </data>
+  <data name="RemoteSyncPullAll" xml:space="preserve">
+    <value>すべて取得</value>
+  </data>
+  <data name="RemoteSyncNoPullPlaylists" xml:space="preserve">
+    <value>取得できるサーバーのプレイリストはありません。</value>
+  </data>
+  <data name="RemoteSyncPulledPlaylists" xml:space="preserve">
+    <value>取得したプレイリスト：{0}</value>
+  </data>
   <data name="RemoteSyncAddPlaylists" xml:space="preserve">
     <value>追加</value>
   </data>
@@ -3428,6 +3446,12 @@ SHA-256: {5}
   </data>
   <data name="RemoteSyncPairedUnavailable" xml:space="preserve">
     <value>プレイリストを利用できません</value>
+  </data>
+  <data name="RemoteSyncCheckPlaylistCoverage" xml:space="preserve">
+    <value>曲の対応を確認</value>
+  </data>
+  <data name="RemoteSyncPlaylistCoverage" xml:space="preserve">
+    <value>ローカルの{0}件のうち、{1}件に対応する曲があり、{2}件にはありません。重複を除いた対応曲{4}曲のうち、{3}曲がサーバーのプレイリストにあります。</value>
   </data>
   <data name="RemoteSyncPairedHelp" xml:space="preserve">
     <value>ペアを解除すると両方のプレイリストが残り、相互の同期が停止します。</value>

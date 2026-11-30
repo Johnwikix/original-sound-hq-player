@@ -23,8 +23,9 @@ public sealed record RemoteLocalPlaylist(int Id, string Name, bool IsBound,
     PlaylistCreationOrigin CreationOrigin = PlaylistCreationOrigin.Local, bool IsPendingCreate = false, string? RemoteGuid = null,
     string Disambiguator = "");
 public sealed record RemotePlaylistPreview(IReadOnlyList<string> LocalTracks, IReadOnlyList<string> RemoteTracks);
+public readonly record struct RemotePlaylistCoverage(int LocalEntries, int MatchedEntries, int MatchTargets, int PresentTargets);
 public sealed record RemotePlaylistSummary(string Guid, string Name, bool IsBound, bool IsOwned, bool IsEditable, bool CanPair = true,
-    string Disambiguator = "", bool CanDelete = false);
+    string Disambiguator = "", bool CanDelete = false, bool CanImport = true);
 public sealed record RemoteSyncPlaylists(IReadOnlyList<RemoteLocalPlaylist> Local, IReadOnlyList<RemotePlaylistSummary> Remote,
     string AccountKey = "");
 public sealed record RemoteTrackChoice(string Guid, string Name);
@@ -108,8 +109,11 @@ internal static class RemoteSyncStore
             """);
         db.Execute("""
             CREATE TABLE IF NOT EXISTS RemoteSyncPlaylistKnown(
-                AccountKey TEXT NOT NULL, RemoteGuid TEXT NOT NULL, PRIMARY KEY(AccountKey, RemoteGuid))
+                AccountKey TEXT NOT NULL, RemoteGuid TEXT NOT NULL, ImportedCopyId INTEGER,
+                PRIMARY KEY(AccountKey, RemoteGuid))
             """);
+        if (!db.GetTableInfo("RemoteSyncPlaylistKnown").Any(column => column.Name == "ImportedCopyId"))
+            db.Execute("ALTER TABLE RemoteSyncPlaylistKnown ADD COLUMN ImportedCopyId INTEGER");
         db.Execute("""
             CREATE TABLE IF NOT EXISTS RemoteSyncPlaylistListState(
                 AccountKey TEXT PRIMARY KEY, Initialized INTEGER NOT NULL)

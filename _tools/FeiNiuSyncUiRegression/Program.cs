@@ -8,6 +8,8 @@ using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.UI.Dispatching;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Automation;
+using Microsoft.UI.Xaml.Automation.Peers;
+using Microsoft.UI.Xaml.Automation.Provider;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Markup;
 using Microsoft.UI.Xaml.Media;
@@ -99,6 +101,7 @@ internal sealed partial class RegressionApp : Application, IXamlMetadataProvider
 
             await ExerciseFixedCasesAsync(window, panel, viewModel, sync, db, sources);
             await ExerciseProtocolsAsync(window, panel, viewModel, sync, db, sources, lastFm);
+            await ExercisePullAndHeightAsync(window, panel, viewModel, sync);
             File.WriteAllText(ResultPath, string.Join(Environment.NewLine, _results) + Environment.NewLine);
             Environment.ExitCode = _results.Any(result => result.StartsWith("FAIL", StringComparison.Ordinal)) ? 1 : 0;
         }
@@ -136,6 +139,7 @@ internal sealed partial class RegressionApp : Application, IXamlMetadataProvider
             "with no pairs, the manager opens the two independent add actions");
 
         double frameWidth = DialogWidth(dialog);
+        double frameHeight = DialogHeight(dialog);
         double localWidth = local.ActualWidth;
         double remoteWidth = remote.ActualWidth;
         local.SelectedIndex = 1;
@@ -160,6 +164,7 @@ internal sealed partial class RegressionApp : Application, IXamlMetadataProvider
         await viewModel.PreviewBindingCommand.ExecuteAsync(null);
         await SettleAsync();
         Check(viewModel.HasBindingPreview && Math.Abs(DialogWidth(dialog) - frameWidth) < 1.1 &&
+            Math.Abs(DialogHeight(dialog) - frameHeight) < 1.1 &&
             Math.Abs(local.ActualWidth - localWidth) < 1.1 && Math.Abs(remote.ActualWidth - remoteWidth) < 1.1,
             $"long name and preview keep dialog and combo sizes ({frameWidth:F0}, {localWidth:F0}, {remoteWidth:F0} DIP)");
         Check(Descendants(content).OfType<TextBlock>().Any(text =>
@@ -380,6 +385,23 @@ internal sealed partial class RegressionApp : Application, IXamlMetadataProvider
                 (LongName, ToolUtils.GetString("RemoteSyncPairedUnavailable")), ("Local A #12", "Server Y #4")
             }), "paired rows join exact remote IDs, keep unavailable partners, and start without a selection");
 
+        double pairedHeight = DialogHeight(manager);
+        var checkTracks = Find<Button>(content, "RemoteSyncCheckPlaylistCoverage");
+        var coverage = Find<InfoBar>(content, "RemoteSyncPlaylistCoverage");
+        pairs.SelectedIndex = 0;
+        await SettleAsync();
+        Check(checkTracks.IsEnabled && !coverage.IsOpen && sync.LastCoverage is null,
+            "selecting a paired playlist performs no remote coverage read");
+        ((IInvokeProvider)new ButtonAutomationPeer(checkTracks)).Invoke();
+        await WaitForAsync(() => coverage.IsOpen);
+        Check(sync.LastCoverage == (2, 8, "cloud-y", "account-2") &&
+            coverage.Message == string.Format(ToolUtils.GetString("RemoteSyncPlaylistCoverage"), 4, 3, 1, 1, 2) &&
+            Math.Abs(DialogHeight(manager) - pairedHeight) < 1.1,
+            "the compiled check command reports actual server presence separately from matches without resizing");
+        pairs.SelectedIndex = 1;
+        await SettleAsync();
+        Check(!coverage.IsOpen, "changing pairs discards the previous playlist's coverage result");
+
         for (int index = 0; index < 2; index++)
         {
             pairs.SelectedIndex = index;
@@ -413,11 +435,13 @@ internal sealed partial class RegressionApp : Application, IXamlMetadataProvider
         await SettleAsync();
         var longLabel = Descendants(pairs).OfType<TextBlock>().Single(text => text.Text == "Local: " + LongName);
         var viewport = Descendants(managerView).OfType<ScrollViewer>().First();
+        viewport.ChangeView(null, viewport.ScrollableHeight, null, disableAnimation: true);
+        await SettleAsync();
         double deleteBottom = deleteButton.TransformToVisual(viewport).TransformPoint(new(0, deleteButton.ActualHeight)).Y;
-        Check(detachButton.IsEnabled && !deleteButton.IsEnabled && viewModel.GetDeleteTarget() is null &&
+        Check(detachButton.IsEnabled && !deleteButton.IsEnabled && !checkTracks.IsEnabled && viewModel.GetDeleteTarget() is null &&
             longLabel.TextWrapping == TextWrapping.Wrap && longLabel.ActualWidth <= pairs.ActualWidth &&
             modes.MaxColumns == 1 && deleteBottom <= viewport.ActualHeight,
-            "narrow layout wraps names, keeps both actions visible and permits only unlinking an unavailable pair");
+            $"narrow layout wraps names and scrolls to both actions for an unavailable pair ({deleteBottom:F0} in {viewport.ActualHeight:F0})");
         await viewModel.DetachPlaylistCommand.ExecuteAsync(null);
         Check(sync.LastDetach == (2, 10, "cloud-missing", "account-2"),
             "unpair sends the exact local, remote and account IDs without deletion");
@@ -529,7 +553,8 @@ internal sealed partial class RegressionApp : Application, IXamlMetadataProvider
             && selected.Children.OfType<TextBlock>().Any(text => text.Text == " · Navidrome")
             && Math.Abs(picker.ActualWidth - pickerWidth) < 1.1
             && !toggle.IsOn && !viewModel.CanManagePlaylists && !syncNow.IsEnabled && !syncSameName.IsEnabled
-            && Equals(statusCard.Description, ToolUtils.GetString("RemoteSyncOff")),
+            && Equals(statusCard.Description, ToolUtils.GetString("RemoteSyncOff"))
+            && viewModel.SyncDescription.Contains(ToolUtils.GetString("RemoteSyncNavidromeFavoritesHelp")),
             $"long Navidrome connection retains full tooltip and stable width at {picker.ActualWidth:F0} DIP");
         int before = sync.SettingsWrites;
         lastFm.SetStatus(false, true);
@@ -629,6 +654,83 @@ internal sealed partial class RegressionApp : Application, IXamlMetadataProvider
         await CloseAsync(panel, dialog);
     }
 
+    private async Task ExercisePullAndHeightAsync(Window window, RemoteSyncSettingsControl panel,
+        RemoteSyncViewModel viewModel, RemoteSyncService sync)
+    {
+        window.AppWindow.Resize(new(940, 740));
+        await WaitForAsync(() => panel.XamlRoot.Size.Height > 570 && viewModel.CanManagePlaylists);
+        sync.AccountKey = "pull-account";
+        sync.MarkPulled = true;
+        var owned = new RemotePlaylistSummary("remote-owned", LongName, false, true, true);
+        var shared = new RemotePlaylistSummary("remote-shared", LongName, false, false, false, CanPair: false);
+        var empty = new RemotePlaylistSummary("remote-empty", "Empty", false, true, true);
+        var detached = new RemotePlaylistSummary("remote-detached", "Unlinked", false, true, true, CanImport: false);
+        var paired = new RemotePlaylistSummary("remote-paired", "Paired", true, true, true);
+        sync.Playlists = new([], new[] { owned, shared, empty, detached, paired }, sync.AccountKey);
+
+        Activate(panel, "OnManagePlaylists", null);
+        var dialog = await OpenedAsync();
+        var content = (DependencyObject)dialog.Content;
+        var modes = Find<RadioButtons>(content, "RemoteSyncPlaylistManagerModes");
+        double desktopHeight = DialogHeight(dialog);
+        Check(Math.Abs(desktopHeight - 560) < 1.1, $"the actual dialog surface is fixed at 560 DIPs ({desktopHeight:F0})");
+
+        var pullMode = Find<RadioButton>(content, "RemoteSyncPullMode");
+        Check(pullMode.Content is TextBlock label && label.Text == ToolUtils.GetString("RemoteSyncPullPlaylists"),
+            "the manager has a localized, visible entry to pull server playlists");
+        modes.SelectedIndex = 3;
+        await SettleAsync();
+        var remote = Find<ComboBox>(content, "RemoteSyncRemotePlaylist");
+        var pullSelected = Find<Button>(content, "RemoteSyncPullSelected");
+        var pullAll = Find<Button>(content, "RemoteSyncPullAll");
+        Check(pullSelected.IsEnabled && pullAll.IsEnabled && remote.Items.Count == 3 &&
+            viewModel.LocalPlaylists.Length == 0 && Math.Abs(DialogHeight(dialog) - desktopHeight) < 1.1,
+            "the pull mode offers both actions without local playlists and leaves the surface height fixed");
+        var candidates = remote.Items.Cast<RemotePlaylistSummary>().ToArray();
+        Check(candidates.Select(item => item.Guid).SequenceEqual(new[] { owned.Guid, shared.Guid, empty.Guid }) &&
+            candidates[0].Disambiguator.Length != 0 && candidates[0].Disambiguator != candidates[1].Disambiguator,
+            "pull includes shared, empty and same-named remote playlists while skipping paired and unlinked lists");
+
+        remote.SelectedIndex = 1;
+        sync.PullWait = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        ((IInvokeProvider)new ButtonAutomationPeer(pullSelected)).Invoke();
+        await WaitForAsync(() => sync.LastPull is { } selected && selected.Guids.SequenceEqual(new[] { shared.Guid }) && !pullAll.IsEnabled);
+        Check(!pullSelected.IsEnabled && Math.Abs(DialogHeight(dialog) - desktopHeight) < 1.1,
+            "the actual single-pull button uses the compiled command and blocks concurrent actions while it runs");
+        sync.PullWait.SetResult();
+        sync.PullWait = null;
+        await WaitForAsync(() => pullAll.IsEnabled && remote.Items.Count == 2);
+
+        window.AppWindow.Resize(new(410, 425));
+        await WaitForAsync(() => panel.XamlRoot.Size.Height < 500);
+        await SettleAsync();
+        double narrowHeight = DialogHeight(dialog);
+        var viewport = Descendants(content).OfType<ScrollViewer>().First();
+        var caption = (TextBlock)pullMode.Content;
+        caption.FontSize = 28;
+        pullAll.StartBringIntoView();
+        await SettleAsync();
+        var commandSpace = Descendants(dialog).OfType<Grid>().Single(item => item.Name == "CommandSpace");
+        var closeButton = Descendants(commandSpace).OfType<Button>().Single(item => item.Name == "CloseButton");
+        Check(narrowHeight > 0 && narrowHeight < desktopHeight &&
+            narrowHeight <= panel.XamlRoot.Size.Height && modes.MaxColumns == 1 &&
+            viewport.ActualHeight > 0 && closeButton.ActualHeight > 0 && Math.Abs(DialogHeight(dialog) - narrowHeight) < 1.1,
+            $"the short narrow surface fits the window and keeps its height with larger text ({narrowHeight:F0})");
+
+        ((IInvokeProvider)new ButtonAutomationPeer(pullAll)).Invoke();
+        await WaitForAsync(() => sync.LastPull is { } all && all.Guids.SequenceEqual(new[] { owned.Guid, empty.Guid }) &&
+            remote.Items.Count == 0 && viewModel.HasManagerNotice);
+        Check(sync.LastPull is { Account: "pull-account" } && !pullSelected.IsEnabled && !pullAll.IsEnabled &&
+            viewModel.ShowNoPullPlaylists && Math.Abs(DialogHeight(dialog) - narrowHeight) < 1.1,
+            "the batch command submits only eligible IDs for the current account and keeps the surface fixed after the list empties");
+        modes.SelectedIndex = 0;
+        await SettleAsync();
+        Check(Math.Abs(DialogHeight(dialog) - narrowHeight) < 1.1 && !viewModel.HasPlaylistPairs,
+            "empty paired mode keeps the same short window surface height");
+        await CloseAsync(panel, dialog);
+        sync.MarkPulled = false;
+    }
+
     private static void LoadResources(string file)
     {
         ToolUtils.Strings = XDocument.Load(Path.Combine(AppContext.BaseDirectory, "Fixtures", file))
@@ -670,6 +772,9 @@ internal sealed partial class RegressionApp : Application, IXamlMetadataProvider
         var background = Descendants(dialog).OfType<FrameworkElement>().FirstOrDefault(item => item.Name == "BackgroundElement");
         return background?.ActualWidth > 0 ? background.ActualWidth : dialog.ActualWidth;
     }
+
+    private static double DialogHeight(ContentDialog dialog) =>
+        Descendants(dialog).OfType<FrameworkElement>().Single(item => item.Name == "BackgroundElement").ActualHeight;
 
     private static T Find<T>(DependencyObject root, string id) where T : DependencyObject =>
         Descendants(root).OfType<T>().First(item => AutomationProperties.GetAutomationId(item) == id);

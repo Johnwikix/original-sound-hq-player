@@ -3156,13 +3156,16 @@ SHA-256：{5}
     <value>启用同步</value>
   </data>
   <data name="RemoteSyncEnabledHelp" xml:space="preserve">
-    <value>同步此连接的收藏和歌单，并上报播放记录。</value>
+    <value>同步此连接的歌曲收藏和歌单，并上报播放记录。</value>
+  </data>
+  <data name="RemoteSyncNavidromeFavoritesHelp" xml:space="preserve">
+    <value>在 Navidrome 网页的「歌曲」列表添加心形筛选，然后选择「是」，即可查看已收藏的歌曲。</value>
   </data>
   <data name="RemoteSyncPartialHelp" xml:space="preserve">
     <value>当前启用：{0}。关闭后重新开启可启用全部同步功能。</value>
   </data>
   <data name="RemoteSyncFavorites" xml:space="preserve">
-    <value>同步收藏</value>
+    <value>同步歌曲收藏</value>
   </data>
   <data name="RemoteSyncPlaylists" xml:space="preserve">
     <value>同步歌单</value>
@@ -3410,6 +3413,21 @@ SHA-256：{5}
   <data name="RemoteSyncPairedPlaylists" xml:space="preserve">
     <value>已配对</value>
   </data>
+  <data name="RemoteSyncPullPlaylists" xml:space="preserve">
+    <value>从服务器拉取歌单</value>
+  </data>
+  <data name="RemoteSyncPullSelected" xml:space="preserve">
+    <value>拉取所选歌单</value>
+  </data>
+  <data name="RemoteSyncPullAll" xml:space="preserve">
+    <value>拉取全部歌单</value>
+  </data>
+  <data name="RemoteSyncNoPullPlaylists" xml:space="preserve">
+    <value>没有可拉取的服务器歌单。</value>
+  </data>
+  <data name="RemoteSyncPulledPlaylists" xml:space="preserve">
+    <value>已拉取歌单：{0}</value>
+  </data>
   <data name="RemoteSyncAddPlaylists" xml:space="preserve">
     <value>添加歌单</value>
   </data>
@@ -3427,6 +3445,12 @@ SHA-256：{5}
   </data>
   <data name="RemoteSyncPairedUnavailable" xml:space="preserve">
     <value>歌单不可用</value>
+  </data>
+  <data name="RemoteSyncCheckPlaylistCoverage" xml:space="preserve">
+    <value>检查曲目匹配</value>
+  </data>
+  <data name="RemoteSyncPlaylistCoverage" xml:space="preserve">
+    <value>本地 {0} 项，{1} 项可匹配，{2} 项无可用匹配。对应的服务端曲目按曲目去重，歌单中已有 {3}/{4} 首。</value>
   </data>
   <data name="RemoteSyncPairedHelp" xml:space="preserve">
     <value>解除配对会保留两端歌单，并停止在这两份歌单之间同步。</value>

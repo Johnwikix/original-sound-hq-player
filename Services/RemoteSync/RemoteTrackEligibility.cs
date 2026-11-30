@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using SQLite;
@@ -29,6 +30,20 @@ internal static class RemoteTrackEligibility
 
     internal static List<RemoteTrackCandidate> ReadSource(SQLiteConnection db, int sourceId) =>
         db.Query<RemoteTrackCandidate>(TrackSql, sourceId, RemoteSourceKind.FeiNiu, RemoteSourceKind.Jellyfin, RemoteSourceKind.Navidrome);
+
+    internal static Dictionary<string, RemoteTrackCandidate> ReadPlaylistTracks(SQLiteConnection db, int sourceId,
+        IReadOnlyList<RemotePlaylistTrackEntry> entries)
+    {
+        var candidates = new Dictionary<string, RemoteTrackCandidate>(StringComparer.Ordinal);
+        foreach (string[] batch in entries.Select(static entry => entry.TrackGuid).Distinct(StringComparer.Ordinal).Chunk(500))
+        {
+            object[] values = [sourceId, RemoteSourceKind.FeiNiu, RemoteSourceKind.Jellyfin, RemoteSourceKind.Navidrome, .. batch];
+            string placeholders = string.Join(",", Enumerable.Repeat("?", batch.Length));
+            foreach (var track in db.Query<RemoteTrackCandidate>(TrackSql + $" AND r.Href IN ({placeholders})", values))
+                candidates.Add(track.TrackGuid, track);
+        }
+        return candidates;
+    }
 
     internal static Task<List<RemoteTrackCandidate>> ReadSongAsync(SQLiteAsyncConnection db, int sourceId, int songId) =>
         db.QueryAsync<RemoteTrackCandidate>(TrackSql + " AND m.SongId=?", sourceId, RemoteSourceKind.FeiNiu, RemoteSourceKind.Jellyfin, RemoteSourceKind.Navidrome, songId);

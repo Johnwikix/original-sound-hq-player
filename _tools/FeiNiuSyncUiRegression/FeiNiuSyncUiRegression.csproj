@@ -17,7 +17,7 @@
     <Page Include="../../View/SubView/Settings/RemoteSyncSettingsControl.xaml" Link="Views/RemoteSyncSettingsControl.xaml" />
     <Page Include="../../View/SubView/Settings/RemotePlaylistSettingsDialogContent.xaml" Link="Views/RemotePlaylistSettingsDialogContent.xaml" />
     <Compile Include="../../View/SubView/Settings/RemoteSyncSettingsControl.xaml.cs;../../View/SubView/Settings/RemotePlaylistSettingsDialogContent.xaml.cs" />
-    <Compile Include="../../ViewModel/Pages/RemoteSyncViewModel.cs;../../Utils/PlaylistPresentation.cs" />
+    <Compile Include="../../ViewModel/Pages/RemoteSyncViewModel.cs;../../Utils/PlaylistPresentation.cs;../../Helper/ContentDialogLayout.cs" />
     <Page Include="../../View/SubView/Settings/SyncSettingsControl.xaml" Link="Views/SyncSettingsControl.xaml" />
     <Page Include="../../View/SubView/Settings/LastFmSettingsControl.xaml" Link="Views/LastFmSettingsControl.xaml" />
     <Compile Include="../../View/SubView/Settings/SyncSettingsControl.xaml.cs;../../View/SubView/Settings/LastFmSettingsControl.xaml.cs" />

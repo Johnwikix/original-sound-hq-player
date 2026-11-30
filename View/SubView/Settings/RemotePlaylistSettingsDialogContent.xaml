@@ -11,20 +11,34 @@
 
     <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" HorizontalScrollMode="Disabled">
         <StackPanel Spacing="12">
-            <RadioButtons x:Name="Navigation" MaxColumns="3" AutomationProperties.AutomationId="RemoteSyncPlaylistManagerModes"
+            <RadioButtons x:Name="Navigation" MaxColumns="2" AutomationProperties.AutomationId="RemoteSyncPlaylistManagerModes"
                 AutomationProperties.Name="{x:Bind tool:ToolUtils.GetString('RemoteSyncOtherPlaylists')}"
                 Visibility="{x:Bind tool:BindUtils.BoolToVisibilityConverter(ViewModel.ShowPlaylistManagerNavigation), Mode=OneWay}"
                 IsEnabled="{x:Bind ViewModel.CanEditPlaylist, Mode=OneWay}"
                 SelectedIndex="{x:Bind ViewModel.PlaylistManagerMode, Mode=TwoWay}">
-                <RadioButton MinWidth="0" Content="{x:Bind tool:ToolUtils.GetString('RemoteSyncPairedPlaylists')}" />
-                <RadioButton MinWidth="0" Content="{x:Bind tool:ToolUtils.GetString('RemoteSyncAddPlaylists')}" />
-                <RadioButton MinWidth="0" Content="{x:Bind tool:ToolUtils.GetString('RemoteSyncPairPlaylists')}" />
+                <RadioButton MinWidth="0">
+                    <TextBlock Text="{x:Bind tool:ToolUtils.GetString('RemoteSyncPairedPlaylists')}" TextWrapping="Wrap" />
+                </RadioButton>
+                <RadioButton MinWidth="0">
+                    <TextBlock Text="{x:Bind tool:ToolUtils.GetString('RemoteSyncAddPlaylists')}" TextWrapping="Wrap" />
+                </RadioButton>
+                <RadioButton MinWidth="0">
+                    <TextBlock Text="{x:Bind tool:ToolUtils.GetString('RemoteSyncPairPlaylists')}" TextWrapping="Wrap" />
+                </RadioButton>
+                <RadioButton MinWidth="0" AutomationProperties.AutomationId="RemoteSyncPullMode"
+                    AutomationProperties.Name="{x:Bind tool:ToolUtils.GetString('RemoteSyncPullPlaylists')}">
+                    <TextBlock Text="{x:Bind tool:ToolUtils.GetString('RemoteSyncPullPlaylists')}" TextWrapping="Wrap" />
+                </RadioButton>
             </RadioButtons>
 
             <InfoBar IsClosable="False" Severity="Warning"
                 Visibility="{x:Bind tool:BindUtils.BoolToVisibilityConverter(ViewModel.HasManagerError), Mode=OneWay}"
                 IsOpen="{x:Bind ViewModel.HasManagerError, Mode=OneWay}"
                 Message="{x:Bind ViewModel.ManagerError, Mode=OneWay}" />
+            <InfoBar IsClosable="False" Severity="Success"
+                Visibility="{x:Bind tool:BindUtils.BoolToVisibilityConverter(ViewModel.HasManagerNotice), Mode=OneWay}"
+                IsOpen="{x:Bind ViewModel.HasManagerNotice, Mode=OneWay}"
+                Message="{x:Bind ViewModel.ManagerNotice, Mode=OneWay}" />
 
             <StackPanel Spacing="8"
                 Visibility="{x:Bind tool:BindUtils.BoolToVisibilityConverter(ViewModel.ShowPlaylistPairs), Mode=OneWay}">
@@ -60,6 +74,11 @@
                 <StackPanel Spacing="6"
                     Visibility="{x:Bind tool:BindUtils.BoolToVisibilityConverter(ViewModel.HasSelectedPlaylistPair), Mode=OneWay}">
                     <controls:WrapPanel Margin="0,2,0,0" HorizontalSpacing="8" VerticalSpacing="6">
+                        <Button AutomationProperties.AutomationId="RemoteSyncCheckPlaylistCoverage"
+                            IsEnabled="{x:Bind ViewModel.CanCheckPlaylistCoverage, Mode=OneWay}"
+                            Command="{x:Bind ViewModel.CheckPlaylistCoverageCommand}">
+                            <TextBlock Text="{x:Bind tool:ToolUtils.GetString('RemoteSyncCheckPlaylistCoverage')}" TextWrapping="Wrap" />
+                        </Button>
                         <Button AutomationProperties.AutomationId="RemoteSyncDetachPaired"
                             AutomationProperties.HelpText="{x:Bind tool:ToolUtils.GetString('RemoteSyncPairedHelp')}"
                             Content="{x:Bind tool:ToolUtils.GetString('RemoteSyncDetachPlaylist')}"
@@ -70,6 +89,11 @@
                             IsEnabled="{x:Bind ViewModel.CanDeleteBoth, Mode=OneWay}"
                             Click="OnDeleteBoth" />
                     </controls:WrapPanel>
+                    <InfoBar IsClosable="False" AutomationProperties.AutomationId="RemoteSyncPlaylistCoverage"
+                        AutomationProperties.LiveSetting="Polite"
+                        Visibility="{x:Bind tool:BindUtils.BoolToVisibilityConverter(ViewModel.HasPlaylistCoverage), Mode=OneWay}"
+                        IsOpen="{x:Bind ViewModel.HasPlaylistCoverage, Mode=OneWay}"
+                        Message="{x:Bind ViewModel.PlaylistCoverage, Mode=OneWay}" />
                     <TextBlock Text="{x:Bind tool:ToolUtils.GetString('RemoteSyncPairedHelp')}" TextWrapping="Wrap"
                         Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
                     <TextBlock Text="{x:Bind tool:ToolUtils.GetString('RemoteSyncPairDeleteRestricted')}" TextWrapping="Wrap"
@@ -84,7 +108,8 @@
                     Foreground="{ThemeResource TextFillColorSecondaryBrush}"
                     Visibility="{x:Bind tool:BindUtils.BoolToVisibilityConverter(ViewModel.ShowPairPlaylists), Mode=OneWay}" />
 
-                <StackPanel Spacing="6">
+                <StackPanel Spacing="6"
+                    Visibility="{x:Bind tool:BindUtils.BoolToVisibilityConverter(ViewModel.ShowLocalPlaylistCandidates), Mode=OneWay}">
                     <ComboBox AutomationProperties.AutomationId="RemoteSyncLocalPlaylist"
                         Header="{x:Bind tool:ToolUtils.GetString('RemoteSyncLocalPlaylist')}"
                         AutomationProperties.Name="{x:Bind tool:ToolUtils.GetString('RemoteSyncLocalPlaylist')}"
@@ -120,12 +145,15 @@
                         Visibility="{x:Bind tool:BindUtils.BoolToVisibilityConverter(ViewModel.HasPendingPlaylistCreation), Mode=OneWay}" />
                 </StackPanel>
 
+                <TextBlock Text="{x:Bind tool:ToolUtils.GetString('RemoteSyncNoPullPlaylists')}" TextWrapping="Wrap"
+                    Visibility="{x:Bind tool:BindUtils.BoolToVisibilityConverter(ViewModel.ShowNoPullPlaylists), Mode=OneWay}" />
                 <StackPanel Spacing="6">
                     <ComboBox AutomationProperties.AutomationId="RemoteSyncRemotePlaylist"
                         Header="{x:Bind tool:ToolUtils.GetString('RemoteSyncRemotePlaylist')}"
                         AutomationProperties.Name="{x:Bind tool:ToolUtils.GetString('RemoteSyncRemotePlaylist')}"
                         MinWidth="0" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch"
                         PlaceholderText="{x:Bind tool:ToolUtils.GetString('RemoteSyncNoRemotePlaylists')}"
+                        Visibility="{x:Bind tool:BindUtils.BoolToVisibilityReConverter(ViewModel.ShowNoPullPlaylists), Mode=OneWay}"
                         IsEnabled="{x:Bind ViewModel.CanSelectRemotePlaylist, Mode=OneWay}"
                         ItemsSource="{x:Bind ViewModel.RemotePlaylists, Mode=OneWay}"
                         SelectedItem="{x:Bind ViewModel.RemotePlaylist, Mode=TwoWay}">
@@ -146,6 +174,22 @@
                         Command="{x:Bind ViewModel.ImportPlaylistCommand}"
                         IsEnabled="{x:Bind ViewModel.CanImportPlaylist, Mode=OneWay}"
                         Visibility="{x:Bind tool:BindUtils.BoolToVisibilityConverter(ViewModel.ShowAddPlaylists), Mode=OneWay}" />
+                    <controls:WrapPanel HorizontalSpacing="8" VerticalSpacing="6"
+                        Visibility="{x:Bind tool:BindUtils.BoolToVisibilityConverter(ViewModel.ShowPullPlaylists), Mode=OneWay}">
+                        <Button AutomationProperties.AutomationId="RemoteSyncPullSelected"
+                            Command="{x:Bind ViewModel.ImportPlaylistCommand}"
+                            IsEnabled="{x:Bind ViewModel.CanImportPlaylist, Mode=OneWay}">
+                            <TextBlock Text="{x:Bind tool:ToolUtils.GetString('RemoteSyncPullSelected')}" TextWrapping="Wrap" />
+                        </Button>
+                        <Button AutomationProperties.AutomationId="RemoteSyncPullAll"
+                            Command="{x:Bind ViewModel.PullAllPlaylistsCommand}"
+                            IsEnabled="{x:Bind ViewModel.CanPullAllPlaylists, Mode=OneWay}">
+                            <TextBlock Text="{x:Bind tool:ToolUtils.GetString('RemoteSyncPullAll')}" TextWrapping="Wrap" />
+                        </Button>
+                    </controls:WrapPanel>
+                    <ProgressBar IsIndeterminate="{x:Bind ViewModel.ShowPullProgress, Mode=OneWay}"
+                        AutomationProperties.Name="{x:Bind tool:ToolUtils.GetString('RemoteSyncPullPlaylists')}"
+                        Visibility="{x:Bind tool:BindUtils.BoolToVisibilityConverter(ViewModel.ShowPullProgress), Mode=OneWay}" />
                 </StackPanel>
 
                 <Button AutomationProperties.AutomationId="RemoteSyncPreviewPairing"

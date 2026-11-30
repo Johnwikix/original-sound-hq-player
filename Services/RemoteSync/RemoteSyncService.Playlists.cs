@@ -124,7 +124,7 @@ public sealed partial class RemoteSyncService
         if (binding.DeleteRequested)
             return await DeleteRemotePlaylistAsync(run, binding, local, snapshot).ConfigureAwait(false);
 
-        bool changed = false;
+        bool changed = await ReconcileFeiNiuMirrorsAsync(run, binding, local, snapshot, catalog, sameNameOnly).ConfigureAwait(false);
         bool canWrite = CanWrite(snapshot.Playlist, binding.CreatedRemotely);
         if (binding.VerificationPending && !snapshot.Playlist.WriteDenied &&
             (canWrite || run.Capabilities.SupportsUnverifiedPlaylistAdd))
@@ -139,7 +139,7 @@ public sealed partial class RemoteSyncService
             await InTransactionAsync(run, db => DeleteOperation(db, run.Scope, "Verification", local.Id, binding.RemoteGuid))
                 .ConfigureAwait(false);
             await SaveIssueAsync(run, "Unavailable", local.Id, binding.RemoteGuid, local.Name).ConfigureAwait(false);
-            return false;
+            return changed;
         }
 
         await InTransactionAsync(run, db =>
@@ -155,6 +155,67 @@ public sealed partial class RemoteSyncService
 
         if (!sameNameOnly) changed |= await SyncPlaylistNameAsync(run, binding, local, snapshot.Playlist.Name).ConfigureAwait(false);
         changed |= await SyncPlaylistMembersAsync(run, binding, local, snapshot, catalog, sameNameOnly).ConfigureAwait(false);
+        return changed;
+    }
+
+    private async Task<bool> ReconcileFeiNiuMirrorsAsync(SyncRun run, RemoteSyncPlaylistBinding binding, PlayList local,
+        RemotePlaylistSnapshot snapshot, PlaylistCatalog catalog, bool sameNameOnly)
+    {
+        if (run.Source.Kind != RemoteSourceKind.FeiNiu || snapshot.Entries.Count == 0) return false;
+
+        bool changed = false;
+        await InTransactionAsync(run, db =>
+        {
+            if (FindBinding(db, run.Scope, local.Id) is not { Detached: false, DeleteRequested: false } current ||
+                current.RemoteGuid != binding.RemoteGuid || snapshot.Playlist.Guid != current.RemoteGuid) return;
+            if (sameNameOnly && db.Find<PlayList>(local.Id)?.Name != local.Name) return;
+            if (db.ExecuteScalar<int>("""
+                SELECT 1 FROM PlayListMusic mirror WHERE mirror.PlayListId=? AND mirror.RemoteSourceId=?
+                AND mirror.RemoteAccountKey=? AND mirror.RemoteTrackGuid<>'' AND mirror.RequestedMusicId IS NULL
+                AND EXISTS(SELECT 1 FROM PlayListMusic original WHERE original.PlayListId=mirror.PlayListId AND original.SongId=mirror.SongId
+                    AND original.Id<mirror.Id AND original.[Order]>mirror.[Order] AND original.RemoteSourceId IS NULL AND original.RequestedMusicId IS NULL)
+                LIMIT 1
+                """, local.Id, run.Source.Id, run.Settings.AccountKey) == 0) return;
+
+            var remoteCounts = new Dictionary<string, int>(StringComparer.Ordinal);
+            foreach (string guid in snapshot.TrackGuids) remoteCounts[guid] = remoteCounts.GetValueOrDefault(guid) + 1;
+            var plan = ReadPlaylistProjection(db, run, local.Id, catalog);
+            foreach (var (guid, entries) in plan.Local)
+            {
+                run.Token.ThrowIfCancellationRequested();
+                if (entries.Count != 2 || remoteCounts.GetValueOrDefault(guid) != 1 || plan.InvalidLinks.Contains(guid) ||
+                    !plan.Base.Contains(guid) || plan.Operations.ContainsKey(guid) ||
+                    !catalog.ByGuid.TryGetValue(guid, out var track)) continue;
+
+                var original = entries[0];
+                var mirror = entries[1];
+                if (original.RemoteSourceId is not null) (original, mirror) = (mirror, original);
+                if (original.Id >= mirror.Id || original.Order <= mirror.Order || original.RemoteSourceId is not null ||
+                    !string.IsNullOrEmpty(original.RemoteTrackGuid) || !string.IsNullOrEmpty(original.RemoteAccountKey) ||
+                    original.RequestedMusicId is not null || mirror.RequestedMusicId is not null ||
+                    mirror.RemoteSourceId != run.Source.Id || mirror.RemoteAccountKey != run.Settings.AccountKey ||
+                    mirror.RemoteTrackGuid != guid || mirror.MusicId != track.MusicId || original.SongId != track.SongId ||
+                    mirror.SongId != track.SongId || !plan.PairedEntries.Contains(mirror.Id)) continue;
+
+                // Retire an imported mirror only when its original local occurrence and its current account link still exist.
+                if (db.ExecuteScalar<int>("""
+                    SELECT 1 FROM Music WHERE Id=? AND SongId=? AND SourceId=0 AND IsMissing=0 AND IsDetached=0
+                    AND EXISTS(SELECT 1 FROM RemoteSyncPlaylistEntry WHERE AccountKey=?3 AND LocalId=?4 AND EntryId=?5 AND TrackGuid=?6 AND DeletedLocally=0)
+                    AND NOT EXISTS(SELECT 1 FROM RemoteSyncPlaylistEntry WHERE LocalId=?4 AND EntryId=?5 AND (AccountKey<>?3 OR TrackGuid<>?6))
+                    AND NOT EXISTS(SELECT 1 FROM RemoteSyncOperation WHERE AccountKey=?3 AND LocalId=?4 AND Kind='VerificationAdd' AND ItemKey=?6)
+                    """, original.MusicId, track.SongId, run.Scope, local.Id, mirror.Id, guid) == 0) continue;
+                LinkEntry(db, run.Scope, local.Id, original.Id, guid);
+                db.Execute("DELETE FROM RemoteSyncPlaylistEntry WHERE AccountKey=? AND LocalId=? AND EntryId=? AND TrackGuid=?",
+                    run.Scope, local.Id, mirror.Id, guid);
+                db.Execute("DELETE FROM PlayListMusic WHERE PlayListId=? AND Id=?", local.Id, mirror.Id);
+                changed = true;
+            }
+            if (changed)
+            {
+                RemoteSyncStore.AdvanceRevision(db);
+                run.NeedsPublication = true;
+            }
+        }).ConfigureAwait(false);
         return changed;
     }
 

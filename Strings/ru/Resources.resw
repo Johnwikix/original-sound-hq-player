@@ -3157,13 +3157,16 @@ SHA-256: {5}
     <value>Включить синхронизацию</value>
   </data>
   <data name="RemoteSyncEnabledHelp" xml:space="preserve">
-    <value>Синхронизировать избранное и плейлисты этого подключения и отправлять сведения о прослушиваниях.</value>
+    <value>Синхронизировать избранные песни и плейлисты этого подключения и отправлять сведения о прослушиваниях.</value>
+  </data>
+  <data name="RemoteSyncNavidromeFavoritesHelp" xml:space="preserve">
+    <value>Чтобы увидеть избранные песни в Navidrome, откройте список песен, добавьте фильтр с сердцем и выберите «Да».</value>
   </data>
   <data name="RemoteSyncPartialHelp" xml:space="preserve">
     <value>Сейчас включено: {0}. Чтобы включить все три функции, выключите и снова включите синхронизацию.</value>
   </data>
   <data name="RemoteSyncFavorites" xml:space="preserve">
-    <value>Синхронизировать избранное</value>
+    <value>Синхронизировать избранные песни</value>
   </data>
   <data name="RemoteSyncPlaylists" xml:space="preserve">
     <value>Синхронизировать плейлисты</value>
@@ -3411,6 +3414,21 @@ SHA-256: {5}
   <data name="RemoteSyncPairedPlaylists" xml:space="preserve">
     <value>Связанные</value>
   </data>
+  <data name="RemoteSyncPullPlaylists" xml:space="preserve">
+    <value>Загрузить плейлисты с сервера</value>
+  </data>
+  <data name="RemoteSyncPullSelected" xml:space="preserve">
+    <value>Загрузить выбранный</value>
+  </data>
+  <data name="RemoteSyncPullAll" xml:space="preserve">
+    <value>Загрузить все</value>
+  </data>
+  <data name="RemoteSyncNoPullPlaylists" xml:space="preserve">
+    <value>На сервере нет плейлистов, доступных для загрузки.</value>
+  </data>
+  <data name="RemoteSyncPulledPlaylists" xml:space="preserve">
+    <value>Загружено плейлистов: {0}</value>
+  </data>
   <data name="RemoteSyncAddPlaylists" xml:space="preserve">
     <value>Добавить</value>
   </data>
@@ -3428,6 +3446,12 @@ SHA-256: {5}
   </data>
   <data name="RemoteSyncPairedUnavailable" xml:space="preserve">
     <value>Плейлист недоступен</value>
+  </data>
+  <data name="RemoteSyncCheckPlaylistCoverage" xml:space="preserve">
+    <value>Проверить совпадения</value>
+  </data>
+  <data name="RemoteSyncPlaylistCoverage" xml:space="preserve">
+    <value>Из {0} локальных записей для {1} есть соответствие, а для {2} доступных соответствий нет. В плейлисте на сервере есть {3} из {4} уникальных совпавших треков.</value>
   </data>
   <data name="RemoteSyncPairedHelp" xml:space="preserve">
     <value>При разрыве связи оба плейлиста сохраняются, а синхронизация между ними прекращается.</value>

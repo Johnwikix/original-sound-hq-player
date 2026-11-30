@@ -1,3 +1,11 @@
+## 2026-11-30 媒体服务歌单拉取与同步匹配
+
+- `RemotePlaylistSettingsDialogContent`、`RemoteSyncViewModel` 在管理歌单中新增「从服务器拉取歌单」，支持拉取所选或全部。弹窗固定为 560 DIP，矮窗口内随可用高度缩减并可滚动。已配对歌单可按需检查可匹配的本地条目及服务端已有的曲目数。
+- `RemoteSyncService`、`RemoteSyncStore` 拉取时允许导入已有和空歌单，保留同名本地歌单。可编辑歌单建立配对，只读歌单保存为本地副本并记录来源，以便重试去重。
+- `RemoteSyncService.Playlists.cs` 在飞牛已配对歌单中归并可确认的本地镜像条目，保留原条目的位置与同步关联。
+- `RemoteSyncViewModel`、`Strings` 在同步设置中明确说明歌曲收藏，并提示在 Navidrome 网页的歌曲列表使用心形筛选。
+- `SongVersionStore.RemoteAliases.cs`、`LibraryDatabaseMigration.cs` 在 v15 识别带站点注记的 Navidrome 标题及署名不同的飞牛同一录音，恢复播放、收藏及歌单匹配。
+
 ## 2026-11-30 统一媒体服务同步与歌单管理
 
 - `MusicDatabaseService.WebDav.cs`、`RemoteSyncStore` 在添加飞牛音乐、Jellyfin 和 Navidrome 连接时默认开启收藏、歌单及播放上报。已有连接保留原设置，WebDAV 继续同步曲库目录。

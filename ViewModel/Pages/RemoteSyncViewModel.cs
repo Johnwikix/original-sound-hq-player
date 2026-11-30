@@ -43,6 +43,7 @@ public sealed partial class RemoteSyncViewModel(
     private const int PairedPlaylists = 0;
     private const int AddPlaylists = 1;
     private const int PairPlaylists = 2;
+    private const int PullPlaylists = 3;
 
     private readonly Dictionary<int, RemoteSyncSettings> _edits = [];
     private Task _settingsWrites = Task.CompletedTask;
@@ -56,6 +57,7 @@ public sealed partial class RemoteSyncViewModel(
     private string? _managerAccountKey;
     private RemoteLocalPlaylist[] _localCandidates = [];
     private RemotePlaylistSummary[] _remoteCandidates = [];
+    private RemotePlaylistSummary[] _pullCandidates = [];
     private bool _ready;
     private bool _running;
     private bool _loadingSettings;
@@ -71,6 +73,8 @@ public sealed partial class RemoteSyncViewModel(
     public RemotePlaylistPairRow[] PlaylistPairs { get; private set => SetProperty(ref field, value); } = [];
     public string BindingPreview { get; private set => SetProperty(ref field, value); } = "";
     public string ManagerError { get; private set => SetProperty(ref field, value); } = "";
+    public string ManagerNotice { get; private set => SetProperty(ref field, value); } = "";
+    public string PlaylistCoverage { get; private set => SetProperty(ref field, value); } = "";
     public RemoteSyncIssueRow[] Issues { get; private set => SetProperty(ref field, value); } = [];
 
     [ObservableProperty] public partial WebDavSource? SelectedSource { get; set; }
@@ -107,14 +111,22 @@ public sealed partial class RemoteSyncViewModel(
         get
         {
             var settings = CurrentSettings;
+            string description;
             if (settings is not { Enabled: true } || settings.FavoritesEnabled && settings.PlaylistsEnabled && settings.PlaybackEnabled)
-                return Text("RemoteSyncEnabledHelp");
+            {
+                description = Text("RemoteSyncEnabledHelp");
+            }
+            else
+            {
+                List<string> active = [];
+                if (settings.FavoritesEnabled) active.Add(Text("RemoteSyncFavorites"));
+                if (settings.PlaylistsEnabled) active.Add(Text("RemoteSyncPlaylists"));
+                if (settings.PlaybackEnabled) active.Add(Text("RemoteSyncPlayback"));
+                description = Format("RemoteSyncPartialHelp", string.Join(" · ", active));
+            }
 
-            List<string> active = [];
-            if (settings.FavoritesEnabled) active.Add(Text("RemoteSyncFavorites"));
-            if (settings.PlaylistsEnabled) active.Add(Text("RemoteSyncPlaylists"));
-            if (settings.PlaybackEnabled) active.Add(Text("RemoteSyncPlayback"));
-            return Format("RemoteSyncPartialHelp", string.Join(" · ", active));
+            return SelectedSource?.Kind == RemoteSourceKind.Navidrome
+                ? $"{description}\n{Text("RemoteSyncNavidromeFavoritesHelp")}" : description;
         }
     }
 
@@ -125,16 +137,25 @@ public sealed partial class RemoteSyncViewModel(
     public bool CanEditPlaylist => IsManagerCurrent && CanManagePlaylists;
     public bool ShowPlaylistManagerNavigation => _managerName is null;
     public bool ShowPlaylistPairs => PlaylistManagerMode == PairedPlaylists;
-    public bool ShowPlaylistCandidates => PlaylistManagerMode is AddPlaylists or PairPlaylists;
+    public bool ShowPlaylistCandidates => PlaylistManagerMode is AddPlaylists or PairPlaylists or PullPlaylists;
+    public bool ShowLocalPlaylistCandidates => PlaylistManagerMode is AddPlaylists or PairPlaylists;
     public bool ShowAddPlaylists => PlaylistManagerMode == AddPlaylists;
     public bool ShowPairPlaylists => PlaylistManagerMode == PairPlaylists;
+    public bool ShowPullPlaylists => PlaylistManagerMode == PullPlaylists;
+    public bool ShowNoPullPlaylists => ShowPullPlaylists && _pullCandidates.Length == 0;
+    public bool ShowPullProgress => ShowPullPlaylists && IsManagerCurrent && _running;
     public bool HasPlaylistPairs => PlaylistPairs.Length > 0;
     public bool HasSelectedPlaylistPair => SelectedPlaylistPair is not null;
+    public bool HasPlaylistCoverage => PlaylistCoverage.Length != 0;
+    public bool CanCheckPlaylistCoverage => CanDetachPlaylist && _managerAccountKey is { Length: > 0 } &&
+        SelectedPlaylistPair?.Remote is not null;
     public bool HasPendingPlaylistCreation => ShowAddPlaylists && LocalPlaylist is { IsPendingCreate: true };
     public bool CanSelectLocalPlaylist => CanEditPlaylist && LocalPlaylists.Length != 0;
     public bool CanSelectRemotePlaylist => CanEditPlaylist && RemotePlaylists.Length != 0;
     public bool CanPublishPlaylist => CanEditPlaylist && ShowAddPlaylists && LocalPlaylist is { IsBound: false };
-    public bool CanImportPlaylist => CanEditPlaylist && ShowAddPlaylists && RemotePlaylist is { IsBound: false };
+    public bool CanImportPlaylist => CanEditPlaylist && (ShowAddPlaylists || ShowPullPlaylists)
+        && RemotePlaylist is { IsBound: false, CanImport: true };
+    public bool CanPullAllPlaylists => CanEditPlaylist && ShowPullPlaylists && _pullCandidates.Length != 0;
     public bool CanPreviewBinding => CanEditPlaylist && ShowPairPlaylists
         && LocalPlaylist is { IsBound: false } or { IsPendingCreate: true }
         && RemotePlaylist is { IsBound: false, CanPair: true };
@@ -147,6 +168,7 @@ public sealed partial class RemoteSyncViewModel(
     public bool HasBindingPreview => BindingPreview.Length != 0;
     public bool HasUnverifiedRemotePlaylist => RemotePlaylist is { CanPair: true, IsEditable: false };
     public bool HasManagerError => ManagerError.Length != 0;
+    public bool HasManagerNotice => ManagerNotice.Length != 0;
     public bool HasIssues => Issues.Length != 0;
     public string IssuesSummary => HasConnection && !_issuesReady ? Text("RemoteSyncLoading")
         : HasIssues ? Format("RemoteSyncIssuesCount", Issues.Length) : Text("RemoteSyncIssuesEmpty");
@@ -400,6 +422,7 @@ public sealed partial class RemoteSyncViewModel(
     {
         _localCandidates = [];
         _remoteCandidates = [];
+        _pullCandidates = [];
         LocalPlaylists = [];
         RemotePlaylists = [];
         PlaylistPairs = [];
@@ -407,6 +430,7 @@ public sealed partial class RemoteSyncViewModel(
         RemotePlaylist = null;
         SelectedPlaylistPair = null;
         ManagerError = "";
+        ManagerNotice = "";
         NotifyState();
     }
 
@@ -450,6 +474,7 @@ public sealed partial class RemoteSyncViewModel(
             pair.Local.Id == previousPair.Local.Id && pair.Local.RemoteGuid == previousPair.Local.RemoteGuid);
         _localCandidates = local.Where(item => !item.IsBound || item.IsPendingCreate).ToArray();
         _remoteCandidates = remote.Where(item => !item.IsBound && (name is null || item.Name == name)).ToArray();
+        _pullCandidates = _remoteCandidates.Where(item => item.CanImport).ToArray();
         ApplyPlaylistCandidates();
     }
 
@@ -458,7 +483,12 @@ public sealed partial class RemoteSyncViewModel(
         int previousLocal = LocalPlaylist?.Id ?? _managerLocalId;
         string? previousRemote = RemotePlaylist?.Guid;
         LocalPlaylists = _localCandidates;
-        RemotePlaylists = ShowPairPlaylists ? _remoteCandidates.Where(item => item.CanPair).ToArray() : _remoteCandidates;
+        RemotePlaylists = PlaylistManagerMode switch
+        {
+            PairPlaylists => _remoteCandidates.Where(item => item.CanPair).ToArray(),
+            AddPlaylists or PullPlaylists => _pullCandidates,
+            _ => _remoteCandidates
+        };
         LocalPlaylist = LocalPlaylists.FirstOrDefault(item => item.Id == previousLocal) ?? LocalPlaylists.FirstOrDefault();
         RemotePlaylist = RemotePlaylists.FirstOrDefault(item => item.Guid == previousRemote) ?? RemotePlaylists.FirstOrDefault();
         ResetBinding();
@@ -474,8 +504,17 @@ public sealed partial class RemoteSyncViewModel(
     }
 
     partial void OnLocalPlaylistChanged(RemoteLocalPlaylist? value) => ResetBinding();
-    partial void OnSelectedPlaylistPairChanged(RemotePlaylistPairRow? value) => NotifyState();
-    partial void OnPlaylistManagerModeChanged(int value) => ApplyPlaylistCandidates();
+    partial void OnSelectedPlaylistPairChanged(RemotePlaylistPairRow? value)
+    {
+        PlaylistCoverage = "";
+        NotifyState();
+    }
+
+    partial void OnPlaylistManagerModeChanged(int value)
+    {
+        PlaylistCoverage = "";
+        ApplyPlaylistCandidates();
+    }
     partial void OnRemotePlaylistChanged(RemotePlaylistSummary? value)
     {
         OnPropertyChanged(nameof(BindingNameChoiceText));
@@ -496,7 +535,22 @@ public sealed partial class RemoteSyncViewModel(
 
     [RelayCommand]
     private Task ImportPlaylistAsync() => CanImportPlaylist && RemotePlaylist is { } playlist
-        ? ChangePlaylistAsync((id, token) => sync.ImportPlaylistAsync(id, playlist.Guid, token)) : Task.CompletedTask;
+        ? PullSelectedPlaylistsAsync([playlist.Guid]) : Task.CompletedTask;
+
+    [RelayCommand]
+    private Task PullAllPlaylistsAsync() => CanPullAllPlaylists
+        ? PullSelectedPlaylistsAsync(_pullCandidates.Select(playlist => playlist.Guid).ToArray()) : Task.CompletedTask;
+
+    private Task PullSelectedPlaylistsAsync(string[] guids)
+    {
+        if (_managerAccountKey is not { } accountKey) return Task.CompletedTask;
+        return ChangePlaylistAsync(async (id, token) =>
+        {
+            int imported = await sync.PullPlaylistsAsync(id, guids, accountKey, token);
+            if (imported != 0 && IsManagerCurrent && _managerAccountKey == accountKey)
+                ManagerNotice = Format("RemoteSyncPulledPlaylists", imported);
+        });
+    }
 
     [RelayCommand]
     private Task PreviewBindingAsync()
@@ -520,6 +574,26 @@ public sealed partial class RemoteSyncViewModel(
         if (!CanBindPlaylist || LocalPlaylist is not { } local || RemotePlaylist is not { } remote) return Task.CompletedTask;
         string name = UseCloudName ? remote.Name : local.Name;
         return ChangePlaylistAsync((id, token) => sync.BindPlaylistAsync(id, local.Id, remote.Guid, name, token));
+    }
+
+    [RelayCommand]
+    private Task CheckPlaylistCoverageAsync()
+    {
+        if (!CanCheckPlaylistCoverage || SelectedPlaylistPair is not { Remote: { } remote } pair ||
+            _managerAccountKey is not { } accountKey) return Task.CompletedTask;
+
+        int sourceId = _managerSourceId;
+        PlaylistCoverage = "";
+        return RunAsync(async token =>
+        {
+            var coverage = await sync.CheckPlaylistCoverageAsync(sourceId, pair.Local.Id, remote.Guid, accountKey, token);
+            token.ThrowIfCancellationRequested();
+            if (!IsManagerCurrent || _managerSourceId != sourceId || _managerAccountKey != accountKey ||
+                !ShowPlaylistPairs || SelectedPlaylistPair != pair) return;
+
+            PlaylistCoverage = Format("RemoteSyncPlaylistCoverage", coverage.LocalEntries, coverage.MatchedEntries,
+                coverage.LocalEntries - coverage.MatchedEntries, coverage.PresentTargets, coverage.MatchTargets);
+        }, manager: true);
     }
 
     [RelayCommand]
@@ -610,7 +684,11 @@ public sealed partial class RemoteSyncViewModel(
         if (_running || _panel is not { } panel || !lifecycle.IsReady) return false;
         var token = panel.Token;
         _running = true;
-        if (manager) ManagerError = "";
+        if (manager)
+        {
+            ManagerError = "";
+            ManagerNotice = "";
+        }
         else _error = "";
         NotifyState();
         try
@@ -659,16 +737,23 @@ public sealed partial class RemoteSyncViewModel(
         OnPropertyChanged(nameof(ShowPlaylistManagerNavigation));
         OnPropertyChanged(nameof(ShowPlaylistPairs));
         OnPropertyChanged(nameof(ShowPlaylistCandidates));
+        OnPropertyChanged(nameof(ShowLocalPlaylistCandidates));
         OnPropertyChanged(nameof(ShowAddPlaylists));
         OnPropertyChanged(nameof(ShowPairPlaylists));
+        OnPropertyChanged(nameof(ShowPullPlaylists));
+        OnPropertyChanged(nameof(ShowNoPullPlaylists));
+        OnPropertyChanged(nameof(ShowPullProgress));
         OnPropertyChanged(nameof(HasPlaylistPairs));
         OnPropertyChanged(nameof(HasSelectedPlaylistPair));
+        OnPropertyChanged(nameof(HasPlaylistCoverage));
+        OnPropertyChanged(nameof(CanCheckPlaylistCoverage));
         OnPropertyChanged(nameof(HasPendingPlaylistCreation));
         OnPropertyChanged(nameof(HasDeleteRestriction));
         OnPropertyChanged(nameof(CanSelectLocalPlaylist));
         OnPropertyChanged(nameof(CanSelectRemotePlaylist));
         OnPropertyChanged(nameof(CanPublishPlaylist));
         OnPropertyChanged(nameof(CanImportPlaylist));
+        OnPropertyChanged(nameof(CanPullAllPlaylists));
         OnPropertyChanged(nameof(CanPreviewBinding));
         OnPropertyChanged(nameof(CanBindPlaylist));
         OnPropertyChanged(nameof(CanDetachPlaylist));
@@ -685,6 +770,7 @@ public sealed partial class RemoteSyncViewModel(
         OnPropertyChanged(nameof(IssuesSummary));
         OnPropertyChanged(nameof(HasBindingPreview));
         OnPropertyChanged(nameof(HasManagerError));
+        OnPropertyChanged(nameof(HasManagerNotice));
     }
 
     public static string LocalPlaylistName(string name, bool isBound, bool isPendingCreate) => isPendingCreate

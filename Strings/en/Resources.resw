@@ -3157,13 +3157,16 @@ See the log for full details.</value></data>
     <value>Enable sync</value>
   </data>
   <data name="RemoteSyncEnabledHelp" xml:space="preserve">
-    <value>Sync favorites and playlists and report plays for this connection.</value>
+    <value>Sync favorite songs and playlists and report plays for this connection.</value>
+  </data>
+  <data name="RemoteSyncNavidromeFavoritesHelp" xml:space="preserve">
+    <value>In Navidrome, open Songs, add the heart filter, and choose Yes to see favorite songs.</value>
   </data>
   <data name="RemoteSyncPartialHelp" xml:space="preserve">
     <value>Currently enabled: {0}. Turn sync off and back on to enable all three features.</value>
   </data>
   <data name="RemoteSyncFavorites" xml:space="preserve">
-    <value>Sync favorites</value>
+    <value>Sync favorite songs</value>
   </data>
   <data name="RemoteSyncPlaylists" xml:space="preserve">
     <value>Sync playlists</value>
@@ -3411,6 +3414,21 @@ Server: {1}</value>
   <data name="RemoteSyncPairedPlaylists" xml:space="preserve">
     <value>Paired</value>
   </data>
+  <data name="RemoteSyncPullPlaylists" xml:space="preserve">
+    <value>Pull playlists from server</value>
+  </data>
+  <data name="RemoteSyncPullSelected" xml:space="preserve">
+    <value>Pull selected</value>
+  </data>
+  <data name="RemoteSyncPullAll" xml:space="preserve">
+    <value>Pull all</value>
+  </data>
+  <data name="RemoteSyncNoPullPlaylists" xml:space="preserve">
+    <value>There are no server playlists to pull.</value>
+  </data>
+  <data name="RemoteSyncPulledPlaylists" xml:space="preserve">
+    <value>Playlists pulled: {0}</value>
+  </data>
   <data name="RemoteSyncAddPlaylists" xml:space="preserve">
     <value>Add playlists</value>
   </data>
@@ -3428,6 +3446,12 @@ Server: {1}</value>
   </data>
   <data name="RemoteSyncPairedUnavailable" xml:space="preserve">
     <value>Playlist unavailable</value>
+  </data>
+  <data name="RemoteSyncCheckPlaylistCoverage" xml:space="preserve">
+    <value>Check track matches</value>
+  </data>
+  <data name="RemoteSyncPlaylistCoverage" xml:space="preserve">
+    <value>Of {0} local entries, {1} have a match and {2} have no available match. The server playlist contains {3} of the {4} distinct matched tracks.</value>
   </data>
   <data name="RemoteSyncPairedHelp" xml:space="preserve">
     <value>Unpair keeps both playlists and stops syncing between them.</value>

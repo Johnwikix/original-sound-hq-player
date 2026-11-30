@@ -75,6 +75,8 @@ var database = new SQLiteAsyncConnection(Path.Combine(root, "library.db"));
 try
 {
     await MigrationBackupChecks.RunAsync(root, Check);
+    await NavidromeAliasChecks.RunAsync(root, Check);
+    await FeiNiuAliasChecks.RunAsync(root, Check);
     await AutomaticChecks.RunAsync(root, Check);
     await database.CreateTableAsync<Music>();
     await database.CreateTableAsync<PlayListMusic>();

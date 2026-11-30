@@ -82,6 +82,11 @@ public partial class MusicDatabaseService
                         db.Update(music);
                         changed.Add(music);
                     }
+                    else if (source.Kind is RemoteSourceKind.Navidrome or RemoteSourceKind.FeiNiu && remote!.Length != track.Length)
+                    {
+                        // A matching local file can now be confirmed using the catalog's length.
+                        changed.Add(music);
+                    }
                 }
                 remote!.Length = track.Length;
                 remote.ParentHref = track.AlbumId;
