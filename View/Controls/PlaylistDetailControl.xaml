@@ -193,7 +193,7 @@
                             MinHeight="50" Margin="12,0" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center"
                             Visibility="{x:Bind tools:BindUtils.BoolToVisibilityConverter(IsUnavailable), Mode=OneWay}">
                             <FontIcon Glyph="&#xE753;" AutomationProperties.AccessibilityView="Raw" FontSize="14" />
-                            <TextBlock Text="{x:Bind tools:ToolUtils.GetString('FeiNiuSyncUnavailableTrack')}"
+                            <TextBlock Text="{x:Bind tools:ToolUtils.GetString('RemoteSyncUnavailableTrack')}"
                                 Foreground="{ThemeResource TextFillColorSecondaryBrush}" VerticalAlignment="Center" />
                         </StackPanel>
                     </Grid>

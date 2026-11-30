@@ -5,10 +5,16 @@ namespace WinUIMusicPlayer.Utils;
 public static class PlaylistPresentation
 {
     public static string OriginGlyph(PlaylistCreationOrigin origin) =>
-        origin == PlaylistCreationOrigin.FeiNiu ? "\uE753" : "\uE770";
+        origin == PlaylistCreationOrigin.Local ? "\uE770" : "\uE753";
 
     public static string OriginText(PlaylistCreationOrigin origin) => ToolUtils.GetString(
-        origin == PlaylistCreationOrigin.FeiNiu ? "PlaylistOriginFeiNiu" : "PlaylistOriginLocal");
+        origin switch
+        {
+            PlaylistCreationOrigin.FeiNiu => "PlaylistOriginFeiNiu",
+            PlaylistCreationOrigin.Jellyfin => "PlaylistOriginJellyfin",
+            PlaylistCreationOrigin.Navidrome => "PlaylistOriginNavidrome",
+            _ => "PlaylistOriginLocal"
+        });
 
     public static string AccessibleName(string name, PlaylistCreationOrigin origin) =>
         string.Format(ToolUtils.GetString("PlaylistAccessibleName"), name, OriginText(origin));

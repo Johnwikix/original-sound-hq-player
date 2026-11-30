@@ -11,11 +11,11 @@
         <Grid Style="{StaticResource SettingsGridStyle}">
             <StackPanel Spacing="{StaticResource SettingsCardSpacing}">
                 <TextBlock
-                    AutomationProperties.AutomationId="SettingsSyncFeiNiuHeading"
+                    AutomationProperties.AutomationId="SettingsSyncRemoteHeading"
                     AutomationProperties.HeadingLevel="Level2"
                     Style="{StaticResource SettingsSectionHeaderTextBlockStyle}"
-                    Text="{x:Bind tool:ToolUtils.GetString('MusicSourcesFeiNiu')}" />
-                <settings:FeiNiuSyncSettingsControl />
+                    Text="{x:Bind tool:ToolUtils.GetString('RemoteSyncHeading')}" />
+                <settings:RemoteSyncSettingsControl />
                 <settings:LastFmSettingsControl />
             </StackPanel>
         </Grid>

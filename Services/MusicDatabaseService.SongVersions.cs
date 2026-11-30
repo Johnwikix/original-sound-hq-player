@@ -12,12 +12,12 @@ public partial class MusicDatabaseService
         {
             foreach (int entryId in entryIds)
             {
-                FeiNiuSyncStore.RecordPlaylistRemoval(db, playlistId, entryId);
+                RemoteSyncStore.RecordPlaylistRemoval(db, playlistId, entryId);
                 db.Execute("DELETE FROM PlayListMusic WHERE PlayListId=? AND Id=?", playlistId, entryId);
             }
-            if (entryIds.Count != 0) FeiNiuSyncStore.AdvanceRevision(db);
+            if (entryIds.Count != 0) RemoteSyncStore.AdvanceRevision(db);
         });
-        FeiNiuDataChanged?.Invoke();
+        RemoteSyncDataChanged?.Invoke();
         await GetPlayListMusic();
     }
 }

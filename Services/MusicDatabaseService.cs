@@ -125,9 +125,8 @@ namespace WinUIMusicPlayer.Services
             await db.CreateTableAsync<PlayList>();
             await EnsurePlayListSortOrderAsync(db);
             await db.CreateTableAsync<PlayListMusic>();
-            await EnsureFeiNiuPlaylistColumnsAsync(db);
-            await FeiNiuSyncStore.InitializeAsync(db);
-            await FeiNiuSync.FeiNiuPlaybackStore.InitializeAsync(db);
+            await EnsureRemoteSyncPlaylistColumnsAsync(db);
+            await RemoteSyncStore.InitializeAsync(db, upgrading);
             Versions = new SongVersionStore(db);
             await Versions.InitializeAsync(MigrateWebDavScopes);
             Lyrics = new WinUIMusicPlayer.Services.Lyrics.LyricsRepository(db, _lyricsParser);
@@ -470,7 +469,7 @@ namespace WinUIMusicPlayer.Services
                             "UPDATE PlayListMusic SET [Order]=? WHERE PlayListId=? AND Id=? AND [Order]<>?",
                             m.PlayListOrder, playListId, m.EntryId, m.PlayListOrder);
                     }
-                    if (changed != 0) FeiNiuSyncStore.AdvanceRevision(conn);
+                    if (changed != 0) RemoteSyncStore.AdvanceRevision(conn);
                 });
             }
             catch (Exception ex)
@@ -518,9 +517,9 @@ namespace WinUIMusicPlayer.Services
                     if (exists > 0) continue;
                     db.Insert(new PlayListMusic { PlayListId = playListId, MusicId = id, SongId = music.SongId, RequestedMusicId = pin ? id : null, Order = ++order });
                 }
-                FeiNiuSyncStore.AdvanceRevision(db);
+                RemoteSyncStore.AdvanceRevision(db);
             });
-            FeiNiuDataChanged?.Invoke();
+            RemoteSyncDataChanged?.Invoke();
             await GetPlayListMusic();
         }
 
@@ -552,11 +551,11 @@ namespace WinUIMusicPlayer.Services
             await _dbConnection.RunInTransactionAsync(db =>
             {
                 var entries = db.Query<PlayListMusic>($"SELECT Id FROM PlayListMusic WHERE PlayListId=? AND MusicId IN ({musicIdsString})", playListId);
-                foreach (var entry in entries) FeiNiuSyncStore.RecordPlaylistRemoval(db, playListId, entry.Id);
+                foreach (var entry in entries) RemoteSyncStore.RecordPlaylistRemoval(db, playListId, entry.Id);
                 db.Execute($"DELETE FROM PlayListMusic WHERE PlayListId=? AND MusicId IN ({musicIdsString})", playListId);
-                if (entries.Count != 0) FeiNiuSyncStore.AdvanceRevision(db);
+                if (entries.Count != 0) RemoteSyncStore.AdvanceRevision(db);
             });
-            FeiNiuDataChanged?.Invoke();
+            RemoteSyncDataChanged?.Invoke();
             await GetPlayListMusic();
         }
 
@@ -570,11 +569,11 @@ namespace WinUIMusicPlayer.Services
             {
                 await _dbConnection.RunInTransactionAsync(db =>
                 {
-                    FeiNiuSyncStore.RecordPlaylistRemoval(db, playListId, playListMusic.Id);
+                    RemoteSyncStore.RecordPlaylistRemoval(db, playListId, playListMusic.Id);
                     db.Delete(playListMusic);
-                    FeiNiuSyncStore.AdvanceRevision(db);
+                    RemoteSyncStore.AdvanceRevision(db);
                 });
-                FeiNiuDataChanged?.Invoke();
+                RemoteSyncDataChanged?.Invoke();
             }
             await GetPlayListMusic();
         }
@@ -586,9 +585,9 @@ namespace WinUIMusicPlayer.Services
                 if (playList.SortOrder <= 0)
                     playList.SortOrder = db.ExecuteScalar<int>("SELECT COALESCE(MAX(SortOrder),0)+1 FROM PlayList");
                 db.Insert(playList);
-                FeiNiuSyncStore.RecordPlaylistInsert(db, playList);
+                RemoteSyncStore.RecordPlaylistInsert(db, playList);
             });
-            FeiNiuDataChanged?.Invoke();
+            RemoteSyncDataChanged?.Invoke();
             return playList.Id;
         }
 
@@ -619,14 +618,14 @@ namespace WinUIMusicPlayer.Services
             await _dbConnection.RunInTransactionAsync(db =>
             {
                 if (db.Execute("UPDATE PlayList SET Name=? WHERE Id=? AND Name<>?", name, playList.Id, name) == 0) return;
-                db.Execute("DELETE FROM FeiNiuPlaylistNameOrigin WHERE PlaylistId=?", playList.Id);
+                db.Execute("DELETE FROM RemoteSyncPlaylistNameOrigin WHERE PlaylistId=?", playList.Id);
                 db.Execute("""
-                    UPDATE FeiNiuPlaylistBinding SET DesiredName=? WHERE LocalId=? AND Detached=0
+                    UPDATE RemoteSyncPlaylistBinding SET DesiredName=? WHERE LocalId=? AND Detached=0
                     AND BaseName IS NULL AND DesiredName IS NOT NULL
                     """, name, playList.Id);
-                FeiNiuSyncStore.AdvanceRevision(db);
+                RemoteSyncStore.AdvanceRevision(db);
             });
-            FeiNiuDataChanged?.Invoke();
+            RemoteSyncDataChanged?.Invoke();
         }
 
         public async Task<PlayList> GetPlayListByName(string playListName)
@@ -654,11 +653,11 @@ namespace WinUIMusicPlayer.Services
             var parameters = ids.Cast<object>().ToArray();
             await _dbConnection.RunInTransactionAsync(connection =>
             {
-                connection.Execute($"UPDATE FeiNiuPlaylistBinding SET Detached=1,DeleteRequested=0 WHERE LocalId IN ({placeholders})", parameters);
-                connection.Execute($"DELETE FROM FeiNiuPlaylistCreateIntent WHERE LocalId IN ({placeholders})", parameters);
-                connection.Execute($"DELETE FROM FeiNiuPlaylistNameOrigin WHERE PlaylistId IN ({placeholders})", parameters);
-                connection.Execute($"DELETE FROM FeiNiuSyncOperation WHERE Kind NOT IN ('Favorite','TrackChoice') AND LocalId IN ({placeholders})", parameters);
-                FeiNiuSyncStore.AdvanceRevision(connection);
+                connection.Execute($"UPDATE RemoteSyncPlaylistBinding SET Detached=1,DeleteRequested=0 WHERE LocalId IN ({placeholders})", parameters);
+                connection.Execute($"DELETE FROM RemoteSyncPlaylistCreateIntent WHERE LocalId IN ({placeholders})", parameters);
+                connection.Execute($"DELETE FROM RemoteSyncPlaylistNameOrigin WHERE PlaylistId IN ({placeholders})", parameters);
+                connection.Execute($"DELETE FROM RemoteSyncOperation WHERE Kind NOT IN ('Favorite','TrackChoice') AND LocalId IN ({placeholders})", parameters);
+                RemoteSyncStore.AdvanceRevision(connection);
                 connection.Execute(
                     $"DELETE FROM PlayListMusic WHERE PlayListId IN ({placeholders})",
                     parameters);
@@ -666,7 +665,7 @@ namespace WinUIMusicPlayer.Services
                     $"DELETE FROM PlayList WHERE Id IN ({placeholders})",
                     parameters);
             });
-            FeiNiuDataChanged?.Invoke();
+            RemoteSyncDataChanged?.Invoke();
             await GetPlayListMusic();
         }
 
@@ -1407,7 +1406,7 @@ namespace WinUIMusicPlayer.Services
                 // The library connection is ready before Last.fm starts. Resolve only at this legacy
                 // command boundary, avoiding a constructor cycle with the borrowed library store.
                 await App.Services.GetRequiredService<LastFmService>().SaveFavoriteAsync(change);
-                FeiNiuDataChanged?.Invoke();
+                RemoteSyncDataChanged?.Invoke();
                 await App.MainWindow.DispatcherQueue.EnqueueAsync(() =>
                 {
                     if (!AppViewModel.CanPublishState || music.IsFavorite != change.Loved || music.Order != change.Order) return;

@@ -3138,241 +3138,265 @@ See the log for full details.</value></data>
   <data name="PlaylistOriginLocal" xml:space="preserve">
     <value>Created locally</value>
   </data>
+  <data name="PlaylistOriginJellyfin" xml:space="preserve">
+    <value>Jellyfin playlist</value>
+  </data>
+  <data name="PlaylistOriginNavidrome" xml:space="preserve">
+    <value>Navidrome playlist</value>
+  </data>
   <data name="PlaylistOriginFeiNiu" xml:space="preserve">
     <value>Created in FeiNiu Music</value>
   </data>
   <data name="PlaylistAccessibleName" xml:space="preserve">
     <value>{0} ({1})</value>
   </data>
-  <data name="FeiNiuSyncSource" xml:space="preserve">
-    <value>FeiNiu Music connection</value>
+  <data name="RemoteSyncSource" xml:space="preserve">
+    <value>Media server connection</value>
   </data>
-  <data name="FeiNiuSyncFavorites" xml:space="preserve">
+  <data name="RemoteSyncFavorites" xml:space="preserve">
     <value>Sync favorites</value>
   </data>
-  <data name="FeiNiuSyncPlaylists" xml:space="preserve">
+  <data name="RemoteSyncPlaylists" xml:space="preserve">
     <value>Sync playlists</value>
   </data>
-  <data name="FeiNiuSyncPlayback" xml:space="preserve">
+  <data name="RemoteSyncPlayback" xml:space="preserve">
     <value>Report listening</value>
   </data>
-  <data name="FeiNiuSyncNow" xml:space="preserve">
+  <data name="RemoteSyncNow" xml:space="preserve">
     <value>Sync now</value>
   </data>
-  <data name="FeiNiuSyncLoading" xml:space="preserve">
+  <data name="RemoteSyncLoading" xml:space="preserve">
     <value>Loading settings…</value>
   </data>
-  <data name="FeiNiuSyncNoSources" xml:space="preserve">
-    <value>Add and enable a FeiNiu Music source in Music Sources.</value>
+  <data name="RemoteSyncNoSources" xml:space="preserve">
+    <value>Add a FeiNiu Music, Jellyfin, or Navidrome connection in Music sources to set up sync.</value>
   </data>
-  <data name="FeiNiuSyncOff" xml:space="preserve">
+  <data name="RemoteSyncOff" xml:space="preserve">
     <value>Sync is off.</value>
   </data>
-  <data name="FeiNiuSyncBusy" xml:space="preserve">
+  <data name="RemoteSyncBusy" xml:space="preserve">
     <value>Working…</value>
   </data>
-  <data name="FeiNiuSyncReady" xml:space="preserve">
+  <data name="RemoteSyncReady" xml:space="preserve">
     <value>Sync is on.</value>
   </data>
-  <data name="FeiNiuSyncLastSuccess" xml:space="preserve">
+  <data name="RemoteSyncLastSuccess" xml:space="preserve">
     <value>Last successful sync {0}</value>
   </data>
-  <data name="FeiNiuSyncAuthentication" xml:space="preserve">
-    <value>Check the saved FeiNiu Music credentials.</value>
+  <data name="RemoteSyncAuthentication" xml:space="preserve">
+    <value>Check the saved sign-in details for this media server.</value>
   </data>
-  <data name="FeiNiuSyncForbidden" xml:space="preserve">
+  <data name="RemoteSyncForbidden" xml:space="preserve">
     <value>The current account cannot complete this operation.</value>
   </data>
-  <data name="FeiNiuSyncAccountChanged" xml:space="preserve">
-    <value>The connection resolves to a different FeiNiu account.</value>
+  <data name="RemoteSyncAccountChanged" xml:space="preserve">
+    <value>This connection now points to a different account.</value>
   </data>
-  <data name="FeiNiuSyncConnection" xml:space="preserve">
-    <value>FeiNiu Music is unreachable. Local changes are saved.</value>
+  <data name="RemoteSyncConnection" xml:space="preserve">
+    <value>The media server is unreachable. Local changes are saved.</value>
   </data>
-  <data name="FeiNiuSyncUnknown" xml:space="preserve">
-    <value>FeiNiu Music may have received the request. Review pending items.</value>
+  <data name="RemoteSyncUnknown" xml:space="preserve">
+    <value>The server may have received the request. Review the items that need attention.</value>
   </data>
-  <data name="FeiNiuSyncInvalidResponse" xml:space="preserve">
-    <value>FeiNiu Music sent an incomplete or unexpected response.</value>
+  <data name="RemoteSyncInvalidResponse" xml:space="preserve">
+    <value>The server sent an incomplete or unexpected response.</value>
   </data>
-  <data name="FeiNiuSyncRejected" xml:space="preserve">
-    <value>FeiNiu Music declined the request.</value>
+  <data name="RemoteSyncRejected" xml:space="preserve">
+    <value>The server declined the request.</value>
   </data>
-  <data name="FeiNiuSyncError" xml:space="preserve">
+  <data name="RemoteSyncError" xml:space="preserve">
     <value>The sync operation could not finish.</value>
   </data>
-  <data name="FeiNiuSyncLocalPlaylist" xml:space="preserve">
+  <data name="RemoteSyncLocalPlaylist" xml:space="preserve">
     <value>Playlist on this device</value>
   </data>
-  <data name="FeiNiuSyncRemotePlaylist" xml:space="preserve">
-    <value>Playlist in FeiNiu Music</value>
+  <data name="RemoteSyncRemotePlaylist" xml:space="preserve">
+    <value>Playlist on the server</value>
   </data>
-  <data name="FeiNiuSyncBoundPlaylistName" xml:space="preserve">
+  <data name="RemoteSyncBoundPlaylistName" xml:space="preserve">
     <value>{0} (paired)</value>
   </data>
-  <data name="FeiNiuSyncReadOnlyPlaylistName" xml:space="preserve">
+  <data name="RemoteSyncReadOnlyPlaylistName" xml:space="preserve">
     <value>{0} (read-only)</value>
   </data>
-  <data name="FeiNiuSyncRemotePlaylistPermissionPending" xml:space="preserve">
+  <data name="RemoteSyncRemotePlaylistPermissionPending" xml:space="preserve">
     <value>{0} (edit permission unconfirmed)</value>
   </data>
-  <data name="FeiNiuSyncPublishPlaylist" xml:space="preserve">
-    <value>Publish to FeiNiu</value>
+  <data name="RemoteSyncPublishPlaylist" xml:space="preserve">
+    <value>Publish to the server</value>
   </data>
-  <data name="FeiNiuSyncImportPlaylist" xml:space="preserve">
+  <data name="RemoteSyncImportPlaylist" xml:space="preserve">
     <value>Import to this device</value>
   </data>
-  <data name="FeiNiuSyncPreviewBinding" xml:space="preserve">
+  <data name="RemoteSyncPreviewBinding" xml:space="preserve">
     <value>Preview pairing</value>
   </data>
-  <data name="FeiNiuSyncBindingPreview" xml:space="preserve">
-    <value>On this device — {0}&#10;{1}&#10;&#10;In FeiNiu Music — {2}&#10;{3}</value>
+  <data name="RemoteSyncBindingPreview" xml:space="preserve">
+    <value>On this device — {0}&#10;{1}&#10;&#10;On the server — {2}&#10;{3}</value>
   </data>
-  <data name="FeiNiuSyncPreviewPermissionPending" xml:space="preserve">
-    <value>FeiNiu has yet to confirm edit permission. After you confirm the pairing, the app may try to add eligible songs.</value>
+  <data name="RemoteSyncPreviewPermissionPending" xml:space="preserve">
+    <value>The server has yet to confirm edit permission. After you confirm the pairing, the app may try to add eligible songs.</value>
   </data>
-  <data name="FeiNiuSyncNoTracks" xml:space="preserve">
+  <data name="RemoteSyncNoTracks" xml:space="preserve">
     <value>No songs</value>
   </data>
-  <data name="FeiNiuSyncUseCloudName" xml:space="preserve">
-    <value>Use the FeiNiu name “{0}”</value>
+  <data name="RemoteSyncUseCloudName" xml:space="preserve">
+    <value>Use the server playlist name “{0}”</value>
   </data>
-  <data name="FeiNiuSyncBindPlaylist" xml:space="preserve">
+  <data name="RemoteSyncBindPlaylist" xml:space="preserve">
     <value>Pair these playlists</value>
   </data>
-  <data name="FeiNiuSyncDetachPlaylist" xml:space="preserve">
+  <data name="RemoteSyncDetachPlaylist" xml:space="preserve">
     <value>Unlink and keep both</value>
   </data>
-  <data name="FeiNiuSyncDeleteBoth" xml:space="preserve">
+  <data name="RemoteSyncDeleteBoth" xml:space="preserve">
     <value>Delete both playlists</value>
   </data>
-  <data name="FeiNiuSyncDeleteBothConfirm" xml:space="preserve">
-    <value>Delete “{0}” from this device and FeiNiu Music?</value>
+  <data name="RemoteSyncDeleteBothConfirm" xml:space="preserve">
+    <value>Delete “{0}” from this device and the server?</value>
   </data>
-  <data name="FeiNiuSyncIssues" xml:space="preserve">
+  <data name="RemoteSyncIssues" xml:space="preserve">
     <value>Sync issues</value>
   </data>
-  <data name="FeiNiuSyncIssue" xml:space="preserve">
-    <value>Issue</value>
+  <data name="RemoteSyncIssueTrack" xml:space="preserve">
+    <value>Choose a track version from this server account.</value>
   </data>
-  <data name="FeiNiuSyncIssueTrack" xml:space="preserve">
-    <value>Select a version from this FeiNiu account.</value>
-  </data>
-  <data name="FeiNiuSyncIssuePlaylist" xml:space="preserve">
+  <data name="RemoteSyncIssuePlaylist" xml:space="preserve">
     <value>Both sides changed this playlist. Choose which change to keep.</value>
   </data>
-  <data name="FeiNiuSyncIssueMissing" xml:space="preserve">
-    <value>FeiNiu Music no longer shows this playlist. The local copy is still available.</value>
+  <data name="RemoteSyncIssueMissing" xml:space="preserve">
+    <value>The server no longer lists this playlist. The local copy is still available.</value>
   </data>
-  <data name="FeiNiuSyncIssueUnknownCreate" xml:space="preserve">
-    <value>The FeiNiu playlist may already exist. Check the playlist list before trying again.</value>
+  <data name="RemoteSyncIssueUnknownCreate" xml:space="preserve">
+    <value>The server may already have created the playlist. Check the playlist list before retrying.</value>
   </data>
-  <data name="FeiNiuSyncIssueUnknownPlayback" xml:space="preserve">
-    <value>FeiNiu may have received this play. It will not be sent again automatically.</value>
+  <data name="RemoteSyncIssueUnknownPlayback" xml:space="preserve">
+    <value>The server may have received this play. It will not be sent again automatically.</value>
   </data>
-  <data name="FeiNiuSyncIssueGeneric" xml:space="preserve">
+  <data name="RemoteSyncIssueGeneric" xml:space="preserve">
     <value>Review this operation before continuing.</value>
   </data>
-  <data name="FeiNiuSyncKeepLocal" xml:space="preserve">
+  <data name="RemoteSyncKeepLocal" xml:space="preserve">
     <value>Keep local</value>
   </data>
-  <data name="FeiNiuSyncUseRemote" xml:space="preserve">
-    <value>Use FeiNiu version</value>
+  <data name="RemoteSyncUseRemote" xml:space="preserve">
+    <value>Use the server version</value>
   </data>
-  <data name="FeiNiuSyncRetryIssue" xml:space="preserve">
+  <data name="RemoteSyncRetryIssue" xml:space="preserve">
     <value>Retry operation</value>
   </data>
-  <data name="FeiNiuSyncTrackChoice" xml:space="preserve">
-    <value>FeiNiu track version</value>
+  <data name="RemoteSyncTrackChoice" xml:space="preserve">
+    <value>Track version on the server</value>
   </data>
-  <data name="FeiNiuSyncChooseTrack" xml:space="preserve">
+  <data name="RemoteSyncChooseTrack" xml:space="preserve">
     <value>Use this version</value>
   </data>
-  <data name="FeiNiuSyncUnavailableTrack" xml:space="preserve">
-    <value>FeiNiu song awaiting catalog indexing</value>
+  <data name="RemoteSyncUnavailableTrack" xml:space="preserve">
+    <value>This track is unavailable in the local library.</value>
   </data>
-  <data name="FeiNiuSyncPlaybackCounts" xml:space="preserve">
+  <data name="RemoteSyncPlaybackCounts" xml:space="preserve">
     <value>Listening — {0} pending · {1} unconfirmed · {2} not sent</value>
   </data>
-  <data name="FeiNiuSyncPendingPlaylistName" xml:space="preserve">
+  <data name="RemoteSyncPendingPlaylistName" xml:space="preserve">
     <value>{0} (creation pending)</value>
   </data>
-  <data name="FeiNiuSyncSameName" xml:space="preserve">
+  <data name="RemoteSyncSameName" xml:space="preserve">
     <value>Same-name playlists</value>
   </data>
-  <data name="FeiNiuSyncSameNameAction" xml:space="preserve">
+  <data name="RemoteSyncSameNameAction" xml:space="preserve">
     <value>Sync matching playlists</value>
   </data>
-  <data name="FeiNiuSyncSameNameHelp" xml:space="preserve">
+  <data name="RemoteSyncSameNameHelp" xml:space="preserve">
     <value>Pair playlists whose exact name occurs once on each side and sync according to verified permissions.</value>
   </data>
-  <data name="FeiNiuSyncSameNameResult" xml:space="preserve">
+  <data name="RemoteSyncSameNameResult" xml:space="preserve">
     <value>New pairs {0}, existing pairs {1}, choices needed {2}, skipped {3}.</value>
   </data>
-  <data name="FeiNiuSyncSameNameEmpty" xml:space="preserve">
+  <data name="RemoteSyncSameNameEmpty" xml:space="preserve">
     <value>No matching playlists can be paired.</value>
   </data>
-  <data name="FeiNiuSyncOtherPlaylists" xml:space="preserve">
+  <data name="RemoteSyncOtherPlaylists" xml:space="preserve">
     <value>Manage other playlists</value>
   </data>
-  <data name="FeiNiuSyncOtherPlaylistsHelp" xml:space="preserve">
+  <data name="RemoteSyncOtherPlaylistsHelp" xml:space="preserve">
     <value>Import, publish, or manually pair playlists.</value>
   </data>
-  <data name="FeiNiuSyncIssueSameName" xml:space="preserve">
+  <data name="RemoteSyncIssueSameName" xml:space="preserve">
     <value>More than one playlist has this name. Choose the two playlists to pair.</value>
   </data>
-  <data name="FeiNiuSyncIssuesEmpty" xml:space="preserve">
+  <data name="RemoteSyncIssuesEmpty" xml:space="preserve">
     <value>No items need attention.</value>
   </data>
-  <data name="FeiNiuSyncIssuesCount" xml:space="preserve">
+  <data name="RemoteSyncIssuesCount" xml:space="preserve">
     <value>Items needing attention ({0})</value>
   </data>
-  <data name="FeiNiuSyncChoosePlaylists" xml:space="preserve">
+  <data name="RemoteSyncChoosePlaylists" xml:space="preserve">
     <value>Choose playlists</value>
   </data>
-  <data name="FeiNiuSyncReviewIssue" xml:space="preserve">
+  <data name="RemoteSyncReviewIssue" xml:space="preserve">
     <value>Review conflict</value>
   </data>
-  <data name="FeiNiuSyncNoTrackChoices" xml:space="preserve">
-    <value>No FeiNiu track versions are currently available.</value>
+  <data name="RemoteSyncNoTrackChoices" xml:space="preserve">
+    <value>No versions of this track are available on the server.</value>
   </data>
-  <data name="FeiNiuSyncStatusHeading" xml:space="preserve">
+  <data name="RemoteSyncStatusHeading" xml:space="preserve">
     <value>Sync status</value>
   </data>
-  <data name="FeiNiuSyncSetFailed" xml:space="preserve">
+  <data name="RemoteSyncSetFailed" xml:space="preserve">
     <value>Could not save sync settings.</value>
   </data>
-  <data name="FeiNiuSyncPlaylistSection" xml:space="preserve">
+  <data name="RemoteSyncPlaylistSection" xml:space="preserve">
     <value>Playlist sync</value>
   </data>
-  <data name="FeiNiuSyncPlaylistDisabled" xml:space="preserve">
+  <data name="RemoteSyncPlaylistDisabled" xml:space="preserve">
     <value>Turn on playlist sync to pair playlists.</value>
   </data>
-  <data name="FeiNiuSyncIssueDelete" xml:space="preserve">
-    <value>FeiNiu has not confirmed whether this playlist was deleted.</value>
+  <data name="RemoteSyncIssueDelete" xml:space="preserve">
+    <value>The server has yet to confirm whether it deleted this playlist.</value>
   </data>
-  <data name="FeiNiuSyncIssueFavorite" xml:space="preserve">
-    <value>FeiNiu has not confirmed this favorite change.</value>
+  <data name="RemoteSyncIssueFavorite" xml:space="preserve">
+    <value>The server has yet to confirm this favorite change.</value>
   </data>
-  <data name="FeiNiuSyncPendingCount" xml:space="preserve">
+  <data name="RemoteSyncPendingCount" xml:space="preserve">
     <value>Pending delivery ({0})</value>
   </data>
-  <data name="FeiNiuSyncChooseTrackAction" xml:space="preserve">
-    <value>Choose FeiNiu version</value>
+  <data name="RemoteSyncChooseTrackAction" xml:space="preserve">
+    <value>Choose a server version</value>
   </data>
-  <data name="FeiNiuSyncSameNameAwaitingPermission" xml:space="preserve">
+  <data name="RemoteSyncSameNameAwaitingPermission" xml:space="preserve">
     <value>Of these, {0} await edit permission verification.</value>
   </data>
-  <data name="FeiNiuSyncIssueVerification" xml:space="preserve">
-    <value>FeiNiu has yet to confirm full editing permissions. Sync can continue for verified changes.</value>
+  <data name="RemoteSyncIssueVerification" xml:space="preserve">
+    <value>The server has yet to confirm full editing permission. Sync can continue for verified changes.</value>
   </data>
   <data name="SettingsSectionSync.Text" xml:space="preserve">
     <value>Sync</value>
   </data>
-  <data name="FeiNiuSyncNoLocalPlaylists" xml:space="preserve">
+  <data name="RemoteSyncNoLocalPlaylists" xml:space="preserve">
     <value>No local playlists available</value>
   </data>
-  <data name="FeiNiuSyncNoRemotePlaylists" xml:space="preserve">
-    <value>No FeiNiu Music playlists available</value>
+  <data name="RemoteSyncNoRemotePlaylists" xml:space="preserve">
+    <value>No server playlists available</value>
+  </data>
+  <data name="RemoteSyncHeading" xml:space="preserve">
+    <value>Media service sync</value>
+  </data>
+  <data name="RemoteSyncConnectionLabel" xml:space="preserve">
+    <value>{0} · {1}</value>
+  </data>
+  <data name="RemoteSyncDisabledConnectionLabel" xml:space="preserve">
+    <value>{0} · {1} (disabled)</value>
+  </data>
+  <data name="RemoteSyncConnectionDisabled" xml:space="preserve">
+    <value>This connection is disabled in Music sources.</value>
+  </data>
+  <data name="RemoteSyncConflictCount" xml:space="preserve">
+    <value>Conflicts ({0})</value>
+  </data>
+  <data name="RemoteSyncLastFmNotice" xml:space="preserve">
+    <value>If your Navidrome server also sends plays to Last.fm, the same play may be recorded twice.</value>
+  </data>
+  <data name="RemoteSyncSharedPlaylistName" xml:space="preserve">
+    <value>{0} (shared, editable)</value>
   </data>
 </root>

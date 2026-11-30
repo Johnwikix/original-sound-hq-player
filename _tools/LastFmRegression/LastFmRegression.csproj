@@ -8,6 +8,7 @@
   </PropertyGroup>
   <ItemGroup>
     <PackageReference Include="sqlite-net-pcl" Version="1.11.285" />
+    <Compile Include="../../Services/PlaybackRenderClock.cs" />
     <Compile Include="../../Model/Stats/PlaybackHistory.cs" />
     <Compile Include="../../Services/AppLifecycle.cs;../../Services/ApplicationTasks.cs" />
     <Compile Include="../../Services/LastFm/*.cs" Exclude="../../Services/LastFm/LastFmRecommendationService.cs;../../Services/LastFm/LastFmPlaybackBridge.cs;../../Services/LastFm/WindowsLastFmCredentialVault.cs" />

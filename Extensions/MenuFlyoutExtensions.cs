@@ -1,5 +1,6 @@
 ﻿using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Automation;
+using Microsoft.UI.Xaml.Automation.Peers;
 using Microsoft.UI.Xaml.Controls;
 using System.Collections.Generic;
 using System.Windows.Input;
@@ -97,7 +98,10 @@ namespace WinUIMusicPlayer.Extensions
 
         internal static void ApplyPlaylistOrigin(MenuFlyoutItem item, PlaylistCreationOrigin origin)
         {
-            item.Icon = new FontIcon { Glyph = PlaylistPresentation.OriginGlyph(origin) };
+            var icon = new FontIcon { Glyph = PlaylistPresentation.OriginGlyph(origin) };
+            AutomationProperties.SetAccessibilityView(icon, AccessibilityView.Raw);
+            item.Icon = icon;
+            ToolTipService.SetToolTip(item, PlaylistPresentation.OriginText(origin));
             AutomationProperties.SetName(item, PlaylistPresentation.AccessibleName(item.Text, origin));
         }
     }

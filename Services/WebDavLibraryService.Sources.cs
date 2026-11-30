@@ -17,7 +17,7 @@ public sealed partial class WebDavLibraryService
     private readonly SemaphoreSlim _sourceWrites = new(1, 1);
     private bool CanPublishCommittedSource => !_stop.IsCancellationRequested && _library?.CanPublishState != false;
 
-    partial void CancelFeiNiuOperations(int sourceId);
+    partial void CancelSyncOperations(int sourceId);
 
     public Task SaveSourceAsync(WebDavSource source, string? password) =>
         RunSourceOperationAsync(() => SaveSourceCoreAsync(source, password, scanAfterSave: false));
@@ -65,7 +65,7 @@ public sealed partial class WebDavLibraryService
             {
                 ValidateReplacement(source, previous, source.BaseUri);
                 lock (_gate) _changingSources.Add(source.Id);
-                CancelFeiNiuOperations(source.Id);
+                CancelSyncOperations(source.Id);
                 await CancelScanAsync(source.Id).ConfigureAwait(false);
                 source.CredentialKey = previous!.CredentialKey;
                 source.ConfigurationRevision = checked(previous.ConfigurationRevision + 1);

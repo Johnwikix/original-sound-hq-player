@@ -1,3 +1,11 @@
+## 2026-11-30 媒体服务同步
+
+- `RemoteSyncSettingsControl`、`RemoteSyncViewModel` 在设置中统一飞牛音乐、Jellyfin 与 Navidrome 的连接选择、即时保存、状态和待处理项。Navidrome 与 Last.fm 同时上报时提示可能重复记录。
+- `RemotePlaylistSettingsDialogContent` 复用同名待选与手动管理流程。可编辑但无删除权限的共享歌单禁用双端删除。
+- `Services/RemoteSync`、`Services/RemoteSources` 支持按账号同步收藏、歌单和播放。Navidrome 写操作使用 POST，支持 14 天播放补报。Jellyfin 按达标时间实时上报。
+- `LibraryDatabaseMigration` 将曲库升级至 v12，保留飞牛开关和配对数据。Jellyfin 与 Navidrome 的三项同步默认关闭。
+- `Strings/*/Resources.resw`、`PlaylistPresentation` 补齐七种语言的同步文案、远程曲目占位及四种歌单来源的无障碍名称。
+
 ## 2026-11-30 托盘菜单单选项改用 RadioMenuFlyoutItem 并补齐菜单动效
 
 - `NotifyIconControl` 将播放模式和桌面歌词模式子菜单项改为带独立 `GroupName` 的 `RadioMenuFlyoutItem`，避免重复点击已选项导致勾选标记消失。

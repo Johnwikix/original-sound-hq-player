@@ -1,11 +1,11 @@
 using WinUIMusicPlayer.Model;
 using WinUIMusicPlayer.Services.RemoteSources;
 
-internal sealed class RemoteFixture : IFeiNiuSyncApi
+internal sealed class RemoteFixture : IRemoteSyncApi
 {
-    internal FeiNiuIdentity Identity { get; set; } = new("server", "user");
+    internal RemoteAccountIdentity Identity { get; set; } = new(RemoteSourceKind.FeiNiu, "server", "user");
     internal HashSet<string> Favorites { get; } = new(StringComparer.Ordinal);
-    internal Dictionary<string, FeiNiuPlaylistSnapshot> Playlists { get; } = new(StringComparer.Ordinal);
+    internal Dictionary<string, RemotePlaylistSnapshot> Playlists { get; } = new(StringComparer.Ordinal);
     internal int PlaylistListReads { get; private set; }
     internal int PlaylistDetailReads { get; private set; }
     internal int CreateCalls { get; private set; }
@@ -23,7 +23,12 @@ internal sealed class RemoteFixture : IFeiNiuSyncApi
     internal Func<CancellationToken, Task>? BeforeFavoritesRead { get; set; }
     private int _favoriteReads;
 
-    public Task<FeiNiuIdentity> GetIdentityAsync(WebDavSource source, CancellationToken token) => Task.FromResult(Identity);
+    internal static RemoteSyncCapabilities FeiNiuCapabilities { get; } = new(32, true, true,
+        RemotePlaylistRemoveMode.ByTrackId, RemotePlaybackTriggerMode.FirstProgress, 45_000, false, false);
+
+    public RemoteSyncCapabilities? GetCapabilities(RemoteSourceKind kind) => kind == RemoteSourceKind.FeiNiu ? FeiNiuCapabilities : null;
+
+    public Task<RemoteAccountIdentity> GetIdentityAsync(WebDavSource source, CancellationToken token) => Task.FromResult(Identity);
     public async Task<IReadOnlySet<string>> GetFavoritesAsync(WebDavSource source, CancellationToken token, string? expectedAccountKey = null)
     {
         Require(expectedAccountKey);
@@ -42,25 +47,25 @@ internal sealed class RemoteFixture : IFeiNiuSyncApi
     {
         Require(expectedAccountKey);
         if (string.Equals(guid, MissingFavoriteTarget, StringComparison.Ordinal))
-            throw new FeiNiuSyncException(FeiNiuSyncFailure.NotFound);
+            throw new RemoteSyncException(RemoteSyncFailure.NotFound);
         if (favorite) Favorites.Add(guid);
         else Favorites.Remove(guid);
         FavoriteWrites++;
         return Task.CompletedTask;
     }
 
-    public Task<IReadOnlyList<FeiNiuPlaylist>> GetPlaylistsAsync(WebDavSource source, CancellationToken token, string? expectedAccountKey = null)
+    public Task<IReadOnlyList<RemotePlaylist>> GetPlaylistsAsync(WebDavSource source, CancellationToken token, string? expectedAccountKey = null)
     {
         Require(expectedAccountKey);
         PlaylistListReads++;
-        return Task.FromResult<IReadOnlyList<FeiNiuPlaylist>>(Playlists.Values.Select(item => item.Playlist).ToArray());
+        return Task.FromResult<IReadOnlyList<RemotePlaylist>>(Playlists.Values.Select(item => item.Playlist).ToArray());
     }
 
-    public Task<FeiNiuPlaylistSnapshot> GetPlaylistAsync(WebDavSource source, string guid, CancellationToken token, string? expectedAccountKey = null)
+    public Task<RemotePlaylistSnapshot> GetPlaylistAsync(WebDavSource source, string guid, CancellationToken token, string? expectedAccountKey = null)
     {
         Require(expectedAccountKey);
         PlaylistDetailReads++;
-        if (!Playlists.TryGetValue(guid, out var snapshot)) throw new FeiNiuSyncException(FeiNiuSyncFailure.NotFound);
+        if (!Playlists.TryGetValue(guid, out var snapshot)) throw new RemoteSyncException(RemoteSyncFailure.NotFound);
         return Task.FromResult(snapshot);
     }
 
@@ -69,7 +74,7 @@ internal sealed class RemoteFixture : IFeiNiuSyncApi
         Require(expectedAccountKey);
         string id = "created-" + ++CreateCalls;
         Playlists.Add(id, new(new(id, name, true, true), []));
-        if (LoseCreateResponse) throw new FeiNiuSyncException(FeiNiuSyncFailure.UnknownWriteOutcome);
+        if (LoseCreateResponse) throw new RemoteSyncException(RemoteSyncFailure.UnknownWriteOutcome);
         return Task.FromResult(id);
     }
 
@@ -82,35 +87,35 @@ internal sealed class RemoteFixture : IFeiNiuSyncApi
         return Task.CompletedTask;
     }
 
-    public async Task SetPlaylistTrackAsync(WebDavSource source, string expectedAccountKey, string playlistGuid, string trackGuid,
-        bool included, CancellationToken token, bool provenCreatedByAccount = false, bool allowUnverifiedAdd = false)
+    public async Task SetPlaylistTrackAsync(WebDavSource source, string expectedAccountKey, string playlistGuid,
+        RemotePlaylistTrackMutation mutation, CancellationToken token)
     {
         Require(expectedAccountKey);
         TrackWriteCalls++;
-        if (allowUnverifiedAdd)
+        if (mutation.AllowUnverifiedAdd)
         {
-            if (!included) throw new InvalidOperationException("unverified operation cannot remove");
+            if (!mutation.Included) throw new InvalidOperationException("unverified operation cannot remove");
             UnverifiedWriteCalls++;
             if (AmbiguousVerificationTarget == playlistGuid)
-                throw new FeiNiuSyncException(FeiNiuSyncFailure.UnknownWriteOutcome);
+                throw new RemoteSyncException(RemoteSyncFailure.UnknownWriteOutcome);
         }
         if (LoseTrackResponseWithStaleRead)
         {
             LoseTrackResponseWithStaleRead = false;
-            throw new FeiNiuSyncException(FeiNiuSyncFailure.UnknownWriteOutcome);
+            throw new RemoteSyncException(RemoteSyncFailure.UnknownWriteOutcome);
         }
         var snapshot = Playlists[playlistGuid];
         var tracks = snapshot.TrackGuids.ToList();
-        if (included)
+        if (mutation.Included)
         {
-            if (!tracks.Contains(trackGuid)) tracks.Add(trackGuid);
+            if (!tracks.Contains(mutation.TrackGuid)) tracks.Add(mutation.TrackGuid);
         }
         else
         {
-            tracks.RemoveAll(id => id == trackGuid);
+            tracks.RemoveAll(id => id == mutation.TrackGuid);
             RemoveCalls++;
         }
-        Playlists[playlistGuid] = snapshot with { TrackGuids = tracks };
+        Playlists[playlistGuid] = snapshot with { Entries = tracks.ConvertAll(static id => new RemotePlaylistTrackEntry(id)) };
         if (AfterTrackWrite is { } callback)
         {
             AfterTrackWrite = null;
@@ -126,14 +131,14 @@ internal sealed class RemoteFixture : IFeiNiuSyncApi
         return Task.CompletedTask;
     }
 
-    public Task<IReadOnlyList<FeiNiuPlayHistoryEntry>> GetPlayHistoryAsync(WebDavSource source, CancellationToken token,
-        string? expectedAccountKey = null) => Task.FromResult<IReadOnlyList<FeiNiuPlayHistoryEntry>>([]);
+    public Task<IReadOnlyList<RemotePlayHistoryEntry>> GetPlayHistoryAsync(WebDavSource source, CancellationToken token,
+        string? expectedAccountKey = null) => Task.FromResult<IReadOnlyList<RemotePlayHistoryEntry>>([]);
 
-    public Task ReportPlaybackAsync(WebDavSource source, string expectedAccountKey, string trackGuid, long occurredAt,
+    public Task ReportPlaybackAsync(WebDavSource source, string expectedAccountKey, RemotePlaybackReport report,
         CancellationToken token) => throw new NotSupportedException();
 
     private void Require(string? account)
     {
-        if (account != Identity.AccountKey) throw new FeiNiuSyncException(FeiNiuSyncFailure.AccountChanged);
+        if (account != Identity.AccountKey) throw new RemoteSyncException(RemoteSyncFailure.AccountChanged);
     }
 }

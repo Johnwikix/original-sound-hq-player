@@ -6,7 +6,9 @@ using System.IO;
 using System.Net;
 using System.Net.Http;
 using System.Net.Http.Headers;
+using System.Net.Sockets;
 using System.Text.Json;
+using System.Text.Json.Serialization.Metadata;
 using System.Threading;
 using System.Threading.Tasks;
 using WinUIMusicPlayer.Model;
@@ -58,6 +60,23 @@ internal sealed class RemoteMediaHttp : IDisposable
             // Provider requests use bounded pages. Reject unexpectedly large or invalid API replies.
             using var content = await ReadBodyAsync(response, 8 * 1024 * 1024, deadline.Token).ConfigureAwait(false);
             return await JsonDocument.ParseAsync(content, cancellationToken: deadline.Token).ConfigureAwait(false);
+        }
+        catch (Exception ex) when (ex is JsonException or HttpRequestException)
+        {
+            throw new WebDavException("InvalidDirectoryResponse");
+        }
+    }
+
+    public async Task<T> ReadJsonAsync<T>(HttpRequestMessage request, JsonTypeInfo<T> type, CancellationToken token, Action? beforeSend)
+    {
+        using var deadline = CancellationTokenSource.CreateLinkedTokenSource(token);
+        deadline.CancelAfter(TimeSpan.FromSeconds(30));
+        await using var response = await SendAsync(request, null, null, false, deadline.Token, beforeSend: beforeSend).ConfigureAwait(false);
+        try
+        {
+            using var content = await ReadBodyAsync(response, 8 * 1024 * 1024, deadline.Token).ConfigureAwait(false);
+            return await JsonSerializer.DeserializeAsync(content, type, deadline.Token).ConfigureAwait(false)
+                ?? throw new WebDavException("InvalidDirectoryResponse");
         }
         catch (Exception ex) when (ex is JsonException or HttpRequestException)
         {
@@ -157,6 +176,12 @@ internal sealed class RemoteMediaHttp : IDisposable
                 held = background = false;
                 return result;
             }
+            catch (HttpRequestException ex) when (ex.HttpRequestError is HttpRequestError.NameResolutionError ||
+                ex.HttpRequestError == HttpRequestError.ConnectionError &&
+                ex.InnerException is SocketException { SocketErrorCode: SocketError.ConnectionRefused })
+            {
+                throw new RemoteMediaConnectionNotEstablishedException();
+            }
             catch (HttpRequestException ex)
             {
                 throw new WebDavException(ex.HttpRequestError == HttpRequestError.SecureConnectionError
@@ -173,6 +198,8 @@ internal sealed class RemoteMediaHttp : IDisposable
 
     public void Dispose() => _client.Dispose();
 }
+
+internal sealed class RemoteMediaConnectionNotEstablishedException() : WebDavException("ConnectionFailed");
 
 internal static class CatalogJson
 {
@@ -214,6 +241,6 @@ internal static class CatalogJson
         return extension.TrimStart('.').ToLowerInvariant();
     }
 
-    public static string Number(int value) => value.ToString(CultureInfo.InvariantCulture);
+    public static string Number(long value) => value.ToString(CultureInfo.InvariantCulture);
     public static string Escape(string value) => Uri.EscapeDataString(value);
 }

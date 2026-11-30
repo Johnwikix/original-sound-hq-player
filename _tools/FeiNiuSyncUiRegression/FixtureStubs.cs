@@ -14,7 +14,7 @@ namespace WinUIMusicPlayer
 namespace WinUIMusicPlayer.Model
 {
     public enum RemoteSourceKind { WebDav, Jellyfin, Navidrome, FeiNiu }
-    public enum PlaylistCreationOrigin { Local, FeiNiu }
+    public enum PlaylistCreationOrigin { Local, FeiNiu, Jellyfin, Navidrome }
     public sealed record WebDavSource(int Id, string Name, bool Enabled = true, RemoteSourceKind Kind = RemoteSourceKind.FeiNiu);
 }
 
@@ -22,32 +22,8 @@ namespace WinUIMusicPlayer.Utils
 {
     public static class ToolUtils
     {
-        internal static IReadOnlyDictionary<string, string>? CombinedStrings { get; set; }
-        public static string GetString(string key) => CombinedStrings?.TryGetValue(key, out string? value) == true ? value : key switch
-        {
-            "MusicSourcesFeiNiu" => "FeiNiu Music",
-            "FeiNiuSyncOtherPlaylists" => "Manage other playlists",
-            "FeiNiuSyncChoosePlaylists" => "Choose playlists",
-            "FeiNiuSyncLocalPlaylist" => "Local playlists",
-            "FeiNiuSyncRemotePlaylist" => "FeiNiu playlists",
-            "FeiNiuSyncSource" => "FeiNiu connection",
-            "FeiNiuSyncNoSources" => "No enabled FeiNiu connections.",
-            "FeiNiuSyncNoLocalPlaylists" => "No local playlists.",
-            "FeiNiuSyncNoRemotePlaylists" => "No FeiNiu playlists.",
-            "FeiNiuSyncPublishPlaylist" => "Publish local playlist",
-            "FeiNiuSyncImportPlaylist" => "Import FeiNiu playlist",
-            "FeiNiuSyncPreviewBinding" => "Preview pairing",
-            "FeiNiuSyncBindingPreview" => "Local {0}: {1}; FeiNiu {2}: {3}",
-            "FeiNiuSyncUseCloudName" => "Use FeiNiu name {0}",
-            "FeiNiuSyncBoundPlaylistName" => "{0} (paired)",
-            "FeiNiuSyncReadOnlyPlaylistName" => "{0} (read-only)",
-            "FeiNiuSyncRemotePlaylistPermissionPending" => "{0} (editing permission unverified)",
-            "FeiNiuSyncPreviewPermissionPending" => "Pairing may add eligible tracks when full editing permission has not been verified.",
-            "FeiNiuSyncPendingPlaylistName" => "{0} (pending)",
-            "PlaylistNameWithOrigin" => "{0}, {1}",
-            "CloseButton" => "Cancel",
-            _ => key
-        };
+        internal static IReadOnlyDictionary<string, string> Strings { get; set; } = null!;
+        public static string GetString(string key) => Strings[key];
     }
     public static class BindUtils
     {
@@ -73,30 +49,30 @@ namespace WinUIMusicPlayer.Helper
 
 namespace WinUIMusicPlayer.Services.RemoteSources
 {
-    internal sealed class FeiNiuSyncException : Exception { public string Failure => "InvalidResponse"; }
+    internal sealed class RemoteSyncException : Exception { public string Failure => "InvalidResponse"; }
 }
 
 namespace WinUIMusicPlayer.Services
 {
-    public sealed record FeiNiuSyncSettings(int SourceId = 0, bool FavoritesEnabled = true,
+    public sealed record RemoteSyncSettings(int SourceId = 0, bool FavoritesEnabled = true,
         bool PlaylistsEnabled = true, bool PlaybackEnabled = true, string AccountKey = "");
-    public sealed record FeiNiuSyncStatus(bool IsBusy = false, DateTime? LastSuccessUtc = null,
+    public sealed record RemoteSyncStatus(bool IsBusy = false, DateTime? LastSuccessUtc = null,
         int Pending = 0, int Conflicts = 0, string? Problem = null, int PlaybackPending = 0,
         int PlaybackUncertain = 0, int PlaybackUnsent = 0, int SourceId = 0);
-    public sealed record FeiNiuLocalPlaylist(int Id, string Name, bool IsBound,
+    public sealed record RemoteLocalPlaylist(int Id, string Name, bool IsBound,
         PlaylistCreationOrigin CreationOrigin = PlaylistCreationOrigin.Local, bool IsPendingCreate = false, string? RemoteGuid = null,
         string Disambiguator = "");
-    public sealed record FeiNiuRemotePlaylist(string Guid, string Name, bool IsBound, bool IsOwned, bool IsEditable,
-        bool CanPair = true, string Disambiguator = "");
-    public sealed record FeiNiuSyncPlaylists(IReadOnlyList<FeiNiuLocalPlaylist> Local, IReadOnlyList<FeiNiuRemotePlaylist> Remote,
+    public sealed record RemotePlaylistSummary(string Guid, string Name, bool IsBound, bool IsOwned, bool IsEditable,
+        bool CanPair = true, string Disambiguator = "", bool CanDelete = false);
+    public sealed record RemoteSyncPlaylists(IReadOnlyList<RemoteLocalPlaylist> Local, IReadOnlyList<RemotePlaylistSummary> Remote,
         string AccountKey = "");
-    public sealed record FeiNiuPlaylistPreview(IReadOnlyList<string> LocalTracks, IReadOnlyList<string> RemoteTracks);
-    public sealed record FeiNiuSyncIssue(long Id, string Kind, string Title, bool CanKeepLocal = false, bool CanUseRemote = false,
+    public sealed record RemotePlaylistPreview(IReadOnlyList<string> LocalTracks, IReadOnlyList<string> RemoteTracks);
+    public sealed record RemoteSyncIssue(long Id, string Kind, string Title, bool CanKeepLocal = false, bool CanUseRemote = false,
         bool CanRetry = false, int SongId = 0, int LocalPlaylistId = 0, string? RemoteGuid = null);
-    public sealed record FeiNiuTrackChoice(string Guid, string Name);
-    public sealed record FeiNiuSameNameSyncResult(int Paired = 0, int AlreadyPaired = 0, int NeedsChoice = 0, int Skipped = 0,
+    public sealed record RemoteTrackChoice(string Guid, string Name);
+    public sealed record RemoteSameNameSyncResult(int Paired = 0, int AlreadyPaired = 0, int NeedsChoice = 0, int Skipped = 0,
         int AwaitingPermission = 0);
-    public enum FeiNiuIssueResolution { KeepLocal, UseRemote, Retry }
+    public enum RemoteIssueResolution { KeepLocal, UseRemote, Retry }
 
     public sealed class AppLifecycle
     {
@@ -126,11 +102,13 @@ namespace WinUIMusicPlayer.Services
         public event Action? SourcesChanged;
         internal void NotifySourcesChanged() => SourcesChanged?.Invoke();
     }
-    public sealed class FeiNiuSyncService
+    public sealed class RemoteSyncService
     {
-        internal FeiNiuSyncPlaylists Playlists { get; set; } = new([], []);
-        internal IReadOnlyList<FeiNiuTrackChoice> Tracks { get; set; } = [];
-        internal IReadOnlyList<FeiNiuSyncIssue> Issues { get; set; } = [];
+        internal Dictionary<int, RemoteSyncSettings> Settings { get; } = [];
+        internal Dictionary<int, RemoteSyncStatus> Statuses { get; } = [];
+        internal RemoteSyncPlaylists Playlists { get; set; } = new([], []);
+        internal IReadOnlyList<RemoteTrackChoice> Tracks { get; set; } = [];
+        internal IReadOnlyList<RemoteSyncIssue> Issues { get; set; } = [];
         internal TaskCompletionSource? PlaylistWait { get; set; }
         internal TaskCompletionSource? TrackWait { get; set; }
         internal int TrackReads { get; private set; }
@@ -141,30 +119,33 @@ namespace WinUIMusicPlayer.Services
         internal int ChosenTracks { get; private set; }
         internal int SettingsWrites { get; private set; }
 
-        public event Action<FeiNiuSyncStatus>? Changed;
-        internal void NotifyStatus(int sourceId) => Changed?.Invoke(new(SourceId: sourceId));
-        public FeiNiuSyncSettings GetSettings(int sourceId) => new(sourceId, AccountKey: AccountKey);
-        public FeiNiuSyncStatus GetStatus(int sourceId) => new(SourceId: sourceId);
-        public Task<IReadOnlyList<FeiNiuSyncSettings>> GetSettingsForSourcesAsync(CancellationToken token) =>
-            Task.FromResult<IReadOnlyList<FeiNiuSyncSettings>>([]);
-        public Task<FeiNiuSameNameSyncResult> SyncSameNamePlaylistsAsync(int id, CancellationToken token) =>
-            Task.FromResult(new FeiNiuSameNameSyncResult());
+        public event Action<RemoteSyncStatus>? Changed;
+        internal void NotifyStatus(int sourceId) => Changed?.Invoke(GetStatus(sourceId));
+        public RemoteSyncSettings GetSettings(int sourceId) =>
+            Settings.GetValueOrDefault(sourceId, new(sourceId)) with { AccountKey = AccountKey };
+        public RemoteSyncStatus GetStatus(int sourceId) => Statuses.GetValueOrDefault(sourceId, new(SourceId: sourceId));
+        public Task<IReadOnlyList<RemoteSyncSettings>> GetSettingsForSourcesAsync(CancellationToken token) =>
+            Task.FromResult<IReadOnlyList<RemoteSyncSettings>>([]);
+        public Task<RemoteSameNameSyncResult> SyncSameNamePlaylistsAsync(int id, CancellationToken token) =>
+            Task.FromResult(new RemoteSameNameSyncResult());
         public Task SyncNowAsync(int id, CancellationToken token) => Task.CompletedTask;
-        public Task ConfigureAsync(int id, bool favorites, bool playlists, bool playback)
+        public async Task ConfigureAsync(int id, bool favorites, bool playlists, bool playback)
         {
+            await Task.Yield();
+            Settings[id] = new(id, favorites, playlists, playback, AccountKey);
             SettingsWrites++;
-            return Task.CompletedTask;
+            NotifyStatus(id);
         }
 
-        public async Task<FeiNiuSyncPlaylists> GetPlaylistsAsync(int id, CancellationToken token)
+        public async Task<RemoteSyncPlaylists> GetPlaylistsAsync(int id, CancellationToken token)
         {
             ListReads++;
             if (PlaylistWait is not null) await PlaylistWait.Task.WaitAsync(token);
             await Task.Yield();
             return Playlists;
         }
-        public Task<FeiNiuPlaylistPreview> PreviewPlaylistAsync(int id, int local, string remote, CancellationToken token) =>
-            Task.FromResult(new FeiNiuPlaylistPreview(new[] { "local song" }, new[] { "remote song" }));
+        public Task<RemotePlaylistPreview> PreviewPlaylistAsync(int id, int local, string remote, CancellationToken token) =>
+            Task.FromResult(new RemotePlaylistPreview(new[] { "local song" }, new[] { "remote song" }));
         public Task PublishPlaylistAsync(int id, int local, CancellationToken token) => Write();
         public Task ImportPlaylistAsync(int id, string remote, CancellationToken token) => Write();
         public Task BindPlaylistAsync(int id, int local, string remote, string name, CancellationToken token) => Write();
@@ -174,8 +155,8 @@ namespace WinUIMusicPlayer.Services
             LastDeletion = (id, local, remote, account);
             return Write();
         }
-        public Task<IReadOnlyList<FeiNiuSyncIssue>> GetIssuesAsync(int id, CancellationToken token) => Task.FromResult(Issues);
-        public async Task<IReadOnlyList<FeiNiuTrackChoice>> GetTrackChoicesAsync(int id, int song, CancellationToken token)
+        public Task<IReadOnlyList<RemoteSyncIssue>> GetIssuesAsync(int id, CancellationToken token) => Task.FromResult(Issues);
+        public async Task<IReadOnlyList<RemoteTrackChoice>> GetTrackChoicesAsync(int id, int song, CancellationToken token)
         {
             TrackReads++;
             if (TrackWait is { } wait) await wait.Task;
@@ -186,7 +167,7 @@ namespace WinUIMusicPlayer.Services
             ChosenTracks++;
             return Write();
         }
-        public Task ResolveIssueAsync(int id, long issue, FeiNiuIssueResolution resolution, CancellationToken token) => Write();
+        public Task ResolveIssueAsync(int id, long issue, RemoteIssueResolution resolution, CancellationToken token) => Write();
 
         private Task Write()
         {

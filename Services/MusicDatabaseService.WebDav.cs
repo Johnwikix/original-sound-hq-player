@@ -238,10 +238,13 @@ public partial class MusicDatabaseService
         return result;
     }
 
+    partial void RemoveRemoteSyncSource(SQLite.SQLiteConnection db, int sourceId);
+
     public Task RemoveWebDavSourceAsync(int sourceId) => _dbConnection.RunInTransactionAsync(db =>
     {
         db.Execute("UPDATE Music SET IsDetached=1,IsMissing=1 WHERE SourceId=?", sourceId);
         db.Execute("DELETE FROM RemoteTrack WHERE SourceId = ?", sourceId);
+        RemoveRemoteSyncSource(db, sourceId);
         db.Delete<WebDavSource>(sourceId);
     });
 }

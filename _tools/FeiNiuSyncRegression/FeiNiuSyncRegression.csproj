@@ -9,7 +9,7 @@
     <FrameworkReference Include="Microsoft.AspNetCore.App" />
     <PackageReference Include="sqlite-net-pcl" Version="1.11.285" />
     <Compile Include="../../Model/PlayListMusic.cs;../../Model/WebDavSource.cs" />
-    <Compile Include="../../Services/FeiNiuSync*.cs;../../Services/FeiNiuTrackEligibility.cs;../../Services/LibraryDatabaseMigration.cs" />
-    <Compile Include="../../Services/FeiNiuSync/FeiNiuPlaybackStore.cs;../../Services/RemoteSources/IFeiNiuSyncApi.cs" />
+    <Compile Include="../../Services/RemoteSync/RemoteSync*.cs;../../Services/RemoteSync/RemoteTrackEligibility.cs;../../Services/LibraryDatabaseMigration.cs" />
+    <Compile Include="../../Services/RemoteSync/RemotePlaybackStore.cs;../../Services/RemoteSources/IRemoteSyncProvider.cs;../../Services/RemoteSources/RemoteMediaProvider.cs;../../Services/WebDav/WebDavTransport.cs;../../Services/WebDav/WebDavCertificates.cs" />
   </ItemGroup>
 </Project>

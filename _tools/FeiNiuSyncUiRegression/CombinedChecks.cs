@@ -1,4 +1,3 @@
-using System.Xml.Linq;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.UI.Xaml;
@@ -7,6 +6,7 @@ using Microsoft.UI.Xaml.Automation.Peers;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Media;
 using WinUIMusicPlayer.Services;
+using WinUIMusicPlayer.Services.LastFm;
 using WinUIMusicPlayer.Utils;
 using WinUIMusicPlayer.View.SubView.Settings;
 using WinUIMusicPlayer.ViewModel.Pages;
@@ -20,16 +20,10 @@ internal sealed partial class RegressionApp
             return false;
 
         Resources.MergedDictionaries.Add(new ResourceDictionary { Source = new Uri("ms-appx:///Style/SettingsStyle.xaml") });
-        var strings = XDocument.Load(Path.Combine(AppContext.BaseDirectory, "Fixtures", "CombinedResources.resw"));
-        ToolUtils.CombinedStrings = strings.Root!.Elements("data")
-            .Select(entry => (Key: (string)entry.Attribute("name")!, Value: (string)entry.Element("value")!))
-            .Where(entry => entry.Key.StartsWith("FeiNiu", StringComparison.Ordinal)
-                || entry.Key.StartsWith("LastFm", StringComparison.Ordinal)
-                || entry.Key == "MusicSourcesFeiNiu")
-            .ToDictionary(entry => entry.Key, entry => entry.Value, StringComparer.Ordinal);
-        var sync = new FeiNiuSyncService();
-        var viewModel = new FeiNiuSyncViewModel(sync, new MusicDatabaseService(), new WebDavLibraryService(),
-            new(), new(), NullLogger<FeiNiuSyncViewModel>.Instance);
+        LoadResources("CombinedResources.resw");
+        var sync = new RemoteSyncService();
+        var viewModel = new RemoteSyncViewModel(sync, new MusicDatabaseService(), new WebDavLibraryService(),
+            new LastFmService(), new(), new(), NullLogger<RemoteSyncViewModel>.Instance);
         using var services = new ServiceCollection()
             .AddSingleton(viewModel)
             .AddSingleton<LastFmSettingsViewModel>()
@@ -57,23 +51,24 @@ internal sealed partial class RegressionApp
                 window.AppWindow.Show(false);
             }
             await WaitForAsync(() => viewModel.CanManagePlaylists);
+            await SettleAsync();
 
             var scroll = Find<ScrollViewer>(panel, "SettingsSyncScrollViewer");
-            var feiNiuHeading = Find<TextBlock>(panel, "SettingsSyncFeiNiuHeading");
+            var remoteHeading = Find<TextBlock>(panel, "SettingsSyncRemoteHeading");
             var lastFmHeading = Find<TextBlock>(panel, "SettingsSyncLastFmHeading");
-            var source = Find<ComboBox>(panel, "FeiNiuSyncSource");
+            var source = Find<ComboBox>(panel, "RemoteSyncSource");
             var lastFm = Find<ToggleSwitch>(panel, "LastFmEnabled");
-            var feiNiuPosition = feiNiuHeading.TransformToVisual(scroll).TransformPoint(new(0, 0));
+            var remotePosition = remoteHeading.TransformToVisual(scroll).TransformPoint(new(0, 0));
             var lastFmPosition = lastFmHeading.TransformToVisual(scroll).TransformPoint(new(0, 0));
-            Check(feiNiuHeading.Text == ToolUtils.GetString("MusicSourcesFeiNiu") && lastFmHeading.Text == "Last.fm"
-                && AutomationProperties.GetHeadingLevel(feiNiuHeading) == AutomationHeadingLevel.Level2
+            Check(remoteHeading.Text == ToolUtils.GetString("RemoteSyncHeading") && lastFmHeading.Text == "Last.fm"
+                && AutomationProperties.GetHeadingLevel(remoteHeading) == AutomationHeadingLevel.Level2
                 && AutomationProperties.GetHeadingLevel(lastFmHeading) == AutomationHeadingLevel.Level2
-                && feiNiuPosition.X == lastFmPosition.X && feiNiuPosition.Y < lastFmPosition.Y,
+                && remotePosition.X == lastFmPosition.X && remotePosition.Y < lastFmPosition.Y,
                 "production service headings are correctly ordered, aligned, localized and accessible");
             Check(FindNearestScroll(source) == scroll && FindNearestScroll(lastFm) == scroll
                 && scroll.ScrollableWidth < 1 && scroll.ScrollableHeight > 0,
                 "both production services share one vertical scrolling surface in the narrow window");
-            Check(source.Visibility == Visibility.Visible && source.SelectedIndex == 0 && viewModel.SelectedSource?.Name == "Fnos",
+            Check(source.Visibility == Visibility.Visible && source.SelectedIndex == 0 && SelectedLabel(source) == "Fnos · 飞牛音乐",
                 "combined page shows the one FeiNiu connection and its selected name");
             if (show)
             {
@@ -90,10 +85,10 @@ internal sealed partial class RegressionApp
             lastFm.IsOn = true;
             await WaitForAsync(() => services.GetRequiredService<LastFmSettingsViewModel>().Enabled);
             Check(lastFm.IsOn, "Last.fm settings still use their compiled view-model binding");
-            var feiNiu = Descendants(panel).OfType<FeiNiuSyncSettingsControl>().Single();
+            var remote = Descendants(panel).OfType<RemoteSyncSettingsControl>().Single();
             var detached = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
             RoutedEventHandler onUnloaded = (_, _) => detached.TrySetResult();
-            feiNiu.Unloaded += onUnloaded;
+            remote.Unloaded += onUnloaded;
             try
             {
                 host.Content = null;
@@ -101,12 +96,12 @@ internal sealed partial class RegressionApp
             }
             finally
             {
-                feiNiu.Unloaded -= onUnloaded;
+                remote.Unloaded -= onUnloaded;
             }
             host.Content = panel;
-            await WaitForAsync(() => panel.IsLoaded && feiNiu.IsLoaded && viewModel.CanManagePlaylists);
+            await WaitForAsync(() => panel.IsLoaded && remote.IsLoaded && viewModel.CanManagePlaylists);
             Check(Find<ToggleSwitch>(panel, "LastFmEnabled").IsOn && sync.SettingsWrites == 0,
-                "reopening the combined page keeps Last.fm state and does not write FeiNiu settings");
+                "reopening the combined page keeps Last.fm state and does not write media server settings");
             File.WriteAllLines(ResultPath, _results);
             return true;
         }

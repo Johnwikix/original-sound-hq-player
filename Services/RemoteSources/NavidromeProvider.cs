@@ -13,7 +13,7 @@ using WinUIMusicPlayer.Services.WebDav;
 
 namespace WinUIMusicPlayer.Services.RemoteSources;
 
-internal sealed class NavidromeProvider(RemoteMediaHttp http) : IRemoteMediaProvider
+internal sealed partial class NavidromeProvider(RemoteMediaHttp http) : IRemoteSyncProvider
 {
     private const int PageSize = 100;
     private const string Client = "OriginalSoundPlayer";
@@ -102,14 +102,14 @@ internal sealed class NavidromeProvider(RemoteMediaHttp http) : IRemoteMediaProv
         }
     }
 
-    private static HttpRequestMessage Request(CatalogSession session, string method, string parameters)
+    private static HttpRequestMessage Request(CatalogSession session, string method, string parameters, HttpMethod? httpMethod = null)
     {
         Span<byte> random = stackalloc byte[12];
         RandomNumberGenerator.Fill(random);
         string salt = Convert.ToHexStringLower(random);
         string token = CreateToken(session.Secret, salt);
         var uri = new Uri(session.Root, $"rest/{method}.view?v=1.16.1&c={Client}&f=json&u={CatalogJson.Escape(session.UserName)}&t={token}&s={salt}{parameters}");
-        return new HttpRequestMessage(HttpMethod.Get, uri);
+        return new HttpRequestMessage(httpMethod ?? HttpMethod.Get, uri);
     }
 
     // Subsonic specifies MD5(UTF8(password + salt)) for its challenge token.

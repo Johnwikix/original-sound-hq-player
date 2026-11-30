@@ -103,6 +103,10 @@ namespace WinUIMusicPlayer.Services
         public TaskCompletionSource<List<Folder>>? Pending;
         public Task<List<Folder>> GetFolders() { Reads++; return Pending?.Task ?? Task.FromResult(Folders); }
     }
+    public static class AddFolderService
+    {
+        public static bool IsCueFile(string path) => Path.GetExtension(path).Equals(".cue", StringComparison.OrdinalIgnoreCase);
+    }
     public static class AudioFileWriteGate { public static bool IsOwnWriteEvent(string path) => false; }
     public static class AutoRescanService
     {
@@ -118,6 +122,15 @@ namespace WinUIMusicPlayer.Services
 namespace Microsoft.UI.Xaml { public enum Visibility { Visible, Collapsed } }
 namespace WinUIMusicPlayer.Utils
 {
+    internal static class LocalCoverSource
+    {
+        private static readonly HashSet<string> CandidateNames = new(StringComparer.OrdinalIgnoreCase)
+        {
+            "cover.jpg", "cover.jpeg", "cover.png", "folder.jpg", "folder.jpeg", "folder.png", "front.jpg", "front.jpeg", "front.png"
+        };
+        internal static bool IsCandidate(string path) => CandidateNames.Contains(Path.GetFileName(path));
+    }
+
     public static class ToolUtils
     {
         public static string GetString(string key) => key;
