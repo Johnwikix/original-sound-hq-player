@@ -3159,9 +3159,6 @@ Tüm ayrıntılar için günlüğe bakın.</value></data>
   <data name="RemoteSyncEnabledHelp" xml:space="preserve">
     <value>Bu bağlantının favori şarkılarını ve çalma listelerini eşitle, dinlemeleri bildir.</value>
   </data>
-  <data name="RemoteSyncNavidromeFavoritesHelp" xml:space="preserve">
-    <value>Navidrome’da favori şarkıları görmek için Şarkılar’ı açın, kalp filtresini ekleyin ve Evet’i seçin.</value>
-  </data>
   <data name="RemoteSyncPartialHelp" xml:space="preserve">
     <value>Şu anda etkin: {0}. Üç özelliği de etkinleştirmek için eşitlemeyi kapatıp yeniden açın.</value>
   </data>
@@ -3176,9 +3173,6 @@ Tüm ayrıntılar için günlüğe bakın.</value></data>
   </data>
   <data name="RemoteSyncNow" xml:space="preserve">
     <value>Şimdi eşitle</value>
-  </data>
-  <data name="RemoteSyncNowHelp" xml:space="preserve">
-    <value>Şimdi eşitle, yalnızca bu cihazda bulunan uygun çalma listelerini de yayımlar.</value>
   </data>
   <data name="RemoteSyncLoading" xml:space="preserve">
     <value>Ayarlar yükleniyor…</value>

@@ -3159,9 +3159,6 @@ See the log for full details.</value></data>
   <data name="RemoteSyncEnabledHelp" xml:space="preserve">
     <value>Sync favorite songs and playlists and report plays for this connection.</value>
   </data>
-  <data name="RemoteSyncNavidromeFavoritesHelp" xml:space="preserve">
-    <value>In Navidrome, open Songs, add the heart filter, and choose Yes to see favorite songs.</value>
-  </data>
   <data name="RemoteSyncPartialHelp" xml:space="preserve">
     <value>Currently enabled: {0}. Turn sync off and back on to enable all three features.</value>
   </data>
@@ -3176,9 +3173,6 @@ See the log for full details.</value></data>
   </data>
   <data name="RemoteSyncNow" xml:space="preserve">
     <value>Sync now</value>
-  </data>
-  <data name="RemoteSyncNowHelp" xml:space="preserve">
-    <value>Sync now also publishes eligible playlists that only exist locally.</value>
   </data>
   <data name="RemoteSyncLoading" xml:space="preserve">
     <value>Loading settings…</value>

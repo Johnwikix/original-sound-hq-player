@@ -3159,9 +3159,6 @@ Vollständige Details stehen im Protokoll.</value></data>
   <data name="RemoteSyncEnabledHelp" xml:space="preserve">
     <value>Lieblingstitel und Wiedergabelisten für diese Verbindung synchronisieren und Wiedergaben melden.</value>
   </data>
-  <data name="RemoteSyncNavidromeFavoritesHelp" xml:space="preserve">
-    <value>Öffne in Navidrome die Titelliste, füge den Herzfilter hinzu und wähle „Ja“, um Lieblingstitel anzuzeigen.</value>
-  </data>
   <data name="RemoteSyncPartialHelp" xml:space="preserve">
     <value>Derzeit aktiviert: {0}. Schalte die Synchronisierung aus und wieder ein, um alle drei Funktionen zu aktivieren.</value>
   </data>
@@ -3176,9 +3173,6 @@ Vollständige Details stehen im Protokoll.</value></data>
   </data>
   <data name="RemoteSyncNow" xml:space="preserve">
     <value>Jetzt synchronisieren</value>
-  </data>
-  <data name="RemoteSyncNowHelp" xml:space="preserve">
-    <value>„Jetzt synchronisieren“ veröffentlicht auch geeignete Playlists, die bisher nur lokal vorhanden sind.</value>
   </data>
   <data name="RemoteSyncLoading" xml:space="preserve">
     <value>Einstellungen werden geladen…</value>

@@ -1,3 +1,5 @@
+using System.Globalization;
+using CommunityToolkit.WinUI.Controls;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.UI.Xaml;
@@ -5,6 +7,7 @@ using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Automation.Peers;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Media;
+using WinUIMusicPlayer.Model;
 using WinUIMusicPlayer.Services;
 using WinUIMusicPlayer.Services.LastFm;
 using WinUIMusicPlayer.Utils;
@@ -86,6 +89,26 @@ internal sealed partial class RegressionApp
                 await closed.Task;
                 return true;
             }
+
+            var lastSuccessUtc = DateTime.UtcNow;
+            var cards = Descendants(panel).OfType<SettingsCard>().ToArray();
+            var enableCard = cards.Single(card => ReferenceEquals(card.Content, toggle));
+            var statusCard = cards.Single(card => card.Content is Button button &&
+                AutomationProperties.GetAutomationId(button) == "RemoteSyncNow");
+            database.Sources.Add(new(2, "Navidrome", Kind: RemoteSourceKind.Navidrome));
+            sync.Statuses[2] = new(LastSuccessUtc: lastSuccessUtc, SourceId: 2);
+            sources.NotifySourcesChanged();
+            await WaitForAsync(() => viewModel.CanEdit && source.Items.Count == 2);
+            source.SelectedIndex = 1;
+            await SettleAsync();
+            string lastSuccess = string.Format(CultureInfo.CurrentCulture, ToolUtils.GetString("RemoteSyncLastSuccess"),
+                lastSuccessUtc.ToLocalTime().ToString("g", CultureInfo.CurrentCulture));
+            Check(viewModel.SelectedSource?.Kind == RemoteSourceKind.Navidrome &&
+                Equals(enableCard.Description, ToolUtils.GetString("RemoteSyncEnabledHelp")) && Equals(statusCard.Description, lastSuccess) &&
+                enableCard.ActualHeight > 0 && statusCard.ActualHeight > 0,
+                $"Chinese Navidrome settings show the enable description and last success ({enableCard.ActualHeight:F0}/{statusCard.ActualHeight:F0} DIP)");
+            source.SelectedIndex = 0;
+            await WaitForAsync(() => viewModel.SelectedSource?.Id == 1);
 
             sync.Issues = new[] { new RemoteSyncIssue(27, "Favorite", "Test track", CanRetry: true, SongId: 1) };
             sync.NotifyStatus(1);

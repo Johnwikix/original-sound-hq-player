@@ -111,22 +111,14 @@ public sealed partial class RemoteSyncViewModel(
         get
         {
             var settings = CurrentSettings;
-            string description;
             if (settings is not { Enabled: true } || settings.FavoritesEnabled && settings.PlaylistsEnabled && settings.PlaybackEnabled)
-            {
-                description = Text("RemoteSyncEnabledHelp");
-            }
-            else
-            {
-                List<string> active = [];
-                if (settings.FavoritesEnabled) active.Add(Text("RemoteSyncFavorites"));
-                if (settings.PlaylistsEnabled) active.Add(Text("RemoteSyncPlaylists"));
-                if (settings.PlaybackEnabled) active.Add(Text("RemoteSyncPlayback"));
-                description = Format("RemoteSyncPartialHelp", string.Join(" · ", active));
-            }
+                return Text("RemoteSyncEnabledHelp");
 
-            return SelectedSource?.Kind == RemoteSourceKind.Navidrome
-                ? $"{description}\n{Text("RemoteSyncNavidromeFavoritesHelp")}" : description;
+            List<string> active = [];
+            if (settings.FavoritesEnabled) active.Add(Text("RemoteSyncFavorites"));
+            if (settings.PlaylistsEnabled) active.Add(Text("RemoteSyncPlaylists"));
+            if (settings.PlaybackEnabled) active.Add(Text("RemoteSyncPlayback"));
+            return Format("RemoteSyncPartialHelp", string.Join(" · ", active));
         }
     }
 
@@ -220,8 +212,6 @@ public sealed partial class RemoteSyncViewModel(
                     description += " · " + Format("RemoteSyncPlaybackCounts", current.PlaybackPending,
                         current.PlaybackUncertain, current.PlaybackUnsent);
             }
-            if (CurrentSettings?.PlaylistsEnabled == true)
-                description += Environment.NewLine + Text("RemoteSyncNowHelp");
             return description;
         }
     }

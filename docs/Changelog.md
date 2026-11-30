@@ -1,3 +1,7 @@
+## 2026-12-01 精简媒体服务同步设置
+
+- `RemoteSyncViewModel`、`Strings` 精简「启用同步」和「同步状态」卡片，保留同步功能说明和当前状态。
+
 ## 2026-11-30 媒体服务歌单拉取与同步匹配
 
 - `RemotePlaylistSettingsDialogContent`、`RemoteSyncViewModel` 在管理歌单中新增「从服务器拉取歌单」，支持拉取所选或全部。弹窗固定为 560 DIP，矮窗口内随可用高度缩减并可滚动。已配对歌单可按需检查可匹配的本地条目及服务端已有的曲目数。

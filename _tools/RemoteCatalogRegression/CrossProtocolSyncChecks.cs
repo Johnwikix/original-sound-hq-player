@@ -143,7 +143,7 @@ internal static class CrossProtocolSyncChecks
         }
         finally { await engine.StopAsync(); }
 
-        Console.WriteLine("PASS coexistence: three protocols, favorite origin and fan-out, playlist scopes, deletion guards, first-progress reporting and real-time delivery");
+        Console.WriteLine("PASS coexistence: three protocols, playlist scopes, local and FeiNiu playback fan-out, independent delivery and missing tracks");
 
         Task<bool> IsLocalFavoriteAsync() => db.ExecuteScalarAsync<bool>("SELECT IsFavorite FROM Song WHERE Id=?", song.Id);
 
@@ -283,23 +283,49 @@ internal static class CrossProtocolSyncChecks
             jelly.BlockListing = new(TaskCreationOptions.RunContinuationsAsynchronously);
             await engine.ConfigureAsync(jelly.SourceId, false, true, true, token);
             await jelly.ListingEntered.Task.WaitAsync(TimeSpan.FromSeconds(5), token);
+            var feiMusic = await FindMusicAsync(db, fei.SourceId, fei.Track);
+            state.Playback.CurrentPlayingMusic = feiMusic;
             try
             {
                 var shortTrack = sample with { Epoch = -2, PlaybackId = 42, TotalMs = 2000 };
-                remote.Confirm(local, shortTrack);
+                remote.Confirm(feiMusic, shortTrack);
                 var end = shortTrack with { Playing = false, CurrentMs = 2000, Timestamp = 3 * frequency };
                 ipc.Snapshot = end;
                 dispatcher.Timer.Advance(); // EOF clock is already visible before the UI completion callback runs.
                 remote.End(end with { PlaybackId = 41 });
                 remote.End(end);
-                await EventuallyAsync(async () => await db.FindWithQueryAsync<RemotePlaybackEvent>(
-                    "SELECT * FROM RemoteSyncPlaybackOutbox WHERE SourceId=? AND Delivery=? AND DurationMs=2000",
-                    jelly.SourceId, RemotePlaybackDelivery.Reported), () => Task.Delay(25, token),
+                var remoteRows = await EventuallyAsync(async () =>
+                {
+                    var reports = await db.QueryAsync<RemotePlaybackEvent>(
+                        "SELECT * FROM RemoteSyncPlaybackOutbox WHERE MusicId=? AND Delivery=? ORDER BY SourceId",
+                        feiMusic.Id, RemotePlaybackDelivery.Reported);
+                    return reports.Count == peers.Length ? reports : null;
+                }, () => Task.Delay(25, token),
                     "short remote EOF report waited for the blocked Jellyfin reconciliation or lost the final clock");
-                Check(jelly.Reports.Count == 2 && jelly.Reports.Last().PlayedMs == 2000,
-                    "one natural-end report uses the matching final render interval");
+                Check(remoteRows.Select(row => row.TrackGuid).SequenceEqual(peers.Select(peer => peer.Track)) &&
+                    remoteRows.Select(row => row.PlaySessionId).Distinct().Count() == 1 &&
+                    remoteRows.All(row => row.PlayedMs == 2000) && peers.All(peer => peer.AttemptedReports == 3) &&
+                    fei.Reports.Count == 3 && nav.Reports.Count == 2 && jelly.Reports.Count == 2,
+                    "one FeiNiu playback reports once per matching service using each catalog's track and the same occurrence");
             }
             finally { jelly.BlockListing.TrySetResult(); }
+
+            await db.ExecuteAsync("UPDATE RemoteTrack SET Missing=1 WHERE SourceId=? AND Href=?", jelly.SourceId, jelly.Track);
+            fei.FailedReport = RemoteSyncFailure.UnknownWriteOutcome;
+            sample = sample with { Epoch = -3, PlaybackId = 43 };
+            ipc.Snapshot = sample;
+            remote.Confirm(feiMusic, sample);
+            await EventuallyAsync(async () =>
+                await DeliveryCountAsync(fei.SourceId, RemotePlaybackDelivery.Uncertain) == 1 &&
+                await DeliveryCountAsync(nav.SourceId, RemotePlaybackDelivery.Reported) == 3 ? nav : null,
+                async () => { Advance(1); await Task.Delay(25, token); },
+                "Navidrome did not report the FeiNiu playback when the FeiNiu report failed and Jellyfin had no track", 100);
+            fei.FailedReport = null;
+            await engine.SyncNowAsync(fei.SourceId, token);
+            Check(fei.AttemptedReports == 4 && nav.AttemptedReports == 4 && jelly.AttemptedReports == 3 &&
+                await db.ExecuteScalarAsync<int>("SELECT COUNT(*) FROM RemoteSyncPlaybackOutbox WHERE MusicId=? AND SourceId=?",
+                    feiMusic.Id, jelly.SourceId) == 1,
+                "an unavailable version stays out of the outbox and an uncertain write is never sent again");
 
             void Advance(int seconds)
             {

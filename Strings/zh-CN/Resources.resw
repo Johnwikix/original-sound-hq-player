@@ -3158,9 +3158,6 @@ SHA-256：{5}
   <data name="RemoteSyncEnabledHelp" xml:space="preserve">
     <value>同步此连接的歌曲收藏和歌单，并上报播放记录。</value>
   </data>
-  <data name="RemoteSyncNavidromeFavoritesHelp" xml:space="preserve">
-    <value>在 Navidrome 网页的「歌曲」列表添加心形筛选，然后选择「是」，即可查看已收藏的歌曲。</value>
-  </data>
   <data name="RemoteSyncPartialHelp" xml:space="preserve">
     <value>当前启用：{0}。关闭后重新开启可启用全部同步功能。</value>
   </data>
@@ -3175,9 +3172,6 @@ SHA-256：{5}
   </data>
   <data name="RemoteSyncNow" xml:space="preserve">
     <value>立即同步</value>
-  </data>
-  <data name="RemoteSyncNowHelp" xml:space="preserve">
-    <value>立即同步也会补发符合条件、仅在本地存在的歌单。</value>
   </data>
   <data name="RemoteSyncLoading" xml:space="preserve">
     <value>正在读取设置…</value>

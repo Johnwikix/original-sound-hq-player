@@ -3159,9 +3159,6 @@ SHA-256: {5}
   <data name="RemoteSyncEnabledHelp" xml:space="preserve">
     <value>この接続のお気に入りの曲とプレイリストを同期し、再生履歴を送信します。</value>
   </data>
-  <data name="RemoteSyncNavidromeFavoritesHelp" xml:space="preserve">
-    <value>Navidrome のウェブ画面で「曲」を開き、ハートのフィルターを追加して「はい」を選ぶと、お気に入りの曲が表示されます。</value>
-  </data>
   <data name="RemoteSyncPartialHelp" xml:space="preserve">
     <value>現在有効な機能：{0}。同期を一度オフにしてからオンにすると、すべての機能が有効になります。</value>
   </data>
@@ -3176,9 +3173,6 @@ SHA-256: {5}
   </data>
   <data name="RemoteSyncNow" xml:space="preserve">
     <value>今すぐ同期</value>
-  </data>
-  <data name="RemoteSyncNowHelp" xml:space="preserve">
-    <value>「今すぐ同期」では、条件を満たすローカルにしかないプレイリストも公開します。</value>
   </data>
   <data name="RemoteSyncLoading" xml:space="preserve">
     <value>設定を読み込み中…</value>
