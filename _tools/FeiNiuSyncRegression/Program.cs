@@ -30,6 +30,8 @@ try
         await sql.ExecuteAsync("""
             CREATE TABLE IF NOT EXISTS Music(Id INTEGER PRIMARY KEY,SongId INTEGER,SourceId INTEGER,Title TEXT,
                 IsMissing INTEGER NOT NULL DEFAULT 0,IsDetached INTEGER NOT NULL DEFAULT 0,
+                Extension TEXT NOT NULL DEFAULT '',CodecId TEXT NOT NULL DEFAULT '',EncodingKind INTEGER NOT NULL DEFAULT 0,
+                SampleRate INTEGER NOT NULL DEFAULT 0,BitDepth INTEGER NOT NULL DEFAULT 0,
                 IsFavorite INTEGER NOT NULL DEFAULT 0,[Order] INTEGER NOT NULL DEFAULT 0)
             """);
         await sql.ExecuteAsync("""
@@ -53,7 +55,7 @@ try
     }
     database = await LibraryDatabaseMigration.OpenAsync(directory, directory, Initialize,
         path => Check(path == backup, "interrupted upgrade reuses same backup"));
-    Check(await database.ExecuteScalarAsync<int>("PRAGMA user_version") == 12, "upgrade committed version");
+    Check(await database.ExecuteScalarAsync<int>("PRAGMA user_version") == LibraryDatabaseMigration.CurrentVersion, "upgrade committed version");
     await database.CloseAsync();
     database = await LibraryDatabaseMigration.OpenAsync(directory, directory, Initialize,
         _ => throw new Exception("Same-version restart produced a backup"));

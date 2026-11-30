@@ -3153,6 +3153,15 @@ Vollständige Details stehen im Protokoll.</value></data>
   <data name="RemoteSyncSource" xml:space="preserve">
     <value>Verbindung zum Medienserver</value>
   </data>
+  <data name="RemoteSyncEnabled" xml:space="preserve">
+    <value>Synchronisierung aktivieren</value>
+  </data>
+  <data name="RemoteSyncEnabledHelp" xml:space="preserve">
+    <value>Favoriten und Wiedergabelisten für diese Verbindung synchronisieren und Wiedergaben melden.</value>
+  </data>
+  <data name="RemoteSyncPartialHelp" xml:space="preserve">
+    <value>Derzeit aktiviert: {0}. Schalte die Synchronisierung aus und wieder ein, um alle drei Funktionen zu aktivieren.</value>
+  </data>
   <data name="RemoteSyncFavorites" xml:space="preserve">
     <value>Favoriten synchronisieren</value>
   </data>
@@ -3164,6 +3173,9 @@ Vollständige Details stehen im Protokoll.</value></data>
   </data>
   <data name="RemoteSyncNow" xml:space="preserve">
     <value>Jetzt synchronisieren</value>
+  </data>
+  <data name="RemoteSyncNowHelp" xml:space="preserve">
+    <value>„Jetzt synchronisieren“ veröffentlicht auch geeignete Playlists, die bisher nur lokal vorhanden sind.</value>
   </data>
   <data name="RemoteSyncLoading" xml:space="preserve">
     <value>Einstellungen werden geladen…</value>
@@ -3253,7 +3265,10 @@ Vollständige Details stehen im Protokoll.</value></data>
     <value>Beide Wiedergabelisten löschen</value>
   </data>
   <data name="RemoteSyncDeleteBothConfirm" xml:space="preserve">
-    <value>„{0}“ auf diesem Gerät und auf dem Server löschen?</value>
+    <value>Beide Playlists dauerhaft löschen?
+
+Lokal: {0}
+Server: {1}</value>
   </data>
   <data name="RemoteSyncIssues" xml:space="preserve">
     <value>Synchronisierungsprobleme</value>
@@ -3307,7 +3322,7 @@ Vollständige Details stehen im Protokoll.</value></data>
     <value>Gleichnamige Playlists synchronisieren</value>
   </data>
   <data name="RemoteSyncSameNameHelp" xml:space="preserve">
-    <value>Verknüpft Playlists mit eindeutigem gleichem Namen auf beiden Seiten und synchronisiert gemäß bestätigten Berechtigungen.</value>
+    <value>Verknüpft Playlists, deren Name auf beiden Seiten genau einmal vorkommt, und synchronisiert ihre Titel gemäß den bestätigten Berechtigungen.</value>
   </data>
   <data name="RemoteSyncSameNameResult" xml:space="preserve">
     <value>Neu verknüpft {0}, bereits verknüpft {1}, Auswahl nötig {2}, übersprungen {3}.</value>
@@ -3316,10 +3331,10 @@ Vollständige Details stehen im Protokoll.</value></data>
     <value>Keine gleichnamigen Playlists zum Verknüpfen gefunden.</value>
   </data>
   <data name="RemoteSyncOtherPlaylists" xml:space="preserve">
-    <value>Andere Playlists verwalten</value>
+    <value>Playlists verwalten</value>
   </data>
   <data name="RemoteSyncOtherPlaylistsHelp" xml:space="preserve">
-    <value>Playlists importieren, veröffentlichen oder manuell verknüpfen.</value>
+    <value>Verknüpfte Playlists ansehen, Playlists hochladen, importieren oder manuell verknüpfen.</value>
   </data>
   <data name="RemoteSyncIssueSameName" xml:space="preserve">
     <value>Mehrere Playlists tragen diesen Namen. Wähle die beiden Playlists zum Verknüpfen aus.</value>
@@ -3344,12 +3359,6 @@ Vollständige Details stehen im Protokoll.</value></data>
   </data>
   <data name="RemoteSyncSetFailed" xml:space="preserve">
     <value>Die Synchronisierungseinstellungen konnten nicht gespeichert werden.</value>
-  </data>
-  <data name="RemoteSyncPlaylistSection" xml:space="preserve">
-    <value>Playlist-Synchronisierung</value>
-  </data>
-  <data name="RemoteSyncPlaylistDisabled" xml:space="preserve">
-    <value>Aktiviere die Playlist-Synchronisierung, um Playlists zu verknüpfen.</value>
   </data>
   <data name="RemoteSyncIssueDelete" xml:space="preserve">
     <value>Der Server hat noch nicht bestätigt, ob diese Wiedergabeliste gelöscht wurde.</value>
@@ -3398,5 +3407,38 @@ Vollständige Details stehen im Protokoll.</value></data>
   </data>
   <data name="RemoteSyncSharedPlaylistName" xml:space="preserve">
     <value>{0} (geteilt, bearbeitbar)</value>
+  </data>
+  <data name="RemoteSyncPairedPlaylists" xml:space="preserve">
+    <value>Verknüpft</value>
+  </data>
+  <data name="RemoteSyncAddPlaylists" xml:space="preserve">
+    <value>Hinzufügen</value>
+  </data>
+  <data name="RemoteSyncPairPlaylists" xml:space="preserve">
+    <value>Manuell verknüpfen</value>
+  </data>
+  <data name="RemoteSyncNoPairedPlaylists" xml:space="preserve">
+    <value>Für diese Verbindung sind keine Playlists verknüpft.</value>
+  </data>
+  <data name="RemoteSyncPairLocalName" xml:space="preserve">
+    <value>Lokal: {0}</value>
+  </data>
+  <data name="RemoteSyncPairRemoteName" xml:space="preserve">
+    <value>Server: {0}</value>
+  </data>
+  <data name="RemoteSyncPairedUnavailable" xml:space="preserve">
+    <value>Playlist nicht verfügbar</value>
+  </data>
+  <data name="RemoteSyncPairedHelp" xml:space="preserve">
+    <value>Beim Aufheben der Verknüpfung bleiben beide Playlists erhalten. Die Synchronisierung zwischen ihnen endet.</value>
+  </data>
+  <data name="RemoteSyncPairDeleteRestricted" xml:space="preserve">
+    <value>Die Server-Playlist ist nicht verfügbar oder kann mit diesem Konto nicht gelöscht werden.</value>
+  </data>
+  <data name="RemoteSyncPairPlaylistsHelp" xml:space="preserve">
+    <value>Wähle auf jeder Seite eine Playlist aus und prüfe vor dem Verknüpfen die Titel.</value>
+  </data>
+  <data name="RemoteSyncPendingPublishHelp" xml:space="preserve">
+    <value>Prüfe die ausstehende Übertragung unter den Synchronisierungsproblemen oder verknüpfe die Playlist mit einer vorhandenen Server-Playlist.</value>
   </data>
 </root>

@@ -38,7 +38,7 @@ internal static class MultiSourceChecks
             Check(rows.Select(row => row.SourceId).SequenceEqual([1, 2, 3, 5]), "only FeiNiu sources get rows");
             Check(rows.Take(3).All(row => row.FavoritesEnabled && row.PlaylistsEnabled && row.PlaybackEnabled),
                 "previously unconfigured sources opt in to all capabilities");
-            Check(rows[^1].ToSettings() == new RemoteSyncSettings(5, new RemoteAccountIdentity(RemoteSourceKind.FeiNiu, "legacy", "same").AccountKey, false, true, false, 7, DataScopeId: 5),
+            Check(rows[^1].ToSettings() == new RemoteSyncSettings(5, new RemoteAccountIdentity(RemoteSourceKind.FeiNiu, "legacy", "same").AccountKey, false, true, false, 7, DataScopeId: 5, PlaybackRevision: 7),
                 "explicit existing choices, identity and revision survive migration");
 
             await database.ExecuteAsync("INSERT INTO Song(Id,Title,IsFavorite) VALUES(1,'shared',0)");

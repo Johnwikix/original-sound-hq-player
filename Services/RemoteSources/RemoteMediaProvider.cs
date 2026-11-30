@@ -18,7 +18,42 @@ namespace WinUIMusicPlayer.Services.RemoteSources;
 
 internal sealed record CatalogTrack(string Id, string Title, string Artist, string Album, string AlbumId, string AlbumArtist,
     string Genre, int TrackNumber, int DiscNumber, int Year, TimeSpan Duration, string Extension, long Length,
-    string CoverId, string CoverVersion, int BitRate = 0, int SampleRate = 0, int Channels = 0, int BitDepth = 0);
+    string CoverId, string CoverVersion, int BitRate = 0, int SampleRate = 0, int Channels = 0, int BitDepth = 0,
+    string CodecId = "")
+{
+    internal int EncodingKind => CatalogAudioEncoding.GetCodecEncodingKind(CodecId);
+}
+
+internal static class CatalogAudioEncoding
+{
+    internal static int GetCodecEncodingKind(string codecId)
+    {
+        if (codecId.StartsWith("pcm_", StringComparison.OrdinalIgnoreCase) &&
+            !codecId.Equals("pcm_alaw", StringComparison.OrdinalIgnoreCase) &&
+            !codecId.Equals("pcm_mulaw", StringComparison.OrdinalIgnoreCase)) return 1;
+        if (codecId.StartsWith("dsd_", StringComparison.OrdinalIgnoreCase)) return 1;
+        return codecId.ToLowerInvariant() switch
+        {
+            "flac" or "alac" or "ape" or "tak" or "tta" or "shorten" or "mlp" or "truehd" or "dst" or "wmalossless" => 1,
+            "aac" or "ac3" or "eac3" or "mp2" or "mp3" or "opus" or "vorbis" or "wmav1" or "wmav2" or
+                "wmapro" or "wmavoice" or "pcm_alaw" or "pcm_mulaw" => 2,
+            _ => 0
+        };
+    }
+
+    internal static bool IsLossless(int encodingKind, string codecId, string extension, int bitDepth)
+    {
+        if (encodingKind != 0) return encodingKind == 1;
+        if (!string.IsNullOrEmpty(codecId)) return GetCodecEncodingKind(codecId) == 1;
+        // Legacy scans and format-only APIs carry the original file type but may omit the codec.
+        return extension.TrimStart('.').ToLowerInvariant() switch
+        {
+            "flac" or "alac" or "ape" or "tak" or "tta" or "shn" or "dsf" or "dff" or "mlp" or "truehd" => true,
+            "wav" or "aif" or "aiff" => bitDepth >= 16,
+            _ => false
+        };
+    }
+}
 
 internal record CatalogSession(Uri Root, string UserName, string Secret, string AccountId = "", string Authorization = "")
 {

@@ -10,7 +10,7 @@ using WinUIMusicPlayer.Services.RemoteSync;
 namespace WinUIMusicPlayer.Services;
 
 public sealed record RemoteSyncSettings(int SourceId = 0, string AccountKey = "", bool FavoritesEnabled = false,
-    bool PlaylistsEnabled = false, bool PlaybackEnabled = false, long Revision = 0, int DataScopeId = 0, RemoteSourceKind Kind = RemoteSourceKind.FeiNiu)
+    bool PlaylistsEnabled = false, bool PlaybackEnabled = false, long Revision = 0, int DataScopeId = 0, RemoteSourceKind Kind = RemoteSourceKind.FeiNiu, long PlaybackRevision = 0)
 {
     internal bool Enabled => FavoritesEnabled || PlaylistsEnabled || PlaybackEnabled;
 }
@@ -137,7 +137,65 @@ internal static class RemoteSyncStore
         if (!db.GetTableInfo("RemoteSyncOperation").Any(column => column.Name == nameof(RemoteSyncOperation.RequestAcknowledged)))
             db.Execute("ALTER TABLE RemoteSyncOperation ADD COLUMN RequestAcknowledged INTEGER NOT NULL DEFAULT 0");
         RemotePlaybackStore.Initialize(db);
+        if (!db.GetTableInfo("RemoteSyncSource").Any(column => column.Name == nameof(RemoteSyncSettings.PlaybackRevision)))
+        {
+            db.Execute("ALTER TABLE RemoteSyncSource ADD COLUMN PlaybackRevision INTEGER NOT NULL DEFAULT 0");
+            db.Execute("UPDATE RemoteSyncSource SET PlaybackRevision=Revision");
+        }
+        if (upgrading) MigrateNavidromeAccounts(db);
     });
+
+    private static void MigrateNavidromeAccounts(SQLiteConnection db)
+    {
+        var enrolled = db.Query<RemoteSyncConfigurationRow>(
+            "SELECT SourceId,AccountKey FROM RemoteSyncSource WHERE AccountKey GLOB 'navidrome:[0-9]*'");
+        foreach (var group in enrolled.GroupBy(row => row.AccountKey, StringComparer.Ordinal))
+        {
+            string oldKey = group.Key;
+            var corrected = new HashSet<string?>(StringComparer.Ordinal);
+            foreach (var row in group)
+            {
+                string? address = db.ExecuteScalar<string?>("SELECT BaseUri FROM WebDavSource WHERE Id=? AND Kind=?",
+                    row.SourceId, RemoteSourceKind.Navidrome);
+                string? key = null;
+                if (Uri.TryCreate(address, UriKind.Absolute, out var uri))
+                {
+                    string root = uri.GetLeftPart(UriPartial.Path).TrimEnd('/');
+                    string folded = root.ToLowerInvariant();
+                    string prefix = FormattableString.Invariant($"navidrome:{folded.Length}:{folded}");
+                    if (oldKey.StartsWith(prefix, StringComparison.Ordinal) && oldKey.Length > prefix.Length)
+                        key = new RemoteSources.RemoteAccountIdentity(RemoteSourceKind.Navidrome, root, oldKey[prefix.Length..]).AccountKey;
+                }
+                corrected.Add(key);
+            }
+            int scopeId = db.ExecuteScalar<int>("SELECT SourceId FROM RemoteSyncScope WHERE AccountKey=?", oldKey);
+            if (corrected.Count != 1 || corrected.Contains(null) || !group.Any(row => row.SourceId == scopeId))
+            {
+                // The former shared baseline cannot be attributed to one endpoint.
+                db.Execute("DELETE FROM RemoteSyncPlaylistCreateIntent WHERE SourceId IN (SELECT SourceId FROM RemoteSyncSource WHERE AccountKey=?)", oldKey);
+                db.Execute("""
+                    UPDATE RemoteSyncSource SET AccountKey='',FavoritesEnabled=0,PlaylistsEnabled=0,PlaybackEnabled=0,
+                        Revision=Revision+1,PlaybackRevision=PlaybackRevision+1,LastSuccessUnixMs=0 WHERE AccountKey=?
+                    """, oldKey);
+                continue;
+            }
+            string newKey = corrected.Single()!;
+            string scope = scopeId.ToString(System.Globalization.CultureInfo.InvariantCulture) + "/";
+            foreach (string table in new[] { "RemoteSyncTrackSelection", "RemoteSyncFavoritePair", "RemoteSyncFavoriteOrigin",
+                "RemoteSyncPlaylistBinding", "RemoteSyncPlaylistKnown", "RemoteSyncPlaylistListState", "RemoteSyncPlaylistNameOrigin",
+                "RemoteSyncPlaylistMember", "RemoteSyncPlaylistEntry", "RemoteSyncOperation" })
+                db.Execute($"UPDATE {table} SET AccountKey=? WHERE AccountKey=?", scope + newKey, scope + oldKey);
+            foreach (string table in new[] { "RemoteSyncSource", "RemoteSyncScope", "RemoteSyncPlaylistCreateIntent", "RemoteSyncPlaybackOutbox" })
+                db.Execute($"UPDATE {table} SET AccountKey=? WHERE AccountKey=?", newKey, oldKey);
+            db.Execute("UPDATE PlayListMusic SET RemoteAccountKey=? WHERE RemoteAccountKey=?", newKey, oldKey);
+        }
+        // Unattributable or removed v12 accounts can never deliver into a v13 scope.
+        db.Execute("""
+            UPDATE RemoteSyncPlaybackOutbox SET Delivery=CASE WHEN Delivery=? THEN ? ELSE ? END
+            WHERE AccountKey GLOB 'navidrome:[0-9]*' AND Delivery IN (?,?)
+            """, RemotePlaybackDelivery.Sending, RemotePlaybackDelivery.Uncertain, RemotePlaybackDelivery.Unsent,
+            RemotePlaybackDelivery.Ready, RemotePlaybackDelivery.Sending);
+    }
 
     private static void MigrateFeiNiuTables(SQLiteConnection db)
     {
@@ -193,6 +251,15 @@ internal static class RemoteSyncStore
             """);
     }
 
+    internal static void RegisterNewSource(SQLiteConnection db, WebDavSource source)
+    {
+        if (source.Kind is not (RemoteSourceKind.FeiNiu or RemoteSourceKind.Jellyfin or RemoteSourceKind.Navidrome)) return;
+        db.Execute("""
+            INSERT INTO RemoteSyncSource(SourceId,FavoritesEnabled,PlaylistsEnabled,PlaybackEnabled)
+            VALUES(?,1,1,1)
+            """, source.Id);
+    }
+
     internal static void RemoveSource(SQLiteConnection db, int sourceId)
     {
         db.Execute("DELETE FROM RemoteSyncSource WHERE SourceId=?", sourceId);
@@ -201,6 +268,7 @@ internal static class RemoteSyncStore
             sourceId, RemotePlaybackDelivery.Ready, RemotePlaybackDelivery.Sending, RemotePlaybackDelivery.Uncertain);
     }
 
+    // Backfill sources already present in the library using their original defaults.
     internal static void EnsureSources(SQLiteConnection db) => db.Execute("""
         INSERT OR IGNORE INTO RemoteSyncSource(SourceId,AccountKey,FavoritesEnabled,PlaylistsEnabled,PlaybackEnabled,Revision,LastSuccessUnixMs)
         SELECT s.Id,COALESCE(c.AccountKey,''),COALESCE(c.FavoritesEnabled,CASE WHEN s.Kind=? THEN 1 ELSE 0 END),
@@ -261,7 +329,6 @@ internal static class RemoteSyncStore
     {
         AdvanceRevision(db);
         if (playlist.CreationOrigin != PlaylistCreationOrigin.Local) return;
-        EnsureSources(db);
         db.Execute("""
             INSERT OR IGNORE INTO RemoteSyncPlaylistCreateIntent(SourceId,LocalId,AccountKey)
             SELECT c.SourceId,?,c.AccountKey FROM RemoteSyncSource c JOIN WebDavSource s ON s.Id=c.SourceId
@@ -292,13 +359,14 @@ internal sealed class RemoteSyncConfigurationRow
     public bool PlaylistsEnabled { get; set; }
     public bool PlaybackEnabled { get; set; }
     public long Revision { get; set; }
+    public long PlaybackRevision { get; set; }
     public long LastSuccessUnixMs { get; set; }
     public int DataScopeId { get; set; }
     public bool SourceEnabled { get; set; }
     public int SourceConfigurationRevision { get; set; }
     public RemoteSourceKind SourceKind { get; set; }
 
-    public RemoteSyncSettings ToSettings() => new(SourceId, AccountKey, FavoritesEnabled, PlaylistsEnabled, PlaybackEnabled, Revision, DataScopeId, SourceKind);
+    public RemoteSyncSettings ToSettings() => new(SourceId, AccountKey, FavoritesEnabled, PlaylistsEnabled, PlaybackEnabled, Revision, DataScopeId, SourceKind, PlaybackRevision);
 }
 
 internal sealed class RemoteSyncFavoritePair

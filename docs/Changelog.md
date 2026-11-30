@@ -1,3 +1,28 @@
+## 2026-11-30 统一媒体服务同步与歌单管理
+
+- `MusicDatabaseService.WebDav.cs`、`RemoteSyncStore` 在添加飞牛音乐、Jellyfin 和 Navidrome 连接时默认开启收藏、歌单及播放上报。已有连接保留原设置，WebDAV 继续同步曲库目录。
+- `RemoteSyncService` 的「立即同步」处理当前连接已开启的项目，包括现有收藏和符合条件的本地旧歌单。「同步同名歌单」配对两端唯一的同名歌单并同步可处理的歌曲，重名歧义交由用户确认。
+- `RemotePlaybackBridge`、`RemotePlaybackStore` 将三种服务统一为首次连续有效进度后上报，同一播放按远端账号去重，45 秒内仅在本次运行中投递。Navidrome 停止发送即时正在播放通知和跨启动补报。
+- `RemotePlaylistSettingsDialogContent` 按实际配对关系显示两端歌单。可单独导入、发布或手动配对，也可解除配对并保留两端。双端删除按权限开放，确认时显示两端歌单名称。
+
+## 2026-11-30 媒体服务同步自动选择曲目版本
+
+- `RemoteTrackEligibility` 优先选择无损远端版本。多个无损版本依次比较采样率与位深，平手或全为有损时选曲库版本 ID 最小的一项。
+- `RemoteSyncService`、`RemotePlaybackStore` 在收藏、歌单和播放上报中自动匹配版本，继续沿用适用的手动选择、实际播放版本及已有配对，从待处理列表和同步计数中排除旧的曲目待选项。
+
+## 2026-11-30 合并媒体服务同步开关
+
+- `RemoteSyncSettingsControl`、`RemoteSyncViewModel` 为每个连接提供一个开关，统一控制收藏、歌单及播放上报。已有连接保留原设置，部分开启的连接显示当前启用项。
+- 同名歌单、其他歌单和同步待处理项并入媒体服务同步组。无连接时保留连接选择器和所有设置卡，操作置灰。
+
+## 2026-11-30 修复媒体服务播放上报和歌单同步
+
+- `RemotePlaybackService`、`RemotePlaybackBridge` 在停止或切歌前处理远程曲目的末尾进度，短曲自然播完也能上报。
+- `RemoteSyncService`、`RemotePlaybackStore` 将播放投递与收藏、歌单同步分开，切换收藏或歌单开关会保留正在收听和待补报的播放记录。
+- `JellyfinProvider` 后台只为需要同步的歌单查询详情。整单删除须确认所有成员对当前账号可见且均为音频。
+- `FeiNiuProvider`、`RemoteSyncService` 允许删除本账号通过播放器创建、服务端未返回权限字段的歌单，继续尊重服务端的拒绝。飞牛的最近播放列表支持省略播放时间。
+- `NavidromeProvider`、`LibraryDatabaseMigration` 在 v13 区分服务路径大小写。可归属的旧配对和待投递记录随账号迁移，无法归属的旧连接关闭同步，保留本地曲库。
+
 ## 2026-11-30 媒体服务同步
 
 - `RemoteSyncSettingsControl`、`RemoteSyncViewModel` 在设置中统一飞牛音乐、Jellyfin 与 Navidrome 的连接选择、即时保存、状态和待处理项。Navidrome 与 Last.fm 同时上报时提示可能重复记录。

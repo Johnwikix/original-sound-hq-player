@@ -3153,6 +3153,15 @@ See the log for full details.</value></data>
   <data name="RemoteSyncSource" xml:space="preserve">
     <value>Media server connection</value>
   </data>
+  <data name="RemoteSyncEnabled" xml:space="preserve">
+    <value>Enable sync</value>
+  </data>
+  <data name="RemoteSyncEnabledHelp" xml:space="preserve">
+    <value>Sync favorites and playlists and report plays for this connection.</value>
+  </data>
+  <data name="RemoteSyncPartialHelp" xml:space="preserve">
+    <value>Currently enabled: {0}. Turn sync off and back on to enable all three features.</value>
+  </data>
   <data name="RemoteSyncFavorites" xml:space="preserve">
     <value>Sync favorites</value>
   </data>
@@ -3164,6 +3173,9 @@ See the log for full details.</value></data>
   </data>
   <data name="RemoteSyncNow" xml:space="preserve">
     <value>Sync now</value>
+  </data>
+  <data name="RemoteSyncNowHelp" xml:space="preserve">
+    <value>Sync now also publishes eligible playlists that only exist locally.</value>
   </data>
   <data name="RemoteSyncLoading" xml:space="preserve">
     <value>Loading settings…</value>
@@ -3253,7 +3265,10 @@ See the log for full details.</value></data>
     <value>Delete both playlists</value>
   </data>
   <data name="RemoteSyncDeleteBothConfirm" xml:space="preserve">
-    <value>Delete “{0}” from this device and the server?</value>
+    <value>Permanently delete both playlists?
+
+Local: {0}
+Server: {1}</value>
   </data>
   <data name="RemoteSyncIssues" xml:space="preserve">
     <value>Sync issues</value>
@@ -3307,7 +3322,7 @@ See the log for full details.</value></data>
     <value>Sync matching playlists</value>
   </data>
   <data name="RemoteSyncSameNameHelp" xml:space="preserve">
-    <value>Pair playlists whose exact name occurs once on each side and sync according to verified permissions.</value>
+    <value>Pair playlists whose exact name occurs once on each side and sync their tracks according to verified permissions.</value>
   </data>
   <data name="RemoteSyncSameNameResult" xml:space="preserve">
     <value>New pairs {0}, existing pairs {1}, choices needed {2}, skipped {3}.</value>
@@ -3316,10 +3331,10 @@ See the log for full details.</value></data>
     <value>No matching playlists can be paired.</value>
   </data>
   <data name="RemoteSyncOtherPlaylists" xml:space="preserve">
-    <value>Manage other playlists</value>
+    <value>Manage playlists</value>
   </data>
   <data name="RemoteSyncOtherPlaylistsHelp" xml:space="preserve">
-    <value>Import, publish, or manually pair playlists.</value>
+    <value>See paired playlists, upload or import playlists, and pair playlists manually.</value>
   </data>
   <data name="RemoteSyncIssueSameName" xml:space="preserve">
     <value>More than one playlist has this name. Choose the two playlists to pair.</value>
@@ -3344,12 +3359,6 @@ See the log for full details.</value></data>
   </data>
   <data name="RemoteSyncSetFailed" xml:space="preserve">
     <value>Could not save sync settings.</value>
-  </data>
-  <data name="RemoteSyncPlaylistSection" xml:space="preserve">
-    <value>Playlist sync</value>
-  </data>
-  <data name="RemoteSyncPlaylistDisabled" xml:space="preserve">
-    <value>Turn on playlist sync to pair playlists.</value>
   </data>
   <data name="RemoteSyncIssueDelete" xml:space="preserve">
     <value>The server has yet to confirm whether it deleted this playlist.</value>
@@ -3398,5 +3407,38 @@ See the log for full details.</value></data>
   </data>
   <data name="RemoteSyncSharedPlaylistName" xml:space="preserve">
     <value>{0} (shared, editable)</value>
+  </data>
+  <data name="RemoteSyncPairedPlaylists" xml:space="preserve">
+    <value>Paired</value>
+  </data>
+  <data name="RemoteSyncAddPlaylists" xml:space="preserve">
+    <value>Add playlists</value>
+  </data>
+  <data name="RemoteSyncPairPlaylists" xml:space="preserve">
+    <value>Pair manually</value>
+  </data>
+  <data name="RemoteSyncNoPairedPlaylists" xml:space="preserve">
+    <value>No playlists are paired with this connection.</value>
+  </data>
+  <data name="RemoteSyncPairLocalName" xml:space="preserve">
+    <value>Local: {0}</value>
+  </data>
+  <data name="RemoteSyncPairRemoteName" xml:space="preserve">
+    <value>Server: {0}</value>
+  </data>
+  <data name="RemoteSyncPairedUnavailable" xml:space="preserve">
+    <value>Playlist unavailable</value>
+  </data>
+  <data name="RemoteSyncPairedHelp" xml:space="preserve">
+    <value>Unpair keeps both playlists and stops syncing between them.</value>
+  </data>
+  <data name="RemoteSyncPairDeleteRestricted" xml:space="preserve">
+    <value>The server playlist is unavailable or you don’t have permission to delete it.</value>
+  </data>
+  <data name="RemoteSyncPairPlaylistsHelp" xml:space="preserve">
+    <value>Choose a playlist from each side, then preview the tracks before pairing.</value>
+  </data>
+  <data name="RemoteSyncPendingPublishHelp" xml:space="preserve">
+    <value>Check the sync issues for this pending upload, or pair it with a playlist that already exists on the server.</value>
   </data>
 </root>

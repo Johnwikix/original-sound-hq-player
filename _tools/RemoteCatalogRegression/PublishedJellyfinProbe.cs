@@ -58,6 +58,14 @@ try
         phase = "RenamePlaylistAsync";
         SyncResult(providerType, provider, phase, session, key, playlist, "Fixture renamed", CancellationToken.None, false);
         Log("PASS Jellyfin source-generated create, playlist permission and rename payloads.");
+        phase = "DeletePlaylistAsync";
+        try
+        {
+            SyncResult(providerType, provider, phase, session, key, playlist, CancellationToken.None, true);
+            throw new InvalidOperationException("Deleted a playlist with a hidden member.");
+        }
+        catch (Exception error) when (error.GetType().GetProperty("Failure")?.GetValue(error)?.ToString() == "Forbidden") { }
+        Log("PASS trimmed Jellyfin provider blocked whole-playlist deletion with a hidden member.");
     }
     return 0;
 }
@@ -121,7 +129,9 @@ sealed class FixtureHandler : HttpMessageHandler
         if (path == "/Items/" + Playlist && request.Method == HttpMethod.Get)
             return Reply("{\"Id\":\"" + Playlist + "\",\"Type\":\"Playlist\",\"Name\":\"Fixture playlist\",\"CanDelete\":true}");
         if (path == "/Playlists/" + Playlist && request.Method == HttpMethod.Get)
-            return Reply("{\"OpenAccess\":false,\"Shares\":[]}");
+            return Reply("{\"OpenAccess\":false,\"Shares\":[],\"ItemIds\":[\"" + User + "\"]}");
+        if (path == "/Playlists/" + Playlist + "/Items")
+            return Reply("{\"TotalRecordCount\":0,\"Items\":[]}");
         if (request.Method == HttpMethod.Post && (path == "/Playlists" || path == "/Playlists/" + Playlist))
         {
             using var body = JsonDocument.Parse(request.Content!.ReadAsStringAsync(cancellationToken).GetAwaiter().GetResult());

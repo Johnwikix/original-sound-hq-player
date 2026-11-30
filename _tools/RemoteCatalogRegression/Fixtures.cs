@@ -11,14 +11,14 @@ internal static class Fixtures
 
     internal static async Task RunAsync(CancellationToken token)
     {
-        await VerifyJellyfinAsync(token);
+        var (lossy, lossless) = await VerifyJellyfinAsync(token);
         await VerifyNavidromeAsync(token);
         await VerifyFeiNiuRedirectsAsync(token);
-        await CatalogDatabaseChecks.RunAsync(token);
+        await CatalogDatabaseChecks.RunAsync(lossy, lossless, token);
         Console.WriteLine("PASS authenticated paged catalog, raw media Range, redirect rejection, SQLite migration, stable identity, and interrupted sync");
     }
 
-    private static async Task VerifyJellyfinAsync(CancellationToken token)
+    private static async Task<(CatalogTrack Lossy, CatalogTrack Lossless)> VerifyJellyfinAsync(CancellationToken token)
     {
         int pages = 0;
         bool rejectLogin = false;
@@ -47,7 +47,10 @@ internal static class Fixtures
                 int offset = int.Parse(ParseQuery(uri, "startIndex"));
                 int limit = int.Parse(ParseQuery(uri, "limit"));
                 var items = string.Join(',', Enumerable.Range(offset, Math.Min(limit, 129 - offset)).Select(index =>
-                    $$"""{"Id":"{{index:x32}}","AlbumId":"{{JellyfinUser}}","Name":"Track {{index}}","Artists":["Artist"],"RunTimeTicks":10000000,"Container":"flac","MediaSources":[{"Size":4096}]}"""));
+                {
+                    string codec = index == 0 ? "mp3" : "pcm_s24le";
+                    return $$"""{"Id":"{{index:x32}}","AlbumId":"{{JellyfinUser}}","Name":"Track {{index}}","Artists":["Artist"],"RunTimeTicks":10000000,"Container":"wav","MediaSources":[{"Size":4096,"MediaStreams":[{"Type":"Audio","Codec":"{{codec}}","SampleRate":48000,"BitDepth":24}]}]}""";
+                }));
                 return Json($$"""{"Items":[{{items}}],"TotalRecordCount":129}""");
             }
             Program.Check(uri.AbsolutePath.Contains("/Audio/", StringComparison.Ordinal) && ParseQuery(uri, "static") == "true" &&
@@ -58,9 +61,12 @@ internal static class Fixtures
         var session = await provider.AuthenticateAsync(Root, "test", "secret", token);
         await provider.ProbeAsync(session, token);
         int count = 0;
+        CatalogTrack? first = null;
         CatalogTrack? last = null;
-        await foreach (var track in provider.EnumerateAsync(session, token)) { count++; last = track; }
-        Program.Check(count == 129 && pages == 3 && last is { Extension: "flac", Length: 4096, Artist: "Artist" }, "Jellyfin catalog paging or metadata");
+        await foreach (var track in provider.EnumerateAsync(session, token)) { count++; first ??= track; last = track; }
+        Program.Check(count == 129 && pages == 3 && first is { Extension: "wav", CodecId: "mp3", EncodingKind: 2 } &&
+            last is { Extension: "wav", CodecId: "pcm_s24le", EncodingKind: 1, SampleRate: 48000, BitDepth: 24, Length: 4096, Artist: "Artist" },
+            "Jellyfin catalog paging and codec quality metadata within the same WAV container");
         await using var media = await provider.OpenAudioAsync(session, last!.Id, 1024, 1088, true, token);
         Program.Check(media.Message.StatusCode == HttpStatusCode.PartialContent, "Jellyfin Range was not forwarded");
         rejectLogin = true;
@@ -70,6 +76,7 @@ internal static class Fixtures
             throw new CheckException("Expected Jellyfin to reject the credentials.");
         }
         catch (WebDavException ex) when (ex.Code == "AuthenticationFailed" && ex.Status == HttpStatusCode.Unauthorized) { }
+        return (first!, last!);
     }
 
     private static async Task VerifyNavidromeAsync(CancellationToken token)

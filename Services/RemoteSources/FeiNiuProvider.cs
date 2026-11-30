@@ -284,7 +284,8 @@ internal sealed partial class FeiNiuProvider(RemoteMediaHttp http) : IRemoteMedi
             Names(item, "genres"), PositiveInt(item, "trackNo"), PositiveInt(item, "discNo"), PositiveInt(item, "year"),
             TimeSpan.FromMilliseconds(Math.Clamp(duration, 0L, int.MaxValue)), extension,
             length > 0 ? length : -1, coverId, Numeric(coverOwner, "updatedAt").ToString(CultureInfo.InvariantCulture),
-            PositiveInt(audio, "bitrate") / 1000, PositiveInt(audio, "sampleRate"), PositiveInt(audio, "channel"), PositiveInt(audio, "bitDepth"));
+            PositiveInt(audio, "bitrate") / 1000, PositiveInt(audio, "sampleRate"), PositiveInt(audio, "channel"),
+            PositiveInt(audio, "bitDepth"), audio.Text("codec"));
     }
 
     private static string Names(JsonElement item, string key)

@@ -30,8 +30,7 @@
             <ComboBox
                 AutomationProperties.AutomationId="RemoteSyncSource"
                 AutomationProperties.Name="{x:Bind tool:ToolUtils.GetString('RemoteSyncSource')}"
-                Visibility="{x:Bind tool:BindUtils.BoolToVisibilityConverter(ViewModel.HasConnection), Mode=OneWay}"
-                IsEnabled="{x:Bind ViewModel.CanEdit, Mode=OneWay}"
+                IsEnabled="{x:Bind ViewModel.CanSelectConnection, Mode=OneWay}"
                 Width="232" MinWidth="0" HorizontalContentAlignment="Stretch"
                 ItemsSource="{x:Bind ViewModel.Connections, Mode=OneWay}"
                 SelectedItem="{x:Bind ViewModel.SelectedSource, Mode=TwoWay}">
@@ -54,82 +53,59 @@
             </ComboBox>
         </controls:SettingsCard>
 
-        <StackPanel Spacing="{StaticResource SettingsCardSpacing}"
-            Visibility="{x:Bind tool:BindUtils.BoolToVisibilityConverter(ViewModel.HasConnection), Mode=OneWay}">
-            <controls:SettingsCard Header="{x:Bind tool:ToolUtils.GetString('RemoteSyncFavorites')}">
-                <ToggleSwitch MinWidth="0" VerticalAlignment="Center"
-                    AutomationProperties.AutomationId="RemoteSyncFavorites"
-                    AutomationProperties.Name="{x:Bind tool:ToolUtils.GetString('RemoteSyncFavorites')}"
-                    IsEnabled="{x:Bind ViewModel.CanToggle, Mode=OneWay}"
-                    IsOn="{x:Bind ViewModel.FavoritesEnabled, Mode=TwoWay}" />
-            </controls:SettingsCard>
-            <controls:SettingsCard Header="{x:Bind tool:ToolUtils.GetString('RemoteSyncPlaylists')}">
-                <ToggleSwitch MinWidth="0" VerticalAlignment="Center"
-                    AutomationProperties.AutomationId="RemoteSyncPlaylists"
-                    AutomationProperties.Name="{x:Bind tool:ToolUtils.GetString('RemoteSyncPlaylists')}"
-                    IsEnabled="{x:Bind ViewModel.CanToggle, Mode=OneWay}"
-                    IsOn="{x:Bind ViewModel.PlaylistsEnabled, Mode=TwoWay}" />
-            </controls:SettingsCard>
-            <controls:SettingsCard Header="{x:Bind tool:ToolUtils.GetString('RemoteSyncPlayback')}">
-                <ToggleSwitch MinWidth="0" VerticalAlignment="Center"
-                    AutomationProperties.AutomationId="RemoteSyncPlayback"
-                    AutomationProperties.Name="{x:Bind tool:ToolUtils.GetString('RemoteSyncPlayback')}"
-                    IsEnabled="{x:Bind ViewModel.CanToggle, Mode=OneWay}"
-                    IsOn="{x:Bind ViewModel.PlaybackEnabled, Mode=TwoWay}" />
-            </controls:SettingsCard>
-            <controls:SettingsCard
-                Header="{x:Bind tool:ToolUtils.GetString('RemoteSyncStatusHeading')}"
-                Description="{x:Bind ViewModel.StatusDescription, Mode=OneWay}">
-                <Button AutomationProperties.AutomationId="RemoteSyncNow"
-                    Content="{x:Bind tool:ToolUtils.GetString('RemoteSyncNow')}"
-                    Command="{x:Bind ViewModel.SyncNowCommand}"
-                    IsEnabled="{x:Bind ViewModel.CanSync, Mode=OneWay}" />
-            </controls:SettingsCard>
+        <controls:SettingsCard Header="{x:Bind tool:ToolUtils.GetString('RemoteSyncEnabled')}"
+            Description="{x:Bind ViewModel.SyncDescription, Mode=OneWay}"
+            IsEnabled="{x:Bind ViewModel.CanToggle, Mode=OneWay}">
+            <ToggleSwitch MinWidth="0" VerticalAlignment="Center"
+                AutomationProperties.AutomationId="RemoteSyncEnabled"
+                AutomationProperties.Name="{x:Bind tool:ToolUtils.GetString('RemoteSyncEnabled')}"
+                AutomationProperties.HelpText="{x:Bind ViewModel.SyncDescription, Mode=OneWay}"
+                IsOn="{x:Bind ViewModel.SyncEnabled, Mode=TwoWay}" />
+        </controls:SettingsCard>
+        <controls:SettingsCard
+            Header="{x:Bind tool:ToolUtils.GetString('RemoteSyncStatusHeading')}"
+            IsEnabled="{x:Bind ViewModel.HasConnection, Mode=OneWay}"
+            Description="{x:Bind ViewModel.StatusDescription, Mode=OneWay}">
+            <Button AutomationProperties.AutomationId="RemoteSyncNow"
+                Content="{x:Bind tool:ToolUtils.GetString('RemoteSyncNow')}"
+                Command="{x:Bind ViewModel.SyncNowCommand}"
+                IsEnabled="{x:Bind ViewModel.CanSync, Mode=OneWay}" />
+        </controls:SettingsCard>
 
-            <TextBlock Style="{StaticResource SettingsSectionHeaderTextBlockStyle}"
-                Text="{x:Bind tool:ToolUtils.GetString('RemoteSyncPlaylistSection')}" />
-            <controls:SettingsCard Header="{x:Bind tool:ToolUtils.GetString('RemoteSyncSameName')}"
-                Description="{x:Bind ViewModel.SameNameDescription, Mode=OneWay}">
-                <Button AutomationProperties.AutomationId="RemoteSyncSameName"
-                    Content="{x:Bind tool:ToolUtils.GetString('RemoteSyncSameNameAction')}"
-                    Command="{x:Bind ViewModel.SyncSameNameCommand}"
-                    IsEnabled="{x:Bind ViewModel.CanManagePlaylists, Mode=OneWay}" />
-            </controls:SettingsCard>
-            <controls:SettingsCard AutomationProperties.AutomationId="RemoteSyncOtherPlaylists"
-                Header="{x:Bind tool:ToolUtils.GetString('RemoteSyncOtherPlaylists')}"
-                Description="{x:Bind tool:ToolUtils.GetString('RemoteSyncOtherPlaylistsHelp')}"
-                IsClickEnabled="True" IsEnabled="{x:Bind ViewModel.CanManagePlaylists, Mode=OneWay}"
-                Click="OnManagePlaylists" />
+        <controls:SettingsCard Header="{x:Bind tool:ToolUtils.GetString('RemoteSyncSameName')}"
+            IsEnabled="{x:Bind ViewModel.CanManagePlaylists, Mode=OneWay}"
+            Description="{x:Bind ViewModel.SameNameDescription, Mode=OneWay}">
+            <Button AutomationProperties.AutomationId="RemoteSyncSameName"
+                Content="{x:Bind tool:ToolUtils.GetString('RemoteSyncSameNameAction')}"
+                Command="{x:Bind ViewModel.SyncSameNameCommand}" />
+        </controls:SettingsCard>
+        <controls:SettingsCard AutomationProperties.AutomationId="RemoteSyncOtherPlaylists"
+            Header="{x:Bind tool:ToolUtils.GetString('RemoteSyncOtherPlaylists')}"
+            Description="{x:Bind tool:ToolUtils.GetString('RemoteSyncOtherPlaylistsHelp')}"
+            IsClickEnabled="True" IsEnabled="{x:Bind ViewModel.CanManagePlaylists, Mode=OneWay}"
+            Click="OnManagePlaylists" />
 
-            <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
-                <TextBlock Style="{StaticResource SettingsSectionHeaderTextBlockStyle}"
-                    AutomationProperties.AutomationId="RemoteSyncIssues"
-                    Text="{x:Bind tool:ToolUtils.GetString('RemoteSyncIssues')}" />
-                <TextBlock Grid.Column="1" VerticalAlignment="Center"
-                    Foreground="{ThemeResource TextFillColorSecondaryBrush}"
-                    Visibility="{x:Bind tool:BindUtils.BoolToVisibilityConverter(ViewModel.HasIssues), Mode=OneWay}"
-                    Text="{x:Bind ViewModel.IssuesSummary, Mode=OneWay}" />
-            </Grid>
-            <controls:SettingsCard
-                Visibility="{x:Bind tool:BindUtils.BoolToVisibilityConverter(ViewModel.HasNoIssues), Mode=OneWay}"
-                Description="{x:Bind ViewModel.IssuesSummary, Mode=OneWay}" />
-            <ContentControl HorizontalContentAlignment="Stretch" IsTabStop="False"
-                IsEnabled="{x:Bind ViewModel.CanToggle, Mode=OneWay}">
-                <ItemsRepeater ItemsSource="{x:Bind ViewModel.Issues, Mode=OneWay}">
-                    <ItemsRepeater.Layout>
-                        <StackLayout Spacing="{StaticResource SettingsCardSpacing}" />
-                    </ItemsRepeater.Layout>
-                    <ItemsRepeater.ItemTemplate>
-                        <DataTemplate x:DataType="vm:RemoteSyncIssueRow">
-                            <controls:SettingsCard Header="{x:Bind Title}" Description="{x:Bind Description}">
-                                <Button AutomationProperties.AutomationId="RemoteSyncIssueAction"
-                                    Visibility="{x:Bind tool:BindUtils.BoolToVisibilityConverter(HasAction)}"
-                                    Content="{x:Bind Action}" Tag="{x:Bind}" Click="OnIssueAction" />
-                            </controls:SettingsCard>
-                        </DataTemplate>
-                    </ItemsRepeater.ItemTemplate>
-                </ItemsRepeater>
-            </ContentControl>
-        </StackPanel>
+        <controls:SettingsCard AutomationProperties.AutomationId="RemoteSyncIssues"
+            Header="{x:Bind tool:ToolUtils.GetString('RemoteSyncIssues')}"
+            Description="{x:Bind ViewModel.IssuesSummary, Mode=OneWay}"
+            IsEnabled="{x:Bind ViewModel.HasConnection, Mode=OneWay}" />
+        <ContentControl HorizontalContentAlignment="Stretch" IsTabStop="False"
+            Visibility="{x:Bind tool:BindUtils.BoolToVisibilityConverter(ViewModel.HasIssues), Mode=OneWay}"
+            IsEnabled="{x:Bind ViewModel.CanToggle, Mode=OneWay}">
+            <ItemsRepeater ItemsSource="{x:Bind ViewModel.Issues, Mode=OneWay}">
+                <ItemsRepeater.Layout>
+                    <StackLayout Spacing="{StaticResource SettingsCardSpacing}" />
+                </ItemsRepeater.Layout>
+                <ItemsRepeater.ItemTemplate>
+                    <DataTemplate x:DataType="vm:RemoteSyncIssueRow">
+                        <controls:SettingsCard Header="{x:Bind Title}" Description="{x:Bind Description}">
+                            <Button AutomationProperties.AutomationId="RemoteSyncIssueAction"
+                                Visibility="{x:Bind tool:BindUtils.BoolToVisibilityConverter(HasAction)}"
+                                Content="{x:Bind Action}" Tag="{x:Bind}" Click="OnIssueAction" />
+                        </controls:SettingsCard>
+                    </DataTemplate>
+                </ItemsRepeater.ItemTemplate>
+            </ItemsRepeater>
+        </ContentControl>
     </StackPanel>
 </UserControl>

@@ -14,6 +14,8 @@ internal static class JellyfinSyncChecks
         bool loseResponse = false;
         bool mixVideo = true;
         bool favorite = false;
+        bool hiddenVideo = false;
+        int detailReads = 0;
         bool ownerCanDelete = true;
         int starts = 0;
         int favoritesReads = 0;
@@ -48,9 +50,11 @@ internal static class JellyfinSyncChecks
                 string id = parts[1];
                 if (parts.Length == 2)
                 {
+                    detailReads++;
+                    string members = id == mixed && (mixVideo || hiddenVideo) ? $"\"{track}\",\"{Id(8)}\"" : $"\"{track}\"";
                     string shares = id == editable || id == readOnly
                         ? $$"""[{"UserId":"{{user}}","CanEdit":{{(id == editable ? "true" : "false")}}}]""" : "[]";
-                    return Json($$"""{"OpenAccess":false,"Shares":{{shares}}}""");
+                    return Json($$"""{"OpenAccess":false,"Shares":{{shares}},"ItemIds":[{{members}}]}""");
                 }
                 string audio = $$"""{"Id":"{{track}}","Type":"Audio","PlaylistItemId":"opaque-entry"}""";
                 return id == mixed && mixVideo
@@ -92,9 +96,8 @@ internal static class JellyfinSyncChecks
         var session = new CatalogSession(new("https://jellyfin.invalid/"), "listener", "", user, "fixture");
         var identity = await api.ReadSyncIdentityAsync(session, token);
         string key = identity.AccountKey;
-        Check(identity.ServerGuid == server && identity.UserGuid == user && key.StartsWith("jellyfin:32:", StringComparison.Ordinal) &&
-            api.Capabilities is { SupportsNowPlaying: false, SupportsHistoricalPlayback: false, PlaybackDispatchWindowMs: 45_000 },
-            "Jellyfin verified identity and real-time capabilities");
+        Check(identity.ServerGuid == server && identity.UserGuid == user && key.StartsWith("jellyfin:32:", StringComparison.Ordinal),
+            "Jellyfin verified identity");
         currentUser = Id(99);
         await RejectAsync(() => api.SetFavoriteAsync(session, key, track, true, token), RemoteSyncFailure.AccountChanged);
         currentUser = user;
@@ -110,6 +113,9 @@ internal static class JellyfinSyncChecks
         await api.SetFavoriteAsync(session, key, track, false, token);
         Check(!(await api.ReadFavoritesAsync(session, token, key)).Contains(track), "Jellyfin unfavorite readback");
 
+        var index = await api.ReadPlaylistIndexAsync(session, token, key);
+        Check(index.Count == 4 && index.All(item => !item.PermissionsKnown) && detailReads == 0,
+            "background index enumerates every playlist without fetching individual ACLs");
         var playlists = await api.ReadPlaylistsAsync(session, token, key);
         Check(playlists[0] is { Owned: true, CanEdit: true, CanDelete: true } &&
             playlists[1] is { Owned: false, CanEdit: true, CanDelete: false, WriteDenied: false } &&
@@ -130,10 +136,12 @@ internal static class JellyfinSyncChecks
         await api.RenamePlaylistAsync(session, key, editable, "Rename", token);
         await api.SetPlaylistTrackAsync(session, key, mixed, new(track, false, "opaque-entry"), token);
         mixVideo = false;
+        hiddenVideo = true;
+        await RejectAsync(() => api.DeletePlaylistAsync(session, key, mixed, token), RemoteSyncFailure.Forbidden);
+        hiddenVideo = false;
         await api.DeletePlaylistAsync(session, key, mixed, token);
         Check(await api.CreatePlaylistAsync(session, key, "Created", token) == owned, "Jellyfin create playlist ID");
-        await api.ReportNowPlayingAsync(session, key, track, token);
-        Check(starts == 0 && writes == before + 4, "Jellyfin default now-playing method must remain network-free");
+        Check(starts == 0 && writes == before + 4, "non-playback operations must not send a playback report");
         await api.ReportPlaybackAsync(session, key, new(track, 1_700_000_000_123), token);
         loseResponse = true;
         await RejectAsync(() => api.ReportPlaybackAsync(session, key, new(track, 1_700_000_000_123), token),

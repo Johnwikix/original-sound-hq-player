@@ -16,6 +16,8 @@ internal static class RemoteSyncChecks
     internal static async Task RunAsync(CancellationToken token)
     {
         CheckProgress();
+        await CheckNewSourceDefaultsAsync(token);
+        await CheckNavidromeMigrationAsync();
         var directory = Directory.CreateTempSubdirectory("remote-sync-v11-");
         SQLiteAsyncConnection? database = null;
         try
@@ -67,7 +69,7 @@ internal static class RemoteSyncChecks
                 AssertMigrated(active);
             }
             database = await LibraryDatabaseMigration.OpenAsync(null, directory.FullName, Initialize, ObserveBackup);
-            Program.Check(await database.ExecuteScalarAsync<int>("PRAGMA main.user_version") == 12, "v12 version not committed");
+            Program.Check(await database.ExecuteScalarAsync<int>("PRAGMA main.user_version") == LibraryDatabaseMigration.CurrentVersion, "upgraded version not committed");
             await database.CloseAsync();
             database = await LibraryDatabaseMigration.OpenAsync(null, directory.FullName, Initialize,
                 _ => Program.Check(false, "same-version startup generated a backup"));
@@ -77,7 +79,7 @@ internal static class RemoteSyncChecks
                 AssertMigrated(active);
 
             await CheckSourceRemovalAndPlaybackAsync(database, token);
-            Console.WriteLine("PASS v11 -> v12 remote sync: independent backup, both interruption points, namespaced baselines, defaults and deletion boundaries");
+            Console.WriteLine("PASS v11 -> current remote sync: independent backup, both interruption points, namespaced baselines, defaults and deletion boundaries");
         }
         finally
         {
@@ -86,50 +88,197 @@ internal static class RemoteSyncChecks
         }
     }
 
+    private static async Task CheckNewSourceDefaultsAsync(CancellationToken token)
+    {
+        var directory = Directory.CreateTempSubdirectory("remote-sync-source-defaults-");
+        SQLiteAsyncConnection? db = null;
+        try
+        {
+            db = await LibraryDatabaseMigration.OpenAsync(null, directory.FullName, LiveRemoteSyncChecks.InitializeAsync, _ => { });
+            await CreatePlaylistAsync("Before adding sources");
+            var initialized = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            var store = new MusicDatabaseService(db, initialized.Task);
+            var jellyfin = new WebDavSource { Kind = RemoteSourceKind.Jellyfin, Name = "Jellyfin" };
+            Task saving = store.SaveWebDavSourceAsync(jellyfin);
+            Program.Check(!saving.IsCompleted && jellyfin.Id == 0, "source insertion ran before database initialization completed");
+            initialized.SetResult();
+            await saving.WaitAsync(token);
+
+            var feiniu = new WebDavSource { Kind = RemoteSourceKind.FeiNiu, Name = "FeiNiu" };
+            var navidrome = new WebDavSource { Kind = RemoteSourceKind.Navidrome, Name = "Navidrome" };
+            var webdav = new WebDavSource { Kind = RemoteSourceKind.WebDav, Name = "DAV", BaseUri = "https://dav.test/music/" };
+            await store.SaveWebDavSourceAsync(feiniu);
+            await store.SaveWebDavSourceAsync(webdav);
+            await db.ExecuteAsync("""
+                CREATE TRIGGER RejectDefaultRegistration BEFORE INSERT ON RemoteSyncSource
+                BEGIN SELECT RAISE(ABORT,'sync registration interrupted'); END
+                """);
+            try
+            {
+                await store.SaveWebDavSourceAsync(navidrome);
+                throw new CheckException("sync enrollment failure did not abort source creation");
+            }
+            catch (SQLiteException error) when (error.Message.Contains("sync registration interrupted", StringComparison.Ordinal)) { }
+            finally { await db.ExecuteAsync("DROP TRIGGER RejectDefaultRegistration"); }
+            Program.Check(navidrome.Id == 0 &&
+                await db.ExecuteScalarAsync<int>("SELECT COUNT(*) FROM WebDavSource WHERE Kind=?", RemoteSourceKind.Navidrome) == 0,
+                "sync enrollment rollback left a source or a stale ID");
+            await store.SaveWebDavSourceAsync(navidrome);
+
+            foreach (var source in new[] { feiniu, jellyfin, navidrome })
+            {
+                var settings = await RemoteSyncStore.ReadSettingsAsync(db, source.Id);
+                Program.Check(settings is { FavoritesEnabled: true, PlaylistsEnabled: true, PlaybackEnabled: true, AccountKey: "" } &&
+                    settings.Kind == source.Kind, $"{source.Kind} must start with all sync switches on");
+            }
+            Program.Check(await db.ExecuteScalarAsync<int>("SELECT COUNT(*) FROM RemoteSyncSource") == 3,
+                "plain WebDAV should not have a sync settings row");
+            Program.Check(await db.ExecuteScalarAsync<int>("SELECT COUNT(*) FROM RemoteSyncPlaylistCreateIntent") == 0,
+                "adding sources queued playlists that were already present");
+            await CreatePlaylistAsync("After adding sources");
+            Program.Check(await db.ExecuteScalarAsync<int>("SELECT COUNT(*) FROM RemoteSyncPlaylistCreateIntent") == 3,
+                "a new playlist did not register intents for all newly added sync sources");
+
+            await db.ExecuteAsync("""
+                UPDATE RemoteSyncSource SET FavoritesEnabled=0,PlaylistsEnabled=0,PlaybackEnabled=0,Revision=17,PlaybackRevision=5
+                WHERE SourceId=?
+                """, jellyfin.Id);
+            await db.ExecuteAsync("UPDATE RemoteSyncSource SET PlaylistsEnabled=0 WHERE SourceId=?", navidrome.Id);
+            int jellyfinId = jellyfin.Id;
+            jellyfin.Name = "Renamed Jellyfin";
+            await db.ExecuteAsync("""
+                CREATE TRIGGER RejectSourceEdit BEFORE UPDATE ON WebDavSource
+                BEGIN SELECT RAISE(ABORT,'source edit interrupted'); END
+                """);
+            try
+            {
+                await store.SaveWebDavSourceAsync(jellyfin);
+                throw new CheckException("source update failure did not abort editing");
+            }
+            catch (SQLiteException error) when (error.Message.Contains("source edit interrupted", StringComparison.Ordinal)) { }
+            finally { await db.ExecuteAsync("DROP TRIGGER RejectSourceEdit"); }
+            Program.Check(jellyfin.Id == jellyfinId && (await store.GetRemoteSourceAsync(jellyfinId))?.Name == "Jellyfin",
+                "failed source update changed the stored name or lost the source ID");
+            await store.SaveWebDavSourceAsync(jellyfin);
+            await db.RunInTransactionAsync(RemoteSyncStore.EnsureSources);
+            await db.CloseAsync();
+            db = await LibraryDatabaseMigration.OpenAsync(null, directory.FullName, LiveRemoteSyncChecks.InitializeAsync,
+                _ => throw new CheckException("same-version source defaults reopened with a backup"));
+            var disabled = await RemoteSyncStore.ReadSettingsAsync(db, jellyfinId);
+            var partial = await RemoteSyncStore.ReadSettingsAsync(db, navidrome.Id);
+            Program.Check(disabled is { Enabled: false, Revision: 17, PlaybackRevision: 5 } &&
+                partial is { FavoritesEnabled: true, PlaylistsEnabled: false, PlaybackEnabled: true },
+                "saving a source or restarting replaced its explicit sync preferences");
+            Console.WriteLine("PASS new-source sync defaults: FeiNiu, Jellyfin, Navidrome, WebDAV exclusion, rollback and retry, playlist scope and retained settings");
+
+            Task CreatePlaylistAsync(string name) => db.RunInTransactionAsync(sql =>
+            {
+                var playlist = new PlayList { Name = name };
+                sql.Insert(playlist);
+                RemoteSyncStore.RecordPlaylistInsert(sql, playlist);
+            });
+        }
+        finally
+        {
+            if (db is not null) await db.CloseAsync();
+            directory.Delete(true);
+        }
+    }
+
+    private static async Task CheckNavidromeMigrationAsync()
+    {
+        var directory = Directory.CreateTempSubdirectory("remote-sync-v12-");
+        SQLiteAsyncConnection? database = null;
+        const string root = "https://nas.test/Music";
+        const string folded = "https://nas.test/music";
+        string oldKey = $"navidrome:{folded.Length}:{folded}Listener";
+        string newKey = new RemoteAccountIdentity(RemoteSourceKind.Navidrome, root, "Listener").AccountKey;
+        string ambiguous = oldKey.Replace("Listener", "Other", StringComparison.Ordinal);
+        try
+        {
+            string file = Path.Combine(directory.FullName, LibraryDatabaseMigration.ActiveFile);
+            database = await LibraryDatabaseMigration.OpenAsync(null, directory.FullName, LiveRemoteSyncChecks.InitializeAsync, _ => { });
+            await database.RunInTransactionAsync(db =>
+            {
+                db.Execute("ALTER TABLE RemoteSyncSource DROP COLUMN PlaybackRevision");
+                db.Execute("PRAGMA user_version=12");
+                foreach (var (id, uri, key) in new[] { (1, root, oldKey), (2, folded, ambiguous), (3, root, ambiguous) })
+                {
+                    db.Insert(new WebDavSource { Id = id, Kind = RemoteSourceKind.Navidrome, BaseUri = uri + "/" });
+                    db.Execute("INSERT INTO RemoteSyncSource(SourceId,AccountKey,PlaybackEnabled,Revision) VALUES(?,?,1,7)", id, key);
+                    db.Execute("INSERT OR IGNORE INTO RemoteSyncScope(AccountKey,SourceId) VALUES(?,?)", key, id);
+                    db.Execute("INSERT INTO RemoteSyncPlaylistCreateIntent VALUES(?,11,?)", id, key);
+                    db.Execute("""
+                        INSERT INTO RemoteSyncPlaybackOutbox(EventId,RunId,SourceId,AccountKey,ConfigurationRevision,MusicId,TrackGuid,OccurredAt,EnqueuedAt,Delivery)
+                        VALUES(?,'old-run',?,?,7,13,'track',100,100,?)
+                        """, id.ToString(), id, key, id == 3 ? RemotePlaybackDelivery.Sending : RemotePlaybackDelivery.Ready);
+                }
+                db.Execute("INSERT INTO RemoteSyncPlaylistKnown VALUES(?,'playlist')", "1/" + oldKey);
+                db.Execute("INSERT INTO PlayListMusic(PlayListId,MusicId,RemoteAccountKey) VALUES(11,0,?)", oldKey);
+                db.Execute("CREATE TRIGGER interrupt_v13 BEFORE UPDATE ON RemoteSyncPlaylistKnown BEGIN SELECT RAISE(ABORT,'interrupt v13'); END");
+            });
+            await database.CloseAsync();
+            string? backup = null;
+            try
+            {
+                database = await LibraryDatabaseMigration.OpenAsync(null, directory.FullName, Initialize, file => backup = file);
+                throw new CheckException("v13 test interruption did not abort migration");
+            }
+            catch (SQLiteException error) when (error.Message.Contains("interrupt v13", StringComparison.Ordinal)) { }
+            using (var restored = new SQLiteConnection(backup!, SQLiteOpenFlags.ReadOnly))
+                Program.Check(restored.ExecuteScalar<int>("PRAGMA user_version") == 12 &&
+                    restored.ExecuteScalar<int>("SELECT COUNT(*) FROM RemoteSyncSource WHERE AccountKey=?", ambiguous) == 2,
+                    "v12 backup cannot restore both original enrollments");
+            using (var active = new SQLiteConnection(file))
+            {
+                Program.Check(!active.GetTableInfo("RemoteSyncSource").Any(c => c.Name == "PlaybackRevision"), "v13 partial schema survived rollback");
+                active.Execute("DROP TRIGGER interrupt_v13");
+            }
+            database = await LibraryDatabaseMigration.OpenAsync(null, directory.FullName, Initialize,
+                path => Program.Check(path == backup, "v13 retry replaced its restore point"));
+            var settings = await RemoteSyncStore.ReadSettingsAsync(database, 1);
+            Program.Check(settings is { PlaybackEnabled: true, PlaybackRevision: 7, DataScopeId: 1 } && settings.AccountKey == newKey &&
+                await database.ExecuteScalarAsync<string>("SELECT AccountKey FROM RemoteSyncPlaylistKnown") == "1/" + newKey &&
+                await database.ExecuteScalarAsync<string>("SELECT RemoteAccountKey FROM PlayListMusic") == newKey &&
+                await database.ExecuteScalarAsync<string>("SELECT AccountKey FROM RemoteSyncPlaylistCreateIntent") == newKey &&
+                await database.ExecuteScalarAsync<string>("SELECT AccountKey FROM RemoteSyncPlaybackOutbox WHERE SourceId=1 AND Delivery=?",
+                    RemotePlaybackDelivery.Ready) == newKey, "v13 unique endpoint lost its account, queue or playlist baselines");
+            Program.Check(await database.ExecuteScalarAsync<int>("SELECT COUNT(*) FROM RemoteSyncSource WHERE SourceId IN (2,3) AND AccountKey='' AND PlaybackEnabled=0") == 2 &&
+                await database.ExecuteScalarAsync<int>("SELECT COUNT(*) FROM RemoteSyncPlaylistCreateIntent WHERE SourceId IN (2,3)") == 0 &&
+                await database.ExecuteScalarAsync<int>("SELECT COUNT(*) FROM RemoteSyncPlaybackOutbox WHERE (SourceId=2 AND Delivery=?) OR (SourceId=3 AND Delivery=?)",
+                    RemotePlaybackDelivery.Unsent, RemotePlaybackDelivery.Uncertain) == 2, "v13 ambiguous endpoints retained executable writes");
+            await database.CloseAsync();
+            database = await LibraryDatabaseMigration.OpenAsync(null, directory.FullName, Initialize,
+                _ => throw new CheckException("v13 restart backed up again"));
+            Program.Check(await RemotePlaybackStore.ClaimAsync(database, settings, "new-run", 101, CancellationToken.None) is null &&
+                await database.ExecuteScalarAsync<int>("SELECT COUNT(*) FROM RemoteSyncPlaybackOutbox WHERE SourceId=1 AND Delivery=?",
+                    RemotePlaybackDelivery.Unsent) == 1, "previous-run Navidrome report remained eligible after upgrading");
+            Console.WriteLine("PASS v12 -> v13: case-sensitive Navidrome account migration, ambiguous aliases, playback revisions, restorable backup and retry");
+        }
+        finally
+        {
+            if (database is not null) await database.CloseAsync();
+            directory.Delete(true);
+        }
+    }
+
     private static Task Initialize(SQLiteAsyncConnection db, bool upgrading) => RemoteSyncStore.InitializeAsync(db, upgrading);
 
     private static void CheckProgress()
     {
         long clock = Stopwatch.Frequency;
-        var sample = new ProgressSnapshot(1, -1, 0, 60_000, clock, true, PlaybackId: 1);
-        var progress = new RemotePlaybackProgress(sample);
-        sample = sample with { CurrentMs = 1000, Timestamp = 2 * clock };
-        progress.Advance(sample);
-        Program.Check(progress.IsQualified(RemotePlaybackTriggerMode.FirstProgress) &&
-            !progress.IsQualified(RemotePlaybackTriggerMode.ListeningThreshold), "first interval must only satisfy FirstProgress");
-
-        sample = sample with { CurrentMs = 30_000, Timestamp = 3 * clock, SeekId = 1 };
-        Program.Check(!progress.Advance(sample) && progress.ListenedMs == 1000, "seek inflated the threshold clock");
-        for (int i = 0; i < 28; i++)
-        {
-            sample = sample with { CurrentMs = sample.CurrentMs + 1000, Timestamp = sample.Timestamp + clock };
-            progress.Advance(sample);
-        }
-        Program.Check(progress.ListenedMs == 29_000 && !progress.ThresholdReached, "threshold qualified too early");
-        progress.Advance(sample with { CurrentMs = sample.CurrentMs + 1000, Timestamp = sample.Timestamp + clock });
-        Program.Check(progress.IsQualified(RemotePlaybackTriggerMode.ListeningThreshold), "30 seconds qualify a 60-second track");
-
-        sample = new(1, -1, 0, 3000, clock, true, PlaybackId: 1);
-        var shortTrack = new RemotePlaybackProgress(sample);
-        shortTrack.CompleteNaturally();
-        Program.Check(!shortTrack.ThresholdReached, "empty natural end qualified");
-        shortTrack.Advance(sample with { CurrentMs = 1000, Timestamp = 2 * clock });
-        Program.Check(!shortTrack.ThresholdReached, "short track bypassed five-second floor");
-        shortTrack.CompleteNaturally();
-        Program.Check(shortTrack.ThresholdReached, "short track's natural end did not qualify");
-
-        var seekToEnd = new RemotePlaybackProgress(sample);
-        seekToEnd.Advance(sample with { CurrentMs = 2000, Timestamp = 2 * clock, SeekId = 1 });
-        seekToEnd.Advance(sample with { CurrentMs = 2800, Timestamp = 3 * clock, SeekId = 1 });
-        seekToEnd.CompleteNaturally();
-        Program.Check(seekToEnd.HasFirstProgress && !seekToEnd.ThresholdReached, "seeking to the end bypassed the listening threshold");
-
-        var fastTrack = new RemotePlaybackProgress(sample with { TotalMs = 10_000, PlaybackRate = 2 });
-        fastTrack.Advance(sample with { CurrentMs = 2000, TotalMs = 10_000, Timestamp = 2 * clock, PlaybackRate = 2 });
-        Program.Check(fastTrack.ListenedMs == 1000, "playback at 2x must use actual listening time");
-        Program.Check(!fastTrack.Advance(sample with { CurrentMs = 3000, Timestamp = 3 * clock, PlaybackId = 2 }),
+        var initial = new ProgressSnapshot(1, -1, 0, 60_000, clock, true, PlaybackId: 1, PlaybackRate: 2);
+        var progress = new RemotePlaybackProgress(initial);
+        var seek = initial with { CurrentMs = 30_000, Timestamp = 2 * clock, SeekId = 1 };
+        Program.Check(!progress.Advance(initial) && !progress.Advance(seek) && !progress.HasFirstProgress,
+            "a repeated clock sample or a seek qualified without rendering");
+        var playing = seek with { CurrentMs = 32_000, Timestamp = 3 * clock };
+        Program.Check(progress.Advance(playing) && progress.HasFirstProgress &&
+            progress.ListenedMs == 1000 && progress.PositionMs == 32_000 && progress.DurationMs == 60_000,
+            "the first eligible 2x render interval must count one second of actual listening");
+        Program.Check(!progress.Advance(playing with { CurrentMs = 33_000, Timestamp = 4 * clock, PlaybackId = 2 }),
             "a new playback ID must rebase the rendered clock");
-        Console.WriteLine("PASS RemotePlaybackProgress FirstProgress, ListeningThreshold, seek, natural completion and render rate");
+        Console.WriteLine("PASS RemotePlaybackProgress: first continuous rendered interval, seek, repeated clock, playback ID and render rate");
     }
 
     private static void SeedV11(string path)
@@ -219,7 +368,7 @@ internal static class RemoteSyncChecks
             "(SourceId=2 AND FavoritesEnabled=0 AND PlaylistsEnabled=1 AND PlaybackEnabled=0 AND Revision=9))", Account) == 2,
             "FeiNiu source account, switches or revision changed");
         Program.Check(db.ExecuteScalar<int>("SELECT COUNT(*) FROM RemoteSyncSource WHERE SourceId IN (3,4) AND AccountKey='' " +
-            "AND FavoritesEnabled=0 AND PlaylistsEnabled=0 AND PlaybackEnabled=0") == 2, "new protocols were opted in");
+            "AND FavoritesEnabled=0 AND PlaylistsEnabled=0 AND PlaybackEnabled=0") == 2, "older Jellyfin/Navidrome sources were opted in during upgrade");
         Program.Check(db.ExecuteScalar<int>("SELECT LibraryRevision FROM RemoteSyncConfiguration") == 19 &&
             db.ExecuteScalar<int>("SELECT SourceId FROM RemoteSyncScope WHERE AccountKey=?", Account) == 1,
             "library revision or stable scope was lost");
@@ -237,15 +386,6 @@ internal static class RemoteSyncChecks
     private static async Task CheckSourceRemovalAndPlaybackAsync(SQLiteAsyncConnection db, CancellationToken token)
     {
         var store = new MusicDatabaseService(db);
-        foreach (var kind in new[] { RemoteSourceKind.Jellyfin, RemoteSourceKind.Navidrome })
-        {
-            var source = new WebDavSource { Kind = kind };
-            await store.SaveWebDavSourceAsync(source);
-            await db.RunInTransactionAsync(RemoteSyncStore.EnsureSources);
-            var settings = await RemoteSyncStore.ReadSettingsAsync(db, source.Id);
-            Program.Check(settings.Kind == kind && !settings.Enabled, "new Jellyfin/Navidrome source must start with all switches off");
-        }
-
         try
         {
             await db.ExecuteAsync("""
@@ -283,21 +423,19 @@ internal static class RemoteSyncChecks
         string account = new RemoteAccountIdentity(RemoteSourceKind.Navidrome, "normalized-root", "user").AccountKey;
         await db.ExecuteAsync("UPDATE RemoteSyncSource SET AccountKey=?,PlaybackEnabled=1 WHERE SourceId=4", account);
         var settings4 = await RemoteSyncStore.ReadSettingsAsync(db, 4);
-        var history = new RemoteSyncCapabilities(255, false, false, RemotePlaylistRemoveMode.ByIndex,
-            RemotePlaybackTriggerMode.ListeningThreshold, 14L * 86_400_000, true, true);
         long now = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
         var report = new RemotePlaybackEvent
         {
-            EventId = "historical", RunId = "previous-run", SourceId = 4, AccountKey = account, MusicId = track.Id,
-            TrackGuid = "nav-track", OccurredAt = now - 3_600_000, EnqueuedAt = now - 3_500_000,
-            DurationMs = 60_000, PlayedMs = 30_000, PositionMs = 32_000, PlaySessionId = "fixture-session"
+            EventId = "live", RunId = "previous-run", SourceId = 4, AccountKey = account, MusicId = track.Id,
+            TrackGuid = "nav-track", OccurredAt = now - 2_000, EnqueuedAt = now - 1_000,
+            DurationMs = 60_000, PlayedMs = 1000, PositionMs = 2000, PlaySessionId = "fixture-session"
         };
-        Program.Check(await RemotePlaybackStore.EnqueueAsync(db, report, token), "historical report did not enqueue");
-        var claimed = await RemotePlaybackStore.ClaimAsync(db, settings4, "next-run", now, history, token);
-        Program.Check(claimed is { DurationMs: 60_000, PlayedMs: 30_000, PositionMs: 32_000, PlaySessionId: "fixture-session" },
-            "eligible historical report or its timing fields were lost");
-        Program.Check(await RemotePlaybackStore.ClaimAsync(db, settings4, "restart-after-send", now, history, token) is null &&
-            await db.ExecuteScalarAsync<int>("SELECT Delivery FROM RemoteSyncPlaybackOutbox WHERE EventId='historical'") == (int)RemotePlaybackDelivery.Uncertain,
-            "a historical report with uncertain delivery was retried");
+        Program.Check(await RemotePlaybackStore.EnqueueAsync(db, report, token), "live report did not enqueue");
+        var claimed = await RemotePlaybackStore.ClaimAsync(db, settings4, "previous-run", now, token);
+        Program.Check(claimed is { DurationMs: 60_000, PlayedMs: 1000, PositionMs: 2000, PlaySessionId: "fixture-session" },
+            "eligible live report or its timing fields were lost");
+        Program.Check(await RemotePlaybackStore.ClaimAsync(db, settings4, "restart-after-send", now, token) is null &&
+            await db.ExecuteScalarAsync<int>("SELECT Delivery FROM RemoteSyncPlaybackOutbox WHERE EventId='live'") == (int)RemotePlaybackDelivery.Uncertain,
+            "a report with uncertain delivery was retried after restart");
     }
 }

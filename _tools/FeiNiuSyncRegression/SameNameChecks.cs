@@ -28,8 +28,11 @@ internal static class SameNameChecks
 
         var result = await service.SyncSameNamePlaylistsAsync(1);
         Check(result is { Paired: 1, NeedsChoice: 2 } && result.Skipped >= 1, "only exact writable one-to-one group binds");
-        Check(api.PlaylistListReads == lists + 1 && api.PlaylistDetailReads == details, "batch takes one snapshot and no per-playlist reads");
-        Check(api.TrackWriteCalls == writes, "pairing does not write to cloud directly");
+        Check(api.PlaylistListReads == lists + 1 && api.PlaylistDetailReads >= details + 2,
+            "the batch lists once and reads a fresh snapshot before writing a matched playlist");
+        Check(api.TrackWriteCalls == writes + 1 &&
+            api.Playlists["name-unique"].TrackGuids.ToHashSet().SetEquals(["cloud-loved", "arrived-later"]),
+            "the same-name command exports the eligible member before returning");
         var issues = (await service.GetIssuesAsync(1)).Where(issue => issue.Kind == "SameName").ToArray();
         Check(issues.Select(issue => issue.Title).ToHashSet().SetEquals(["local duplicates", "remote duplicates"]),
             "ambiguous exact pairs are persisted for manual choice");
@@ -88,7 +91,33 @@ internal static class SameNameChecks
         await service.SyncNowAsync(1);
         Check(api.UnverifiedWriteCalls == 2 && api.Playlists["name-uncertain"].Entries.Count == 0,
             "unverified outcome is never replayed by poll or pair action");
-        Console.WriteLine("PASS FeiNiu same-name playlists: single snapshot, precise names, ACL, ambiguity, initial union and verified add-only fallback");
+
+        var staged = new PlayList { Name = "staged before matching remote" };
+        await database.InsertAsync(staged);
+        await service.PublishPlaylistAsync(1, staged.Id);
+        Add("staged-peer", staged.Name);
+        int previousCreations = api.CreateCalls;
+        await service.SyncNowAsync(1);
+        Check(api.CreateCalls == previousCreations, "a newly visible remote match takes precedence over an unsent create");
+        var pairedStaged = await service.SyncSameNamePlaylistsAsync(1);
+        Check(pairedStaged.Paired == 1 && await database.ExecuteScalarAsync<string>(
+            "SELECT RemoteGuid FROM RemoteSyncPlaylistBinding WHERE LocalId=?", staged.Id) == "staged-peer",
+            "an unsent create may be paired by the explicit same-name action");
+        string account = service.GetSettings(1).AccountKey;
+        await RejectDetachAsync("old-pair", account, RemoteSyncFailure.NotFound);
+        await RejectDetachAsync("staged-peer", "old-account", RemoteSyncFailure.AccountChanged);
+        await service.DetachPlaylistPairAsync(1, staged.Id, "staged-peer", account);
+        Check(api.Playlists.ContainsKey("staged-peer") && await database.ExecuteScalarAsync<bool>(
+            "SELECT Detached FROM RemoteSyncPlaylistBinding WHERE LocalId=?", staged.Id),
+            "unlinking a confirmed pair detaches locally and preserves the remote playlist");
+        Console.WriteLine("PASS FeiNiu same-name playlists: precise names, ACL, ambiguity, immediate union and verified add-only fallback");
+
+        async Task RejectDetachAsync(string remoteGuid, string accountKey, RemoteSyncFailure failure)
+        {
+            try { await service.DetachPlaylistPairAsync(1, staged.Id, remoteGuid, accountKey); }
+            catch (RemoteSyncException error) when (error.Failure == failure) { return; }
+            throw new InvalidOperationException("Unexpectedly unlinked a stale pair");
+        }
 
         void Add(string guid, string title) => api.Playlists.Add(guid, new RemotePlaylistSnapshot(new(guid, title, true, true), []));
     }

@@ -29,12 +29,33 @@ public partial class MusicDatabaseService
         return await _dbConnection.FindAsync<WebDavSource>(sourceId);
     }
 
-    public Task SaveWebDavSourceAsync(WebDavSource source) => _dbConnection.RunInTransactionAsync(db =>
+    partial void RegisterRemoteSyncSource(SQLite.SQLiteConnection db, WebDavSource source);
+
+    public async Task SaveWebDavSourceAsync(WebDavSource source)
     {
-        if (source.Id == 0) db.Insert(source);
-        else if (db.Update(source) != 1) throw new WebDavException("SourceUnavailable");
-        if (source.Kind == RemoteSourceKind.WebDav) ApplyWebDavScope(db, source);
-    });
+        await WhenInitialized.ConfigureAwait(false);
+        bool inserting = false;
+        try
+        {
+            await _dbConnection.RunInTransactionAsync(db =>
+            {
+                inserting = source.Id == 0;
+                if (inserting)
+                {
+                    db.Insert(source);
+                    RegisterRemoteSyncSource(db, source);
+                }
+                else if (db.Update(source) != 1) throw new WebDavException("SourceUnavailable");
+                if (source.Kind == RemoteSourceKind.WebDav) ApplyWebDavScope(db, source);
+            }).ConfigureAwait(false);
+        }
+        catch
+        {
+            // SQLite can assign the ID before a later step in the transaction fails.
+            if (inserting) source.Id = 0;
+            throw;
+        }
+    }
 
     private static void MigrateWebDavScopes(SQLite.SQLiteConnection db)
     {

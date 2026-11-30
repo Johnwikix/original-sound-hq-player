@@ -6,7 +6,7 @@ using WinUIMusicPlayer.Services.WebDav;
 
 internal static class CatalogDatabaseChecks
 {
-    internal static async Task RunAsync(CancellationToken token)
+    internal static async Task RunAsync(CatalogTrack lossy, CatalogTrack lossless, CancellationToken token)
     {
         var directory = Directory.CreateTempSubdirectory("remote-catalog-migration-");
         try
@@ -54,7 +54,7 @@ internal static class CatalogDatabaseChecks
                 Program.Check(davTrack is { Href: "/dav/Track.flac", SourceId: 37 } &&
                     davMusic is { SourceId: 37, SongId: 29, PlayCount: 5, LyricsOffsetMs: 100 },
                     "migration rewrote a preserved DAV track");
-                await VerifyIdentitiesAsync(database, token);
+                await VerifyIdentitiesAsync(database, lossy, lossless, token);
             }
             finally { await database.CloseAsync(); }
             var reopened = await LibraryDatabaseMigration.OpenAsync(null, directory.FullName, MusicDatabaseService.EnsureRemoteCatalogSchemaAsync,
@@ -177,20 +177,26 @@ internal static class CatalogDatabaseChecks
         finally { directory.Delete(recursive: true); }
     }
 
-    private static async Task VerifyIdentitiesAsync(SQLiteAsyncConnection db, CancellationToken token)
+    private static async Task VerifyIdentitiesAsync(SQLiteAsyncConnection db, CatalogTrack lossy, CatalogTrack lossless, CancellationToken token)
     {
         var jellyfin = await AddSourceAsync(db, RemoteSourceKind.Jellyfin);
         var navidrome = await AddSourceAsync(db, RemoteSourceKind.Navidrome);
         Program.Check(jellyfin.Id > 37 && navidrome.Id > jellyfin.Id, "new provider IDs collided with WebDAV or each other");
         var store = new MusicDatabaseService(db);
         CatalogTrack item = new("a/b?", "Before", "Artist", "Same label", "a/1", "Artist", "", 1, 1, 2020, TimeSpan.FromSeconds(10),
-            "flac", 4567, "cover-1", "new-cover-1");
+            lossy.Extension, 4567, "cover-1", "new-cover-1", SampleRate: lossy.SampleRate, BitDepth: lossy.BitDepth, CodecId: lossy.CodecId);
         await SyncAsync(store, jellyfin, "first", [item], token);
         await SyncAsync(store, navidrome, "first", [item, item with { Id = "A/b?", AlbumId = "a/2" }], token);
         var rows = await db.QueryAsync<Music>("SELECT * FROM Music WHERE SourceId > 37 ORDER BY Id");
         Program.Check(rows.Count == 3 && rows.Select(row => row.Id).Distinct().Count() == 3, "IDs across providers or casing merged");
         var first = rows[0];
+        Program.Check(first is { Extension: "wav", CodecId: "mp3", EncodingKind: 2, SampleRate: 48000, BitDepth: 24 },
+            "catalog persists a lossy codec even when its container can carry lossless audio");
         await db.ExecuteAsync("UPDATE Music SET IsFavorite=1,PlayCount=42,LyricsOffsetMs=71 WHERE Id=?", first.Id);
+        await SyncAsync(store, jellyfin, "codec", [item with { CodecId = lossless.CodecId }], token);
+        var codecUpdated = await db.FindAsync<Music>(first.Id);
+        Program.Check(codecUpdated is { CodecId: "pcm_s24le", EncodingKind: 1 } && codecUpdated.MetadataRevision > first.MetadataRevision,
+            "a codec-only change updates the existing catalog track's quality metadata");
         await SyncAsync(store, jellyfin, "second", [item with { Title = "After", AlbumId = "a/3" }], token);
         var updated = await db.FindAsync<Music>(first.Id);
         var resource = await db.FindAsync<RemoteTrack>(first.Id);

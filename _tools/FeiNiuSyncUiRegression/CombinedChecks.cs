@@ -22,7 +22,9 @@ internal sealed partial class RegressionApp
         Resources.MergedDictionaries.Add(new ResourceDictionary { Source = new Uri("ms-appx:///Style/SettingsStyle.xaml") });
         LoadResources("CombinedResources.resw");
         var sync = new RemoteSyncService();
-        var viewModel = new RemoteSyncViewModel(sync, new MusicDatabaseService(), new WebDavLibraryService(),
+        var database = new MusicDatabaseService { Sources = [] };
+        var sources = new WebDavLibraryService();
+        var viewModel = new RemoteSyncViewModel(sync, database, sources,
             new LastFmService(), new(), new(), NullLogger<RemoteSyncViewModel>.Instance);
         using var services = new ServiceCollection()
             .AddSingleton(viewModel)
@@ -50,7 +52,15 @@ internal sealed partial class RegressionApp
                 window.AppWindow.Move(new(-30000, -30000));
                 window.AppWindow.Show(false);
             }
-            await WaitForAsync(() => viewModel.CanManagePlaylists);
+            await WaitForAsync(() => viewModel.CanEdit);
+            await SettleAsync();
+            var toggle = Find<ToggleSwitch>(panel, "RemoteSyncEnabled");
+            var issues = Find<CommunityToolkit.WinUI.Controls.SettingsCard>(panel, "RemoteSyncIssues");
+            Check(!toggle.IsEnabled && !toggle.IsOn && toggle.ActualHeight > 0 && !issues.IsEnabled && issues.ActualHeight > 0
+                && Find<ToggleSwitch>(panel, "LastFmEnabled").IsEnabled, "cold start without sources keeps media sync visible and Last.fm available");
+            database.Sources = [new(1, "Fnos")];
+            sources.NotifySourcesChanged();
+            await WaitForAsync(() => viewModel.CanManagePlaylists && toggle.IsOn && issues.IsEnabled);
             await SettleAsync();
 
             var scroll = Find<ScrollViewer>(panel, "SettingsSyncScrollViewer");
@@ -77,6 +87,17 @@ internal sealed partial class RegressionApp
                 return true;
             }
 
+            sync.Issues = new[] { new RemoteSyncIssue(27, "Favorite", "Test track", CanRetry: true, SongId: 1) };
+            sync.NotifyStatus(1);
+            await WaitForAsync(() => viewModel.HasIssues && Equals(issues.Description, viewModel.IssuesSummary));
+            scroll.ChangeView(null, issues.TransformToVisual(scroll).TransformPoint(new(0, 0)).Y, null, disableAnimation: true);
+            await WaitForAsync(() => Descendants(panel).OfType<Button>().Any(b => b.Tag is RemoteSyncIssueRow));
+            var issueButton = Find<Button>(panel, "RemoteSyncIssueAction");
+            Check(issueButton.IsEnabled && issueButton.Visibility == Visibility.Visible && issueButton.Tag is RemoteSyncIssueRow { SourceId: 1 },
+                "the pending items card shows its count and an actionable row for the current connection");
+            sync.Issues = Array.Empty<RemoteSyncIssue>();
+            sync.NotifyStatus(1);
+            await WaitForAsync(() => !viewModel.HasIssues && Equals(issues.Description, ToolUtils.GetString("RemoteSyncIssuesEmpty")));
             scroll.ChangeView(null, Math.Min(lastFmPosition.Y, scroll.ScrollableHeight), null, disableAnimation: true);
             await WaitForAsync(() => scroll.VerticalOffset > 0);
             double lastFmTop = lastFm.TransformToVisual(scroll).TransformPoint(new(0, 0)).Y;

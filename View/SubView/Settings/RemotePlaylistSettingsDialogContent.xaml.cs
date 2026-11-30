@@ -18,10 +18,9 @@ public sealed partial class RemotePlaylistSettingsDialogContent : UserControl
 
     private void OnContentSizeChanged(object sender, SizeChangedEventArgs args)
     {
-        // Keep both pickers the same width as the selected label changes, including in a resized dialog.
-        double width = Math.Clamp(args.NewSize.Width - 32, 0, 232);
-        LocalPicker.Width = width;
-        RemotePicker.Width = width;
+        bool wide = args.NewSize.Width >= 400;
+        Navigation.MaxColumns = wide ? 3 : 1;
+        PairList.MaxHeight = wide ? 280 : 176;
     }
 
     private void OnDeleteBoth(object sender, RoutedEventArgs args) => DeleteRequested?.Invoke(this, EventArgs.Empty);

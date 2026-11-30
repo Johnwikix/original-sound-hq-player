@@ -3153,6 +3153,15 @@ SHA-256: {5}
   <data name="RemoteSyncSource" xml:space="preserve">
     <value>メディアサーバーの接続</value>
   </data>
+  <data name="RemoteSyncEnabled" xml:space="preserve">
+    <value>同期を有効にする</value>
+  </data>
+  <data name="RemoteSyncEnabledHelp" xml:space="preserve">
+    <value>この接続のお気に入りとプレイリストを同期し、再生履歴を送信します。</value>
+  </data>
+  <data name="RemoteSyncPartialHelp" xml:space="preserve">
+    <value>現在有効な機能：{0}。同期を一度オフにしてからオンにすると、すべての機能が有効になります。</value>
+  </data>
   <data name="RemoteSyncFavorites" xml:space="preserve">
     <value>お気に入りを同期</value>
   </data>
@@ -3164,6 +3173,9 @@ SHA-256: {5}
   </data>
   <data name="RemoteSyncNow" xml:space="preserve">
     <value>今すぐ同期</value>
+  </data>
+  <data name="RemoteSyncNowHelp" xml:space="preserve">
+    <value>「今すぐ同期」では、条件を満たすローカルにしかないプレイリストも公開します。</value>
   </data>
   <data name="RemoteSyncLoading" xml:space="preserve">
     <value>設定を読み込み中…</value>
@@ -3253,7 +3265,10 @@ SHA-256: {5}
     <value>両方のプレイリストを削除</value>
   </data>
   <data name="RemoteSyncDeleteBothConfirm" xml:space="preserve">
-    <value>「{0}」をこのデバイスとサーバーから削除しますか？</value>
+    <value>両方のプレイリストを完全に削除しますか？
+
+ローカル：{0}
+サーバー：{1}</value>
   </data>
   <data name="RemoteSyncIssues" xml:space="preserve">
     <value>同期の要確認項目</value>
@@ -3307,7 +3322,7 @@ SHA-256: {5}
     <value>同名のプレイリストを同期</value>
   </data>
   <data name="RemoteSyncSameNameHelp" xml:space="preserve">
-    <value>両側に同じ名前が 1 件ずつあるプレイリストを連携し、確認済みの権限に従って同期します。</value>
+    <value>両方に同じ名前のプレイリストが1つずつある場合はペアにし、確認済みの権限に従って曲を同期します。</value>
   </data>
   <data name="RemoteSyncSameNameResult" xml:space="preserve">
     <value>新規連携 {0} 件、連携済み {1} 件、選択待ち {2} 組、スキップ {3} 組。</value>
@@ -3316,10 +3331,10 @@ SHA-256: {5}
     <value>連携できる同名のプレイリストはありません。</value>
   </data>
   <data name="RemoteSyncOtherPlaylists" xml:space="preserve">
-    <value>ほかのプレイリストを管理</value>
+    <value>プレイリストを管理</value>
   </data>
   <data name="RemoteSyncOtherPlaylistsHelp" xml:space="preserve">
-    <value>プレイリストのインポート、公開、手動連携を行います。</value>
+    <value>ペアを確認し、プレイリストのアップロード、インポート、手動ペアリングを行います。</value>
   </data>
   <data name="RemoteSyncIssueSameName" xml:space="preserve">
     <value>同じ名前のプレイリストが複数あります。連携する 2 件を選択してください。</value>
@@ -3344,12 +3359,6 @@ SHA-256: {5}
   </data>
   <data name="RemoteSyncSetFailed" xml:space="preserve">
     <value>同期設定を保存できませんでした。</value>
-  </data>
-  <data name="RemoteSyncPlaylistSection" xml:space="preserve">
-    <value>プレイリスト同期</value>
-  </data>
-  <data name="RemoteSyncPlaylistDisabled" xml:space="preserve">
-    <value>プレイリスト同期をオンにすると連携できます。</value>
   </data>
   <data name="RemoteSyncIssueDelete" xml:space="preserve">
     <value>このプレイリストが削除されたかどうかをサーバーで確認できていません。</value>
@@ -3398,5 +3407,38 @@ SHA-256: {5}
   </data>
   <data name="RemoteSyncSharedPlaylistName" xml:space="preserve">
     <value>{0}（共有・編集可）</value>
+  </data>
+  <data name="RemoteSyncPairedPlaylists" xml:space="preserve">
+    <value>ペア設定済み</value>
+  </data>
+  <data name="RemoteSyncAddPlaylists" xml:space="preserve">
+    <value>追加</value>
+  </data>
+  <data name="RemoteSyncPairPlaylists" xml:space="preserve">
+    <value>手動ペアリング</value>
+  </data>
+  <data name="RemoteSyncNoPairedPlaylists" xml:space="preserve">
+    <value>この接続にはペア設定済みのプレイリストがありません。</value>
+  </data>
+  <data name="RemoteSyncPairLocalName" xml:space="preserve">
+    <value>ローカル：{0}</value>
+  </data>
+  <data name="RemoteSyncPairRemoteName" xml:space="preserve">
+    <value>サーバー：{0}</value>
+  </data>
+  <data name="RemoteSyncPairedUnavailable" xml:space="preserve">
+    <value>プレイリストを利用できません</value>
+  </data>
+  <data name="RemoteSyncPairedHelp" xml:space="preserve">
+    <value>ペアを解除すると両方のプレイリストが残り、相互の同期が停止します。</value>
+  </data>
+  <data name="RemoteSyncPairDeleteRestricted" xml:space="preserve">
+    <value>サーバーのプレイリストを利用できないか、このアカウントに削除権限がありません。</value>
+  </data>
+  <data name="RemoteSyncPairPlaylistsHelp" xml:space="preserve">
+    <value>両側でプレイリストを1つずつ選び、曲をプレビューしてからペアにします。</value>
+  </data>
+  <data name="RemoteSyncPendingPublishHelp" xml:space="preserve">
+    <value>同期の保留項目でアップロードを確認するか、サーバーにあるプレイリストと手動でペアにしてください。</value>
   </data>
 </root>

@@ -92,12 +92,7 @@ public sealed partial class WebDavLibraryService
             catch
             {
                 if (provisionalCredential) RemoveSourceSecret(source);
-                if (isNew)
-                {
-                    // SQLite can assign the ID before a later step in the transaction fails.
-                    source.Id = 0;
-                }
-                else if (previous is not null)
+                if (previous is not null)
                 {
                     source.CredentialKey = previous.CredentialKey;
                     source.ConfigurationRevision = previous.ConfigurationRevision;

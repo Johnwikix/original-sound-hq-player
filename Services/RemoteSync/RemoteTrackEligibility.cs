@@ -1,26 +1,31 @@
 using System;
 using System.Collections.Generic;
-using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using SQLite;
 using WinUIMusicPlayer.Model;
+using WinUIMusicPlayer.Services.RemoteSources;
 
 namespace WinUIMusicPlayer.Services;
 
 internal static class RemoteTrackEligibility
 {
-    private const string TrackSql = """
-        SELECT m.Id AS MusicId, m.SongId, m.Title, r.Href AS TrackGuid
+    private const string EligibleTracksSql = """
         FROM RemoteTrack r JOIN Music m ON m.Id=r.MusicId AND m.SourceId=r.SourceId
         JOIN WebDavSource s ON s.Id=r.SourceId
         JOIN Song g ON g.Id=m.SongId AND g.MergedIntoSongId IS NULL
         WHERE s.Id=? AND s.Kind IN (?,?,?) AND s.Enabled=1 AND m.IsDetached=0 AND m.IsMissing=0 AND r.Missing=0 AND r.Href<>''
         """;
 
+    private const string TrackSql = """
+        SELECT m.Id AS MusicId, m.SongId, m.Title, r.Href AS TrackGuid,
+            COALESCE(NULLIF(m.Extension,''),r.Extension,'') AS Extension,COALESCE(m.CodecId,'') AS CodecId,
+            m.EncodingKind,m.SampleRate,m.BitDepth
+        """ + " " + EligibleTracksSql;
+
     internal static bool IsEligible(SQLiteConnection db, int sourceId, string guid, int songId = 0) =>
-        db.FindWithQuery<RemoteTrackCandidate>(TrackSql + " AND r.Href=? AND (?=0 OR m.SongId=?)", sourceId,
-            RemoteSourceKind.FeiNiu, RemoteSourceKind.Jellyfin, RemoteSourceKind.Navidrome, guid, songId, songId) is not null;
+        db.ExecuteScalar<int>("SELECT 1 " + EligibleTracksSql + " AND r.Href=? AND (?=0 OR m.SongId=?) LIMIT 1", sourceId,
+            RemoteSourceKind.FeiNiu, RemoteSourceKind.Jellyfin, RemoteSourceKind.Navidrome, guid, songId, songId) == 1;
 
     internal static List<RemoteTrackCandidate> ReadSource(SQLiteConnection db, int sourceId) =>
         db.Query<RemoteTrackCandidate>(TrackSql, sourceId, RemoteSourceKind.FeiNiu, RemoteSourceKind.Jellyfin, RemoteSourceKind.Navidrome);
@@ -33,35 +38,62 @@ internal static class RemoteTrackEligibility
     {
         token.ThrowIfCancellationRequested();
         var settings = await RemoteSyncStore.ReadSettingsAsync(db, sourceId).ConfigureAwait(false);
-        return await ResolveMusicAsync(db, settings, musicId, preferActual, token).ConfigureAwait(false);
+        int songId = await ReadSongIdAsync(db, musicId).ConfigureAwait(false);
+        var (track, _) = await ResolveCandidateAsync(db, settings, songId, preferActual ? musicId : 0, token).ConfigureAwait(false);
+        return track?.TrackGuid;
     }
 
-    internal static async Task<string?> ResolveMusicAsync(SQLiteAsyncConnection db, RemoteSyncSettings settings, int musicId, bool preferActual,
-        CancellationToken token)
+    internal static Task<int> ReadSongIdAsync(SQLiteAsyncConnection db, int musicId) => db.ExecuteScalarAsync<int>(
+        "SELECT SongId FROM Music WHERE Id=? AND IsMissing=0 AND IsDetached=0", musicId);
+
+    internal static async Task<(RemoteTrackCandidate? Track, bool HasPreference)> ResolveCandidateAsync(SQLiteAsyncConnection db,
+        RemoteSyncSettings settings, int songId, int preferredMusicId, CancellationToken token)
     {
         token.ThrowIfCancellationRequested();
-        if (settings.SourceId <= 0 || settings.AccountKey.Length == 0 || musicId <= 0) return null;
-        int sourceId = settings.SourceId;
-        int songId = await db.ExecuteScalarAsync<int>("SELECT SongId FROM Music WHERE Id=?", musicId).ConfigureAwait(false);
-        var candidates = await ReadSongAsync(db, sourceId, songId).ConfigureAwait(false);
+        if (settings.SourceId <= 0 || settings.AccountKey.Length == 0 || songId <= 0) return default;
+        var candidates = await ReadSongAsync(db, settings.SourceId, songId).ConfigureAwait(false);
+        if (candidates.Count == 0) return default;
         string? selected = await db.ExecuteScalarAsync<string?>(
             "SELECT TrackGuid FROM RemoteSyncTrackSelection WHERE AccountKey=? AND SongId=?", RemoteSyncStore.Scope(settings), songId)
             .ConfigureAwait(false);
         token.ThrowIfCancellationRequested();
-        return Choose(candidates, preferActual ? musicId : 0, selected)?.TrackGuid;
+        var preferred = FindPreferred(candidates, preferredMusicId, selected);
+        return (preferred ?? ChooseBest(candidates), preferred is not null);
     }
 
-    internal static RemoteTrackCandidate? Choose(IReadOnlyList<RemoteTrackCandidate> candidates, int preferredMusicId,
+    internal static RemoteTrackCandidate? FindPreferred(IReadOnlyList<RemoteTrackCandidate> candidates, int preferredMusicId,
         string? selected)
     {
-        if (preferredMusicId > 0)
+        RemoteTrackCandidate? accountChoice = null;
+        foreach (var candidate in candidates)
         {
-            var exact = candidates.FirstOrDefault(track => track.MusicId == preferredMusicId);
-            if (exact is not null) return exact;
+            if (preferredMusicId > 0 && candidate.MusicId == preferredMusicId) return candidate;
+            if (string.Equals(candidate.TrackGuid, selected, StringComparison.Ordinal)) accountChoice = candidate;
         }
-        if (!string.IsNullOrEmpty(selected))
-            return candidates.FirstOrDefault(track => string.Equals(track.TrackGuid, selected, StringComparison.Ordinal));
-        return candidates.Count == 1 ? candidates[0] : null;
+        return accountChoice;
+    }
+
+    internal static RemoteTrackCandidate? ChooseBest(IEnumerable<RemoteTrackCandidate> candidates)
+    {
+        RemoteTrackCandidate? best = null;
+        foreach (var candidate in candidates)
+            if (best is null || CompareQuality(candidate, best) < 0) best = candidate;
+        return best;
+    }
+
+    internal static int CompareQuality(RemoteTrackCandidate left, RemoteTrackCandidate right)
+    {
+        bool leftIsLossless = left.IsLossless;
+        int lossless = right.IsLossless.CompareTo(leftIsLossless);
+        if (lossless != 0) return lossless;
+        if (leftIsLossless)
+        {
+            int rate = right.SampleRate.CompareTo(left.SampleRate);
+            if (rate != 0) return rate;
+            int depth = right.BitDepth.CompareTo(left.BitDepth);
+            if (depth != 0) return depth;
+        }
+        return left.MusicId.CompareTo(right.MusicId);
     }
 }
 
@@ -71,4 +103,10 @@ internal sealed class RemoteTrackCandidate
     public int SongId { get; set; }
     public string Title { get; set; } = "";
     public string TrackGuid { get; set; } = "";
+    public string Extension { get; set; } = "";
+    public string CodecId { get; set; } = "";
+    public int EncodingKind { get; set; }
+    public int SampleRate { get; set; }
+    public int BitDepth { get; set; }
+    internal bool IsLossless => CatalogAudioEncoding.IsLossless(EncodingKind, CodecId, Extension, BitDepth);
 }

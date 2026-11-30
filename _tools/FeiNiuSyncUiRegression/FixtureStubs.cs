@@ -55,7 +55,10 @@ namespace WinUIMusicPlayer.Services.RemoteSources
 namespace WinUIMusicPlayer.Services
 {
     public sealed record RemoteSyncSettings(int SourceId = 0, bool FavoritesEnabled = true,
-        bool PlaylistsEnabled = true, bool PlaybackEnabled = true, string AccountKey = "");
+        bool PlaylistsEnabled = true, bool PlaybackEnabled = true, string AccountKey = "")
+    {
+        internal bool Enabled => FavoritesEnabled || PlaylistsEnabled || PlaybackEnabled;
+    }
     public sealed record RemoteSyncStatus(bool IsBusy = false, DateTime? LastSuccessUtc = null,
         int Pending = 0, int Conflicts = 0, string? Problem = null, int PlaybackPending = 0,
         int PlaybackUncertain = 0, int PlaybackUnsent = 0, int SourceId = 0);
@@ -110,10 +113,12 @@ namespace WinUIMusicPlayer.Services
         internal IReadOnlyList<RemoteTrackChoice> Tracks { get; set; } = [];
         internal IReadOnlyList<RemoteSyncIssue> Issues { get; set; } = [];
         internal TaskCompletionSource? PlaylistWait { get; set; }
+        internal TaskCompletionSource? PreviewWait { get; set; }
         internal TaskCompletionSource? TrackWait { get; set; }
         internal int TrackReads { get; private set; }
         internal string AccountKey { get; set; } = "";
         internal (int SourceId, int LocalId, string RemoteGuid, string AccountKey)? LastDeletion { get; private set; }
+        internal (int SourceId, int LocalId, string RemoteGuid, string AccountKey)? LastDetach { get; private set; }
         internal int ListReads { get; private set; }
         internal int Writes { get; private set; }
         internal int ChosenTracks { get; private set; }
@@ -144,12 +149,19 @@ namespace WinUIMusicPlayer.Services
             await Task.Yield();
             return Playlists;
         }
-        public Task<RemotePlaylistPreview> PreviewPlaylistAsync(int id, int local, string remote, CancellationToken token) =>
-            Task.FromResult(new RemotePlaylistPreview(new[] { "local song" }, new[] { "remote song" }));
+        public async Task<RemotePlaylistPreview> PreviewPlaylistAsync(int id, int local, string remote, CancellationToken token)
+        {
+            if (PreviewWait is { } wait) await wait.Task.WaitAsync(token);
+            return new(new[] { "local song" }, new[] { "remote song" });
+        }
         public Task PublishPlaylistAsync(int id, int local, CancellationToken token) => Write();
         public Task ImportPlaylistAsync(int id, string remote, CancellationToken token) => Write();
         public Task BindPlaylistAsync(int id, int local, string remote, string name, CancellationToken token) => Write();
-        public Task DetachPlaylistAsync(int id, int local, bool deleteRemote, CancellationToken token) => Write();
+        public Task DetachPlaylistPairAsync(int id, int local, string remote, string account, CancellationToken token)
+        {
+            LastDetach = (id, local, remote, account);
+            return Write();
+        }
         public Task DeletePlaylistPairAsync(int id, int local, string remote, string account, CancellationToken token)
         {
             LastDeletion = (id, local, remote, account);

@@ -130,15 +130,33 @@ internal sealed partial class RegressionApp : Application, IXamlMetadataProvider
         var publish = Find<Button>(content, "RemoteSyncPublishLocal");
         var import = Find<Button>(content, "RemoteSyncImportRemote");
         var preview = Find<Button>(content, "RemoteSyncPreviewPairing");
-        Check(local.SelectedIndex == 0 && remote.SelectedIndex == 0 && publish.Visibility == Visibility.Visible &&
-            import.Visibility == Visibility.Visible && preview.Visibility == Visibility.Visible && sync.Writes == 0,
-            "default selection leaves publishing, importing and explicit preview available");
+        var modes = Find<RadioButtons>(content, "RemoteSyncPlaylistManagerModes");
+        Check(modes.SelectedIndex == 1 && local.SelectedIndex == 0 && remote.SelectedIndex == 0 &&
+            publish.IsEnabled && import.IsEnabled && preview.Visibility == Visibility.Collapsed && sync.Writes == 0,
+            "with no pairs, the manager opens the two independent add actions");
 
         double frameWidth = DialogWidth(dialog);
         double localWidth = local.ActualWidth;
         double remoteWidth = remote.ActualWidth;
         local.SelectedIndex = 1;
         remote.SelectedIndex = 1;
+        modes.SelectedIndex = 2;
+        await SettleAsync();
+        Check(publish.Visibility == Visibility.Collapsed && import.Visibility == Visibility.Collapsed && preview.IsEnabled,
+            "manual pairing shows preview instead of the independent add actions");
+        var delayedPreview = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        sync.PreviewWait = delayedPreview;
+        var previewTask = viewModel.PreviewBindingCommand.ExecuteAsync(null);
+        await WaitForAsync(() => !modes.IsEnabled);
+        viewModel.PlaylistManagerMode = 1;
+        delayedPreview.SetResult();
+        sync.PreviewWait = null;
+        await previewTask;
+        await SettleAsync();
+        Check(modes.IsEnabled && modes.SelectedIndex == 1 && !viewModel.HasBindingPreview && preview.Visibility == Visibility.Collapsed,
+            "navigation is disabled while preview loads and a late result cannot appear after leaving pairing");
+        modes.SelectedIndex = 2;
+        await SettleAsync();
         await viewModel.PreviewBindingCommand.ExecuteAsync(null);
         await SettleAsync();
         Check(viewModel.HasBindingPreview && Math.Abs(DialogWidth(dialog) - frameWidth) < 1.1 &&
@@ -149,14 +167,16 @@ internal sealed partial class RegressionApp : Application, IXamlMetadataProvider
             "long labels remain available in native tooltips");
         Check(sync.Writes == 0, "selection and preview do not write");
 
-        sync.Playlists = new(new[] { firstLocal, secondLocal with { IsBound = true } }, new[] { firstRemote, secondRemote });
+        modes.SelectedIndex = 1;
+        await SettleAsync();
+        sync.Playlists = new(new[] { firstLocal, secondLocal with { IsBound = true, IsPendingCreate = true } }, new[] { firstRemote, secondRemote });
         await viewModel.PublishPlaylistCommand.ExecuteAsync(null);
         await SettleAsync();
-        Check(viewModel.LocalPlaylist is { Id: 2, IsBound: true } && viewModel.RemotePlaylist?.Guid == "remote-2" &&
+        Check(viewModel.LocalPlaylist is { Id: 2, IsBound: true, IsPendingCreate: true } && viewModel.RemotePlaylist?.Guid == "remote-2" &&
             local.SelectedIndex == 1 && remote.SelectedIndex == 1, "async refresh retains both selected identities");
-        Check(publish.Visibility == Visibility.Collapsed && import.Visibility == Visibility.Visible &&
+        Check(!publish.IsEnabled && import.IsEnabled && viewModel.HasPendingPlaylistCreation &&
             Math.Abs(DialogWidth(dialog) - frameWidth) < 1.1 && sync.Writes == 1,
-            "publish changes action visibility, preserves import and keeps frame size");
+            "a pending publish disables duplicate upload, preserves import, and keeps frame size");
 
         sync.Playlists = new(new[] { firstLocal }, new[] { firstRemote });
         await viewModel.ImportPlaylistCommand.ExecuteAsync(null);
@@ -245,10 +265,11 @@ internal sealed partial class RegressionApp : Application, IXamlMetadataProvider
         var ambiguousContent = (DependencyObject)ambiguous.Content;
         Check(Find<ComboBox>(ambiguousContent, "RemoteSyncLocalPlaylist").SelectedIndex == 0 &&
             Find<ComboBox>(ambiguousContent, "RemoteSyncRemotePlaylist").SelectedIndex == 0 &&
-            viewModel.LocalPlaylists.Length == 2 && viewModel.RemotePlaylists.Length == 2 && sync.Writes == 2,
-            "ambiguity dialog selects the first filtered candidates without pairing");
+            viewModel.LocalPlaylists.Length == 2 && viewModel.RemotePlaylists.Length == 1 && sync.Writes == 2 &&
+            Find<RadioButtons>(ambiguousContent, "RemoteSyncPlaylistManagerModes").Visibility == Visibility.Collapsed,
+            "the same-name issue goes straight to eligible same-name candidates without pairing");
         Check(viewModel.LocalPlaylists.Select(item => item.Disambiguator).SequenceEqual(new[] { "#1", "#2" }) &&
-            viewModel.RemotePlaylists.Select(item => item.Disambiguator).SequenceEqual(new[] { "#1", "#2" }) &&
+            viewModel.RemotePlaylists.Select(item => item.Disambiguator).SequenceEqual(new[] { "#1" }) &&
             Descendants(ambiguousContent).OfType<TextBlock>().Any(text =>
                 text.Text == "Duplicate" && Equals(ToolTipService.GetToolTip(text), "Duplicate #1")),
             "identical candidate names get visible identifiers and distinct full-name tooltips");
@@ -258,11 +279,8 @@ internal sealed partial class RegressionApp : Application, IXamlMetadataProvider
             Descendants(ambiguousContent).OfType<TextBlock>().Any(text =>
                 text.Text == "Duplicate (edit permission unconfirmed)"),
             "a tentative pairing discloses unverified permission before any eligible write");
-        Find<ComboBox>(ambiguousContent, "RemoteSyncRemotePlaylist").SelectedIndex = 1;
-        await SettleAsync();
-        Check(!viewModel.CanPreviewBinding && !viewModel.HasBindingPreview &&
-            Descendants(ambiguousContent).OfType<TextBlock>().Any(text => text.Text == "Duplicate (read-only)") &&
-            sync.Writes == 2, "an explicitly read-only duplicate cannot pair");
+        Check(viewModel.RemotePlaylists.All(item => item.CanPair) && sync.Writes == 2,
+            "an explicitly read-only duplicate is excluded from pairing");
         await CloseAsync(panel, ambiguous);
         await WaitForAsync(() => !viewModel.CanEditPlaylist);
         await SettleAsync();
@@ -289,8 +307,19 @@ internal sealed partial class RegressionApp : Application, IXamlMetadataProvider
         db.Sources = [];
         sources.NotifySourcesChanged();
         await WaitForAsync(() => viewModel.Connections.Length == 0 && viewModel.SelectedSource is null);
-        Check(sourceBox.Visibility == Visibility.Collapsed && viewModel.ConnectionDescription == ToolUtils.GetString("RemoteSyncNoSources"),
-            "no source hides the selector and leaves a visible empty-state description");
+        await SettleAsync();
+        var controls = new Control[]
+        {
+            sourceBox, Find<ToggleSwitch>(panel, "RemoteSyncEnabled"), Find<Button>(panel, "RemoteSyncNow"),
+            Find<Button>(panel, "RemoteSyncSameName"), Find<Control>(panel, "RemoteSyncOtherPlaylists"),
+            Find<Control>(panel, "RemoteSyncIssues")
+        };
+        Check(controls.All(control => control.Visibility == Visibility.Visible && control.ActualHeight > 0 && !control.IsEnabled)
+            && !viewModel.SyncEnabled && !viewModel.CanManagePlaylists && viewModel.Issues.Length == 0
+            && viewModel.ConnectionDescription == ToolUtils.GetString("RemoteSyncNoSources"),
+            "removing the last source keeps all six settings visible and disabled with a connection hint");
+        Check(Descendants(panel).OfType<ToggleSwitch>().Count() == 1 && sync.SettingsWrites == 0,
+            "empty media server settings show one sync switch and save nothing");
     }
 
     private async Task ExerciseDialogLifetimeAsync(Window window, RemoteSyncSettingsControl panel,
@@ -322,18 +351,98 @@ internal sealed partial class RegressionApp : Application, IXamlMetadataProvider
         Check(sync.ChosenTracks == 0, "leaving Sync dismisses an open track dialog without confirming");
 
         sync.AccountKey = "account-2";
-        sync.Playlists = new(new[] { new RemoteLocalPlaylist(8, "Pair", true, RemoteGuid: "cloud-8") },
-            new[] { new RemotePlaylistSummary("cloud-8", "Pair", true, true, true, CanDelete: true) }, sync.AccountKey);
+        sync.Playlists = new(new[]
+        {
+            new RemoteLocalPlaylist(8, "Local A", true, RemoteGuid: "cloud-y"),
+            new RemoteLocalPlaylist(9, "Local B", true, RemoteGuid: "cloud-x"),
+            new RemoteLocalPlaylist(10, LongName, true, RemoteGuid: "cloud-missing"),
+            new RemoteLocalPlaylist(11, "Unpaired local", false),
+            new RemoteLocalPlaylist(12, "Local A", true, RemoteGuid: "cloud-z")
+        }, new[]
+        {
+            new RemotePlaylistSummary("cloud-x", "Server X", true, true, true, CanDelete: true),
+            new RemotePlaylistSummary("cloud-y", "Server Y", true, true, true, CanDelete: true),
+            new RemotePlaylistSummary("read-only", "Read-only server", false, false, false, CanPair: false),
+            new RemotePlaylistSummary("cloud-z", "Server Y", true, true, true, CanDelete: true)
+        }, sync.AccountKey);
         Activate(panel, "OnManagePlaylists", null);
         var manager = await OpenedAsync();
+        var content = (DependencyObject)manager.Content;
+        var managerView = Descendants(content).OfType<RemotePlaylistSettingsDialogContent>().Single();
+        var pairs = Find<ListView>(content, "RemoteSyncPairedPlaylists");
+        var modes = Find<RadioButtons>(content, "RemoteSyncPlaylistManagerModes");
+        var deleteButton = Find<Button>(content, "RemoteSyncDeleteBoth");
+        var detachButton = Find<Button>(content, "RemoteSyncDetachPaired");
+        Check(modes.SelectedIndex == 0 && pairs.Items.Count == 4 && !viewModel.CanDetachPlaylist &&
+            viewModel.PlaylistPairs.Select(row => (row.LocalName, row.RemoteName)).SequenceEqual(new[]
+            {
+                ("Local A #8", "Server Y #2"), ("Local B", "Server X"),
+                (LongName, ToolUtils.GetString("RemoteSyncPairedUnavailable")), ("Local A #12", "Server Y #4")
+            }), "paired rows join exact remote IDs, keep unavailable partners, and start without a selection");
+
+        for (int index = 0; index < 2; index++)
+        {
+            pairs.SelectedIndex = index;
+            await SettleAsync();
+            string localName = index == 0 ? "Local A #8" : "Local B";
+            string remoteName = index == 0 ? "Server Y #2" : "Server X";
+            string remoteId = index == 0 ? "cloud-y" : "cloud-x";
+            var row = (DependencyObject)pairs.ContainerFromIndex(index);
+            Check(Descendants(row).OfType<TextBlock>().Any(text => text.Text == "Local: " + localName) &&
+                Descendants(row).OfType<TextBlock>().Any(text => text.Text == "Server: " + remoteName) &&
+                viewModel.GetDeleteTarget() is { } selected && selected.RemoteGuid == remoteId &&
+                selected.LocalName == localName && selected.RemoteName == remoteName,
+                "visible paired names and deletion target refer to the same linked playlists");
+            typeof(RemotePlaylistSettingsDialogContent).GetMethod("OnDeleteBoth", BindingFlags.Instance | BindingFlags.NonPublic)!
+                .Invoke(managerView, [deleteButton, new RoutedEventArgs()]);
+            await WaitForAsync(() => DialogHelper.Latest != manager);
+            var confirmation = await OpenedAsync();
+            Check(confirmation.DefaultButton == ContentDialogButton.Close && Descendants((DependencyObject)confirmation.Content)
+                .OfType<TextBlock>().Any(text => text.Text ==
+                    string.Format(ToolUtils.GetString("RemoteSyncDeleteBothConfirm"), localName, remoteName)),
+                "delete confirmation includes the pair's names and duplicate identifiers and defaults to close");
+            confirmation.Hide();
+            await WaitForAsync(() => DialogHelper.Latest == manager);
+            await OpenedAsync();
+        }
+
+        window.AppWindow.Resize(new(410, 650));
+        await WaitForAsync(() => panel.XamlRoot.Size.Width < 490);
+        pairs.SelectedIndex = 2;
+        pairs.ScrollIntoView(pairs.SelectedItem);
+        await SettleAsync();
+        var longLabel = Descendants(pairs).OfType<TextBlock>().Single(text => text.Text == "Local: " + LongName);
+        var viewport = Descendants(managerView).OfType<ScrollViewer>().First();
+        double deleteBottom = deleteButton.TransformToVisual(viewport).TransformPoint(new(0, deleteButton.ActualHeight)).Y;
+        Check(detachButton.IsEnabled && !deleteButton.IsEnabled && viewModel.GetDeleteTarget() is null &&
+            longLabel.TextWrapping == TextWrapping.Wrap && longLabel.ActualWidth <= pairs.ActualWidth &&
+            modes.MaxColumns == 1 && deleteBottom <= viewport.ActualHeight,
+            "narrow layout wraps names, keeps both actions visible and permits only unlinking an unavailable pair");
+        await viewModel.DetachPlaylistCommand.ExecuteAsync(null);
+        Check(sync.LastDetach == (2, 10, "cloud-missing", "account-2"),
+            "unpair sends the exact local, remote and account IDs without deletion");
+        window.AppWindow.Resize(new(940, 740));
+
+        modes.SelectedIndex = 1;
+        await SettleAsync();
+        Check(viewModel.LocalPlaylists.Select(item => item.Id).SequenceEqual(new[] { 11 }) &&
+            viewModel.RemotePlaylists is [{ Guid: "read-only" }] && viewModel.CanImportPlaylist,
+            "adding shows only unpaired candidates and permits importing a read-only server playlist");
+        modes.SelectedIndex = 2;
+        await SettleAsync();
+        Check(viewModel.RemotePlaylists.Length == 0 && !viewModel.CanPreviewBinding,
+            "manual pairing filters read-only and paired server playlists out");
+        modes.SelectedIndex = 0;
+        pairs.SelectedIndex = 0;
+        await SettleAsync();
         var target = viewModel.GetDeleteTarget()!;
-        Check(target is { SourceId: 2, LocalId: 8, RemoteGuid: "cloud-8", AccountKey: "account-2" },
+        Check(target is { SourceId: 2, LocalId: 8, RemoteGuid: "cloud-y", RemoteName: "Server Y #2", AccountKey: "account-2" },
             "confirmation captures the displayed local and remote pair and its source account");
         sync.AccountKey = "replacement-account";
         Check(!await viewModel.DeleteBothAsync(target) && sync.LastDeletion is null,
             "a changed account invalidates an already displayed delete confirmation");
         sync.AccountKey = "account-2";
-        Check(await viewModel.DeleteBothAsync(target) && sync.LastDeletion == (2, 8, "cloud-8", "account-2"),
+        Check(await viewModel.DeleteBothAsync(target) && sync.LastDeletion == (2, 8, "cloud-y", "account-2"),
             "explicit deletion passes the exact confirmed pair to the guarded service");
         await CloseAsync(panel, manager);
 
@@ -362,24 +471,37 @@ internal sealed partial class RegressionApp : Application, IXamlMetadataProvider
         sync.Settings[3] = new(3, FavoritesEnabled: false, PlaylistsEnabled: false, PlaybackEnabled: false);
         sync.Statuses[2] = new(LastSuccessUtc: DateTime.UtcNow, Pending: 2, Conflicts: 3,
             PlaybackPending: 4, PlaybackUncertain: 5, PlaybackUnsent: 6, SourceId: 2);
+        sync.Statuses[3] = new(LastSuccessUtc: DateTime.UtcNow, SourceId: 3);
+        sync.Statuses[4] = new(LastSuccessUtc: DateTime.UtcNow, SourceId: 4);
         sources.NotifySourcesChanged();
         await WaitForAsync(() => viewModel.Connections.Length == 4 && viewModel.CanEdit);
         var picker = Find<ComboBox>(panel, "RemoteSyncSource");
         var notice = Find<InfoBar>(panel, "RemoteSyncLastFmNotice");
-        var favorite = Find<ToggleSwitch>(panel, "RemoteSyncFavorites");
-        var playlists = Find<ToggleSwitch>(panel, "RemoteSyncPlaylists");
-        var playback = Find<ToggleSwitch>(panel, "RemoteSyncPlayback");
+        var toggle = Find<ToggleSwitch>(panel, "RemoteSyncEnabled");
+        var syncNow = Find<Button>(panel, "RemoteSyncNow");
+        var syncSameName = Find<Button>(panel, "RemoteSyncSameName");
+        var cards = Descendants(panel).OfType<CommunityToolkit.WinUI.Controls.SettingsCard>().ToArray();
+        var statusCard = cards.Single(card => ReferenceEquals(card.Content, syncNow));
+        var sameNameCard = cards.Single(card => ReferenceEquals(card.Content, syncSameName));
+        string nowHelp = ToolUtils.GetString("RemoteSyncNowHelp");
+        string sameNameHelp = ToolUtils.GetString("RemoteSyncSameNameHelp");
         picker.SelectedIndex = 0;
         await SettleAsync();
-        Check(SelectedLabel(picker) == "Fnos · FeiNiu Music" && favorite.IsOn && playlists.IsOn && playback.IsOn,
+        Check(SelectedLabel(picker) == "Fnos · FeiNiu Music" && toggle.IsOn && viewModel.CanManagePlaylists,
             "multi-connection selector lists supported protocols and retains FeiNiu settings");
+        Check(syncNow.Command == viewModel.SyncNowCommand && syncSameName.Command == viewModel.SyncSameNameCommand &&
+            statusCard.Description?.ToString()?.Contains(nowHelp) == true && Equals(sameNameCard.Description, sameNameHelp),
+            "FeiNiu settings bind both operations and explain their different playlist scopes");
         picker.SelectedIndex = 1;
         await SettleAsync();
-        Check(SelectedLabel(picker) == "Living room · Jellyfin" && !favorite.IsOn && playlists.IsOn && !playback.IsOn
+        Check(SelectedLabel(picker) == "Living room · Jellyfin" && toggle.IsOn && viewModel.CanManagePlaylists
+            && viewModel.SyncDescription.Contains(ToolUtils.GetString("RemoteSyncPlaylists"))
+            && sync.GetSettings(2) is { FavoritesEnabled: false, PlaylistsEnabled: true, PlaybackEnabled: false }
             && viewModel.StatusDescription.Contains("Last successful sync")
             && viewModel.StatusDescription.Contains("Pending delivery (2)")
             && viewModel.StatusDescription.Contains("Conflicts (3)")
-            && viewModel.StatusDescription.Contains("4 pending · 5 unconfirmed · 6 not sent"),
+            && viewModel.StatusDescription.Contains("4 pending · 5 unconfirmed · 6 not sent")
+            && statusCard.Description?.ToString()?.Contains(nowHelp) == true && Equals(sameNameCard.Description, sameNameHelp),
             "Jellyfin switch restores its own settings and pending, conflict, playback and success summary");
 
         sync.Playlists = new(new[] { new RemoteLocalPlaylist(8, "Shared", true, RemoteGuid: "shared") },
@@ -387,10 +509,12 @@ internal sealed partial class RegressionApp : Application, IXamlMetadataProvider
         Activate(panel, "OnManagePlaylists", null);
         var manager = await OpenedAsync();
         var managerContent = (DependencyObject)manager.Content;
+        Find<ListView>(managerContent, "RemoteSyncPairedPlaylists").SelectedIndex = 0;
+        await SettleAsync();
         var delete = Find<Button>(managerContent, "RemoteSyncDeleteBoth");
         Check(delete.Visibility == Visibility.Visible && !delete.IsEnabled && viewModel.GetDeleteTarget() is null
             && !viewModel.HasUnverifiedRemotePlaylist
-            && Descendants(managerContent).OfType<TextBlock>().Any(text => text.Text == "Shared (paired) (shared, editable)"),
+            && Descendants(managerContent).OfType<TextBlock>().Any(text => text.Text == "Server: Shared"),
             "Jellyfin editable shared playlist can unlink and shows a disabled two-sided delete button");
         await CloseAsync(panel, manager);
 
@@ -404,13 +528,16 @@ internal sealed partial class RegressionApp : Application, IXamlMetadataProvider
             && selected.Children.OfType<TextBlock>().Any(text => text.Text == LongName && text.TextTrimming == TextTrimming.CharacterEllipsis)
             && selected.Children.OfType<TextBlock>().Any(text => text.Text == " · Navidrome")
             && Math.Abs(picker.ActualWidth - pickerWidth) < 1.1
-            && !favorite.IsOn && !playlists.IsOn && !playback.IsOn,
+            && !toggle.IsOn && !viewModel.CanManagePlaylists && !syncNow.IsEnabled && !syncSameName.IsEnabled
+            && Equals(statusCard.Description, ToolUtils.GetString("RemoteSyncOff")),
             $"long Navidrome connection retains full tooltip and stable width at {picker.ActualWidth:F0} DIP");
         int before = sync.SettingsWrites;
         lastFm.SetStatus(false, true);
-        playback.IsOn = true;
+        toggle.IsOn = true;
         await WaitForAsync(() => sync.SettingsWrites == before + 1);
-        Check(!notice.IsOpen && sync.GetSettings(3).PlaybackEnabled, "Navidrome playback saves immediately and unauthenticated Last.fm stays hidden");
+        Check(!notice.IsOpen && sync.GetSettings(3) is { FavoritesEnabled: true, PlaylistsEnabled: true, PlaybackEnabled: true }
+            && viewModel.CanManagePlaylists && statusCard.Description?.ToString()?.Contains(nowHelp) == true &&
+            Equals(sameNameCard.Description, sameNameHelp), "one click enables all three features for Navidrome with the same manual sync guidance");
         await Task.Run(() => lastFm.SetStatus(true, true));
         await WaitForAsync(() => notice.IsOpen);
         Check(notice.Severity == InfoBarSeverity.Informational && notice.Visibility == Visibility.Visible
@@ -420,18 +547,22 @@ internal sealed partial class RegressionApp : Application, IXamlMetadataProvider
         await WaitForAsync(() => !notice.IsOpen);
         lastFm.SetStatus(true, true);
         await WaitForAsync(() => notice.IsOpen);
-        playback.IsOn = false;
+        toggle.IsOn = false;
         await WaitForAsync(() => !notice.IsOpen && sync.SettingsWrites == before + 2);
-        playback.IsOn = true;
+        Check(sync.GetSettings(3) is { FavoritesEnabled: false, PlaylistsEnabled: false, PlaybackEnabled: false }
+            && !viewModel.CanManagePlaylists && !viewModel.CanSync, "turning sync off disables all three features in one save");
+        toggle.IsOn = true;
         await WaitForAsync(() => notice.IsOpen && sync.SettingsWrites == before + 3);
 
         picker.SelectedIndex = 3;
         await SettleAsync();
-        Check(SelectedLabel(picker) == "Offline · Navidrome (disabled)" && !notice.IsOpen && !playback.IsEnabled,
+        Check(SelectedLabel(picker) == "Offline · Navidrome (disabled)" && !notice.IsOpen && !toggle.IsEnabled
+            && Equals(statusCard.Description, ToolUtils.GetString("RemoteSyncConnectionDisabled")),
             "disabled connection is selectable and labeled, and its edits and Last.fm notice are inactive");
         picker.SelectedIndex = 1;
         await SettleAsync();
-        Check(!notice.IsOpen && !playback.IsOn && sync.SettingsWrites == before + 3,
+        Check(!notice.IsOpen && toggle.IsOn && sync.SettingsWrites == before + 3
+            && sync.GetSettings(2) is { FavoritesEnabled: false, PlaylistsEnabled: true, PlaybackEnabled: false },
             "switching away hides the notice without changing any other connection");
         await ExerciseOriginsAsync(panel, sync);
 
@@ -444,8 +575,24 @@ internal sealed partial class RegressionApp : Application, IXamlMetadataProvider
             "unloading removes the Last.fm subscription without changing saved settings");
         window.Content = panel;
         await WaitForAsync(() => panel.IsLoaded && viewModel.CanEdit && lastFm.SubscriberCount == 1);
-        Check(!notice.IsOpen && viewModel.SelectedSource?.Id == 3 && playback.IsOn,
+        Check(!notice.IsOpen && viewModel.SelectedSource?.Id == 3 && toggle.IsOn,
             "reattaching restores the selected account and checks the latest Last.fm state");
+
+        picker.SelectedIndex = 1;
+        await SettleAsync();
+        toggle.IsOn = false;
+        picker.SelectedIndex = 2;
+        await WaitForAsync(() => sync.SettingsWrites == before + 4 && viewModel.SelectedSource?.Id == 3);
+        Check(toggle.IsOn && sync.GetSettings(2) is { FavoritesEnabled: false, PlaylistsEnabled: false, PlaybackEnabled: false }
+            && sync.GetSettings(3) is { FavoritesEnabled: true, PlaylistsEnabled: true, PlaybackEnabled: true },
+            "switching accounts during a save applies the edit only to the original mixed configuration");
+        picker.SelectedIndex = 1;
+        await SettleAsync();
+        toggle.IsOn = true;
+        await WaitForAsync(() => sync.SettingsWrites == before + 5);
+        Check(sync.GetSettings(2) is { FavoritesEnabled: true, PlaylistsEnabled: true, PlaybackEnabled: true }
+            && viewModel.SyncDescription == ToolUtils.GetString("RemoteSyncEnabledHelp"),
+            "re-enabling a formerly partial connection activates every feature and clears its legacy description");
     }
 
     private async Task ExerciseOriginsAsync(RemoteSyncSettingsControl panel, RemoteSyncService sync)

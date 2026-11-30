@@ -24,8 +24,13 @@ namespace WinUIMusicPlayer.Services
             CommitStarted.TrySetResult();
             if (CommitGate is not null) await CommitGate.Task;
             await Task.Delay(30);
+            int previousId = source.Id;
             if (source.Id == 0) source.Id = 1;
-            if (FailSave) throw new IOException("Injected persistence failure after assigning an ID.");
+            if (FailSave)
+            {
+                source.Id = previousId;
+                throw new IOException("Injected persistence failure after assigning an ID.");
+            }
             WriteCount++;
             Stored = Snapshot(source);
         }

@@ -91,7 +91,16 @@ public sealed partial class RemoteSyncSettingsControl : UserControl
                 if (!IsCurrent(session) || deleteTarget is not { } target || target != ViewModel.GetDeleteTarget()) return;
 
                 string label = Text("RemoteSyncDeleteBoth");
-                var confirmation = NewDialog(root, label, string.Format(Text("RemoteSyncDeleteBothConfirm"), target.LocalName));
+                var confirmationMessage = new ScrollViewer
+                {
+                    MaxHeight = 280,
+                    Content = new TextBlock
+                    {
+                        Text = string.Format(Text("RemoteSyncDeleteBothConfirm"), target.LocalName, target.RemoteName),
+                        TextWrapping = TextWrapping.Wrap
+                    }
+                };
+                var confirmation = NewDialog(root, label, confirmationMessage);
                 confirmation.PrimaryButtonText = label;
                 if (await ShowOwnedDialogAsync(session, confirmation, root) == ContentDialogResult.Primary
                     && IsCurrent(session) && await ViewModel.DeleteBothAsync(target))

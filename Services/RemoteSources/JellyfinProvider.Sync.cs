@@ -13,9 +13,7 @@ namespace WinUIMusicPlayer.Services.RemoteSources;
 
 internal sealed partial class JellyfinProvider
 {
-    public RemoteSyncCapabilities Capabilities { get; } = new(255, false, false,
-        RemotePlaylistRemoveMode.ByEntryId, RemotePlaybackTriggerMode.ListeningThreshold,
-        45_000, SupportsNowPlaying: false, SupportsHistoricalPlayback: false);
+    public RemoteSyncCapabilities Capabilities { get; } = new(255, false, false, RemotePlaylistRemoveMode.ByEntryId);
 
     public RemoteSyncException ClassifyConnectionFailure(WebDavException error) => RemoteSyncHttp.Classify(error);
 
@@ -53,8 +51,14 @@ internal sealed partial class JellyfinProvider
             $"UserFavoriteItems/{JellyfinId(guid)}?userId={session.AccountId}", token).ConfigureAwait(false);
     }
 
-    public async Task<IReadOnlyList<RemotePlaylist>> ReadPlaylistsAsync(CatalogSession session, CancellationToken token,
-        string? expectedAccountKey = null)
+    public Task<IReadOnlyList<RemotePlaylist>> ReadPlaylistsAsync(CatalogSession session, CancellationToken token,
+        string? expectedAccountKey = null) => ListPlaylistsAsync(session, token, expectedAccountKey, permissions: true);
+
+    public Task<IReadOnlyList<RemotePlaylist>> ReadPlaylistIndexAsync(CatalogSession session, CancellationToken token, string accountKey) =>
+        ListPlaylistsAsync(session, token, accountKey, permissions: false);
+
+    private async Task<IReadOnlyList<RemotePlaylist>> ListPlaylistsAsync(CatalogSession session, CancellationToken token,
+        string? expectedAccountKey, bool permissions)
     {
         await VerifySyncAccountAsync(session, expectedAccountKey, token).ConfigureAwait(false);
         var (items, _) = await ReadSyncItemsAsync(session, $"Items?userId={session.AccountId}&recursive=true&includeItemTypes=Playlist" +
@@ -65,7 +69,10 @@ internal sealed partial class JellyfinProvider
         {
             string id = JellyfinId(item.Id ?? "");
             if (!ids.Add(id)) throw RemoteSyncHttp.InvalidResponse();
-            playlists.Add(await ReadSyncPlaylistPermissionsAsync(session, id, item, token).ConfigureAwait(false));
+            if (item.Type != "Playlist" || string.IsNullOrWhiteSpace(item.Name)) throw RemoteSyncHttp.InvalidResponse();
+            playlists.Add(permissions
+                ? (await ReadSyncPlaylistPermissionsAsync(session, id, item, token).ConfigureAwait(false)).Playlist
+                : new RemotePlaylist(id, item.Name, false, false) { PermissionsKnown = false });
         }
         return playlists;
     }
@@ -98,7 +105,7 @@ internal sealed partial class JellyfinProvider
         await VerifySyncAccountAsync(session, expectedAccountKey, token).ConfigureAwait(false);
         string id = JellyfinId(guid);
         var playlist = await ReadSyncPlaylistPermissionsAsync(session, id, null, token).ConfigureAwait(false);
-        if (!playlist.CanEdit) throw RemoteSyncHttp.Forbidden();
+        if (!playlist.Playlist.CanEdit) throw RemoteSyncHttp.Forbidden();
         using var request = SyncBodyRequest(session, $"Playlists/{id}", new JellyfinSyncRenamePlaylist(name),
             JellyfinJsonContext.Default.JellyfinSyncRenamePlaylist);
         await SendSyncWriteAsync(request, token).ConfigureAwait(false);
@@ -112,7 +119,7 @@ internal sealed partial class JellyfinProvider
         string track = JellyfinId(mutation.TrackGuid);
         string path = $"Playlists/{id}/Items?userId={session.AccountId}";
         var playlist = await ReadSyncPlaylistPermissionsAsync(session, id, null, token).ConfigureAwait(false);
-        if (!playlist.CanEdit) throw RemoteSyncHttp.Forbidden();
+        if (!playlist.Playlist.CanEdit) throw RemoteSyncHttp.Forbidden();
         if (mutation.Included)
         {
             await WriteSyncAsync(session, HttpMethod.Post, path + "&ids=" + track, token).ConfigureAwait(false);
@@ -138,9 +145,9 @@ internal sealed partial class JellyfinProvider
         await VerifySyncAccountAsync(session, expectedAccountKey, token).ConfigureAwait(false);
         string id = JellyfinId(guid);
         var playlist = await ReadSyncPlaylistPermissionsAsync(session, id, null, token).ConfigureAwait(false);
-        if (!playlist.CanDelete) throw RemoteSyncHttp.Forbidden();
+        if (!playlist.Playlist.CanDelete) throw RemoteSyncHttp.Forbidden();
         var snapshot = await ReadSyncPlaylistEntriesAsync(session, playlist, token).ConfigureAwait(false);
-        if (snapshot.NonAudioEntryCount != 0) throw RemoteSyncHttp.Forbidden();
+        if (!snapshot.Playlist.CanDelete || snapshot.NonAudioEntryCount != 0) throw RemoteSyncHttp.Forbidden();
         await WriteSyncAsync(session, HttpMethod.Delete, $"Items/{id}", token).ConfigureAwait(false);
     }
 
@@ -179,7 +186,7 @@ internal sealed partial class JellyfinProvider
         return await ReadSyncPlaylistEntriesAsync(session, playlist, token).ConfigureAwait(false);
     }
 
-    private async Task<RemotePlaylist> ReadSyncPlaylistPermissionsAsync(CatalogSession session, string id, JellyfinSyncItem? listedItem,
+    private async Task<(RemotePlaylist Playlist, string[]? ItemIds)> ReadSyncPlaylistPermissionsAsync(CatalogSession session, string id, JellyfinSyncItem? listedItem,
         CancellationToken token)
     {
         var wire = JellyfinJsonContext.Default;
@@ -206,10 +213,10 @@ internal sealed partial class JellyfinProvider
 
         if (JellyfinId(item.Id ?? "") != id || item.Type != "Playlist" || string.IsNullOrWhiteSpace(item.Name))
             throw RemoteSyncHttp.InvalidResponse();
-        return new(id, item.Name, owned, canEdit, item.DateCreated?.ToUnixTimeMilliseconds() ?? 0, WriteDenied: !canEdit)
+        return (new RemotePlaylist(id, item.Name, owned, canEdit, item.DateCreated?.ToUnixTimeMilliseconds() ?? 0, WriteDenied: !canEdit)
         {
             CanDelete = owned && item.CanDelete == true
-        };
+        }, details.ItemIds);
     }
 
     private async Task<bool> IsSyncPlaylistOwnerAsync(CatalogSession session, string playlistPath, CancellationToken token)
@@ -226,17 +233,21 @@ internal sealed partial class JellyfinProvider
         }
     }
 
-    private async Task<RemotePlaylistSnapshot> ReadSyncPlaylistEntriesAsync(CatalogSession session, RemotePlaylist playlist,
+    private async Task<RemotePlaylistSnapshot> ReadSyncPlaylistEntriesAsync(CatalogSession session, (RemotePlaylist Playlist, string[]? ItemIds) detail,
         CancellationToken token)
     {
+        var (playlist, allIds) = detail;
         var (items, _) = await ReadSyncItemsAsync(session, $"Playlists/{playlist.Guid}/Items?userId={session.AccountId}", token)
             .ConfigureAwait(false);
         var entries = new List<RemotePlaylistTrackEntry>(items.Count);
         var entryIds = new HashSet<string>(StringComparer.Ordinal);
+        // Jellyfin filters the paged entries by user visibility. Only the details endpoint lists every member.
+        bool complete = allIds is not null && allIds.Length == items.Count;
         int nonAudio = 0;
         for (int index = 0; index < items.Count; index++)
         {
             var item = items[index];
+            complete = complete && Guid.TryParse(item.Id, out var itemId) && Guid.TryParse(allIds![index], out var listedId) && itemId == listedId;
             string? entryId = item.PlaylistItemId;
             if (string.IsNullOrWhiteSpace(item.Type) || entryId is { Length: > 0 } && !entryIds.Add(entryId))
                 throw RemoteSyncHttp.InvalidResponse();
@@ -248,7 +259,7 @@ internal sealed partial class JellyfinProvider
             if (string.IsNullOrWhiteSpace(entryId) || entryId.AsSpan().Contains(',')) throw RemoteSyncHttp.InvalidResponse();
             entries.Add(new(JellyfinId(item.Id ?? ""), entryId, index));
         }
-        return new(playlist, entries, nonAudio);
+        return new(complete ? playlist : playlist with { CanDelete = false }, entries, nonAudio);
     }
 
     private async Task<(List<JellyfinSyncItem> Items, bool MultiplePages)> ReadSyncItemsAsync(CatalogSession session, string path, CancellationToken token)
@@ -315,7 +326,7 @@ internal sealed record JellyfinSyncPage(JellyfinSyncItem[]? Items, int? TotalRec
 internal sealed record JellyfinSyncItem(string? Id, string? Name, string? Type, string? PlaylistItemId,
     bool? CanDelete, DateTimeOffset? DateCreated, JellyfinSyncUserData? UserData);
 internal sealed record JellyfinSyncUserData(DateTimeOffset? LastPlayedDate);
-internal sealed record JellyfinSyncPlaylistDetails(bool? OpenAccess, JellyfinSyncShare[]? Shares);
+internal sealed record JellyfinSyncPlaylistDetails(bool? OpenAccess, JellyfinSyncShare[]? Shares, string[]? ItemIds);
 internal sealed record JellyfinSyncShare(string? UserId, bool? CanEdit);
 internal sealed record JellyfinSyncCreatePlaylist(string Name, string UserId, string MediaType, string[] Ids);
 internal sealed record JellyfinSyncRenamePlaylist(string Name);

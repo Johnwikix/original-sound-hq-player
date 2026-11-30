@@ -139,7 +139,7 @@ internal sealed partial class JellyfinProvider(RemoteMediaHttp http) : IRemoteSy
             albumArtist, item.Names("Genres"), item.Int("IndexNumber"), item.Int("ParentIndexNumber"),
             item.Int("ProductionYear"), TimeSpan.FromTicks(Math.Max(0L, item.Long("RunTimeTicks"))),
             extension, length > 0 ? length : -1, coverId, coverVersion, audio.Int("BitRate") / 1000,
-            audio.Int("SampleRate"), audio.Int("Channels"), audio.Int("BitDepth"));
+            audio.Int("SampleRate"), audio.Int("Channels"), audio.Int("BitDepth"), audio.Text("Codec"));
     }
 }
 

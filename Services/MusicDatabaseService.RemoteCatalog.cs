@@ -130,7 +130,8 @@ public partial class MusicDatabaseService
         music.AlbumArtist != track.AlbumArtist || music.Genre != track.Genre || music.TrackNumber != track.TrackNumber ||
         music.DiskNumber != track.DiscNumber || music.Year != track.Year || music.Duration != track.Duration ||
         music.Extension != track.Extension || music.BitRate != track.BitRate || music.SampleRate != track.SampleRate ||
-        music.Channel != track.Channels || music.BitDepth != track.BitDepth || music.FolderPath != folder ||
+        music.Channel != track.Channels || music.BitDepth != track.BitDepth || music.CodecId != track.CodecId ||
+        music.EncodingKind != track.EncodingKind || music.FolderPath != folder ||
         music.LastLevelFolderPath != folderName || music.ImageHash != cover || music.IsMissing || music.IsDetached;
 
     private static void ApplyCatalogTrack(Music music, CatalogTrack track, string folder, string folderName, string cover)
@@ -150,6 +151,8 @@ public partial class MusicDatabaseService
         music.SampleRate = track.SampleRate;
         music.Channel = track.Channels;
         music.BitDepth = track.BitDepth;
+        music.CodecId = track.CodecId;
+        music.EncodingKind = track.EncodingKind;
         music.FolderPath = folder;
         music.LastLevelFolderPath = folderName;
         music.ImageHash = cover;

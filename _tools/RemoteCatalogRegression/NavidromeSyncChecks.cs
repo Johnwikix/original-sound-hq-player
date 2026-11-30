@@ -15,7 +15,6 @@ internal static class NavidromeSyncChecks
         bool lostResponse = false;
         int writes = 0;
         int snapshots = 0;
-        int nowPlaying = 0;
         long submitted = 0;
 
         using var http = new RemoteMediaHttp(new SyncHttpFixture((request, _) =>
@@ -53,16 +52,8 @@ internal static class NavidromeSyncChecks
             }
             if (method == "scrobble")
             {
-                if (Query(request, "submission") == "false")
-                {
-                    Check(Query(request, "time") is null, "Navidrome now playing sends no historical timestamp");
-                    nowPlaying++;
-                }
-                else
-                {
-                    Check(Query(request, "submission") == "true", "Navidrome scrobble explicitly submits");
-                    submitted = long.Parse(Query(request, "time")!);
-                }
+                Check(Query(request, "submission") == "true", "Navidrome scrobble explicitly submits playback");
+                submitted = long.Parse(Query(request, "time")!);
                 if (lostResponse) throw new HttpRequestException(HttpRequestError.ResponseEnded, "fixture");
             }
             return Task.FromResult(Json("{\"subsonic-response\":{\"status\":\"ok\"" + data + "}}"));
@@ -71,10 +62,12 @@ internal static class NavidromeSyncChecks
         IRemoteSyncProvider api = new NavidromeProvider(http);
         var session = await api.AuthenticateAsync(new("https://NAVIDROME.invalid:7443/Base/"), "listener", "secret", token);
         var identity = await api.ReadSyncIdentityAsync(session, token);
+        var lowerPath = session with { Root = new("https://navidrome.invalid:7443/base/") };
+        var other = await api.ReadSyncIdentityAsync(lowerPath, token);
+        Check(other.AccountKey != identity.AccountKey, "case-sensitive reverse proxy roots must remain separate accounts");
         string key = identity.AccountKey;
-        Check(identity.ServerGuid == "https://navidrome.invalid:7443/base" && identity.UserGuid == "Listener" &&
-            api.Capabilities is { SupportsNowPlaying: true, SupportsHistoricalPlayback: true, PlaybackDispatchWindowMs: 1_209_600_000 },
-            "Navidrome canonical account and playback capabilities");
+        Check(identity.ServerGuid == "https://navidrome.invalid:7443/Base" && identity.UserGuid == "Listener",
+            "Navidrome canonical account identity");
         await RejectAsync(() => api.SetFavoriteAsync(session, "wrong", "a", true, token), RemoteSyncFailure.AccountChanged);
         Check(writes == 0, "Navidrome account mismatch sent a mutation");
         await api.SetFavoriteAsync(session, key, "a", true, token);
@@ -111,9 +104,8 @@ internal static class NavidromeSyncChecks
         await api.DeletePlaylistAsync(session, key, "owned", token);
 
         const long occurredAt = 1_700_000_000_123;
-        await api.ReportNowPlayingAsync(session, key, "a", token);
         await api.ReportPlaybackAsync(session, key, new("a", occurredAt), token);
-        Check(nowPlaying == 1 && submitted == occurredAt, "Navidrome distinguishes now playing and historical submissions");
+        Check(submitted == occurredAt, "Navidrome sends the exact playback timestamp");
         disconnected = true;
         await RejectAsync(() => api.ReportPlaybackAsync(session, key, new("a", occurredAt), token), RemoteSyncFailure.Connection);
         disconnected = false;
