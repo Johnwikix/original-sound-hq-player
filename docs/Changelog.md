@@ -1,3 +1,8 @@
+## 2026-11-30 托盘菜单单选项改用 RadioMenuFlyoutItem 并补齐菜单动效
+
+- `NotifyIconControl` 将播放模式和桌面歌词模式子菜单项改为带独立 `GroupName` 的 `RadioMenuFlyoutItem`，避免重复点击已选项导致勾选标记消失。
+- `ComboBoxNMenuFlyoutStyle` 新增 `RadioMenuFlyoutItem` 隐式样式，补齐与 `MenuFlyoutItem`、`ToggleMenuFlyoutItem` 一致的悬停位移与按压缩放动画及单选圆点指示。
+
 ## 2026-11-29 修复飞牛同步投递与歌单确认
 
 - `FeiNiuPlaybackBridge`、`FeiNiuSyncService` 为播放上报单独唤醒相关连接，定时或手动同步继续核对收藏和歌单。

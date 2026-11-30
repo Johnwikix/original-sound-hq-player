@@ -65,42 +65,46 @@
                     <MenuFlyoutSubItem.Icon>
                         <FontIcon Glyph="{x:Bind tools:BindUtils.PlayModeToGlyphConverter(ViewModel.State.CurrentPlayMode), Mode=OneWay}" />
                     </MenuFlyoutSubItem.Icon>
-                    <ToggleMenuFlyoutItem
+                    <RadioMenuFlyoutItem
                         x:Uid="IconListLoopValue"
                         Command="{x:Bind ViewModel.State.SetPlayModeCommand}"
                         CommandParameter="ListLoop"
+                        GroupName="TrayPlayMode"
                         IsChecked="{x:Bind tools:BindUtils.PlayModeCheckerConverter(ViewModel.State.CurrentPlayMode,'ListLoop'),Mode=OneWay}">
-                        <ToggleMenuFlyoutItem.Icon>
+                        <RadioMenuFlyoutItem.Icon>
                             <FontIcon Glyph="&#xE8EE;" />
-                        </ToggleMenuFlyoutItem.Icon>
-                    </ToggleMenuFlyoutItem>
-                    <ToggleMenuFlyoutItem
+                        </RadioMenuFlyoutItem.Icon>
+                    </RadioMenuFlyoutItem>
+                    <RadioMenuFlyoutItem
                         x:Uid="IconSingleTuneCirculationValue"
                         Command="{x:Bind ViewModel.State.SetPlayModeCommand}"
                         CommandParameter="SingleLoop"
+                        GroupName="TrayPlayMode"
                         IsChecked="{x:Bind tools:BindUtils.PlayModeCheckerConverter(ViewModel.State.CurrentPlayMode,'SingleLoop'),Mode=OneWay}">
-                        <ToggleMenuFlyoutItem.Icon>
+                        <RadioMenuFlyoutItem.Icon>
                             <FontIcon Glyph="&#xE8ED;" />
-                        </ToggleMenuFlyoutItem.Icon>
-                    </ToggleMenuFlyoutItem>
-                    <ToggleMenuFlyoutItem
+                        </RadioMenuFlyoutItem.Icon>
+                    </RadioMenuFlyoutItem>
+                    <RadioMenuFlyoutItem
                         x:Uid="IconSinglePlaybackValue"
                         Command="{x:Bind ViewModel.State.SetPlayModeCommand}"
                         CommandParameter="RepeatOff"
+                        GroupName="TrayPlayMode"
                         IsChecked="{x:Bind tools:BindUtils.PlayModeCheckerConverter(ViewModel.State.CurrentPlayMode,'RepeatOff'),Mode=OneWay}">
-                        <ToggleMenuFlyoutItem.Icon>
+                        <RadioMenuFlyoutItem.Icon>
                             <FontIcon Glyph="&#xF5E7;" />
-                        </ToggleMenuFlyoutItem.Icon>
-                    </ToggleMenuFlyoutItem>
-                    <ToggleMenuFlyoutItem
+                        </RadioMenuFlyoutItem.Icon>
+                    </RadioMenuFlyoutItem>
+                    <RadioMenuFlyoutItem
                         x:Uid="IconRandomLoopValue"
                         Command="{x:Bind ViewModel.State.SetPlayModeCommand}"
                         CommandParameter="RandomLoop"
+                        GroupName="TrayPlayMode"
                         IsChecked="{x:Bind tools:BindUtils.PlayModeCheckerConverter(ViewModel.State.CurrentPlayMode,'RandomLoop'),Mode=OneWay}">
-                        <ToggleMenuFlyoutItem.Icon>
+                        <RadioMenuFlyoutItem.Icon>
                             <FontIcon Glyph="&#xE8B1;" />
-                        </ToggleMenuFlyoutItem.Icon>
-                    </ToggleMenuFlyoutItem>
+                        </RadioMenuFlyoutItem.Icon>
+                    </RadioMenuFlyoutItem>
                 </MenuFlyoutSubItem>
                 <MenuFlyoutSeparator />
                 <MenuFlyoutSubItem IsEnabled="{x:Bind ViewModel.IsReady, Mode=OneWay}" x:Uid="IconVolume">
@@ -144,14 +148,16 @@
                         <MenuFlyoutSubItem.Icon>
                             <FontIcon Glyph="&#xE7B7;" />
                         </MenuFlyoutSubItem.Icon>
-                        <ToggleMenuFlyoutItem
+                        <RadioMenuFlyoutItem
                             Command="{x:Bind ViewModel.SetDesktopLyricsModeCommand}"
                             CommandParameter="Floating"
+                            GroupName="TrayDesktopLyricsMode"
                             IsChecked="{x:Bind tools:BindUtils.DesktopLyricsModeCheckerConverter(ViewModel.DesktopLyrics.ModeName,'Floating'), Mode=OneWay}"
                             Text="{x:Bind tools:BindUtils.DesktopLyricsModeTextConverter('Floating')}" />
-                        <ToggleMenuFlyoutItem
+                        <RadioMenuFlyoutItem
                             Command="{x:Bind ViewModel.SetDesktopLyricsModeCommand}"
                             CommandParameter="Taskbar"
+                            GroupName="TrayDesktopLyricsMode"
                             IsChecked="{x:Bind tools:BindUtils.DesktopLyricsModeCheckerConverter(ViewModel.DesktopLyrics.ModeName,'Taskbar'), Mode=OneWay}"
                             Text="{x:Bind tools:BindUtils.DesktopLyricsModeTextConverter('Taskbar')}" />
                     </MenuFlyoutSubItem>
