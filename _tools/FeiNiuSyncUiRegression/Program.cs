@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Reflection;
 using System.Xml.Linq;
 using WinUIMusicPlayer.Extensions;
@@ -493,9 +494,10 @@ internal sealed partial class RegressionApp : Application, IXamlMetadataProvider
             new(5, "WebDAV", Kind: RemoteSourceKind.WebDav)];
         sync.Settings[2] = new(2, FavoritesEnabled: false, PlaybackEnabled: false);
         sync.Settings[3] = new(3, FavoritesEnabled: false, PlaylistsEnabled: false, PlaybackEnabled: false);
-        sync.Statuses[2] = new(LastSuccessUtc: DateTime.UtcNow, Pending: 2, Conflicts: 3,
+        var lastSuccessUtc = DateTime.UtcNow;
+        sync.Statuses[2] = new(LastSuccessUtc: lastSuccessUtc, Pending: 2, Conflicts: 3,
             PlaybackPending: 4, PlaybackUncertain: 5, PlaybackUnsent: 6, SourceId: 2);
-        sync.Statuses[3] = new(LastSuccessUtc: DateTime.UtcNow, SourceId: 3);
+        sync.Statuses[3] = new(LastSuccessUtc: lastSuccessUtc, SourceId: 3);
         sync.Statuses[4] = new(LastSuccessUtc: DateTime.UtcNow, SourceId: 4);
         sources.NotifySourcesChanged();
         await WaitForAsync(() => viewModel.Connections.Length == 4 && viewModel.CanEdit);
@@ -505,27 +507,31 @@ internal sealed partial class RegressionApp : Application, IXamlMetadataProvider
         var syncNow = Find<Button>(panel, "RemoteSyncNow");
         var syncSameName = Find<Button>(panel, "RemoteSyncSameName");
         var cards = Descendants(panel).OfType<CommunityToolkit.WinUI.Controls.SettingsCard>().ToArray();
+        var enableCard = cards.Single(card => ReferenceEquals(card.Content, toggle));
         var statusCard = cards.Single(card => ReferenceEquals(card.Content, syncNow));
         var sameNameCard = cards.Single(card => ReferenceEquals(card.Content, syncSameName));
-        string nowHelp = ToolUtils.GetString("RemoteSyncNowHelp");
+        string enabledHelp = ToolUtils.GetString("RemoteSyncEnabledHelp");
+        string lastSuccess = string.Format(CultureInfo.CurrentCulture, ToolUtils.GetString("RemoteSyncLastSuccess"),
+            lastSuccessUtc.ToLocalTime().ToString("g", CultureInfo.CurrentCulture));
+        string jellyfinStatus = string.Join(" · ", lastSuccess,
+            string.Format(CultureInfo.CurrentCulture, ToolUtils.GetString("RemoteSyncPendingCount"), 2),
+            string.Format(CultureInfo.CurrentCulture, ToolUtils.GetString("RemoteSyncConflictCount"), 3),
+            string.Format(CultureInfo.CurrentCulture, ToolUtils.GetString("RemoteSyncPlaybackCounts"), 4, 5, 6));
         string sameNameHelp = ToolUtils.GetString("RemoteSyncSameNameHelp");
         picker.SelectedIndex = 0;
         await SettleAsync();
         Check(SelectedLabel(picker) == "Fnos · FeiNiu Music" && toggle.IsOn && viewModel.CanManagePlaylists,
             "multi-connection selector lists supported protocols and retains FeiNiu settings");
         Check(syncNow.Command == viewModel.SyncNowCommand && syncSameName.Command == viewModel.SyncSameNameCommand &&
-            statusCard.Description?.ToString()?.Contains(nowHelp) == true && Equals(sameNameCard.Description, sameNameHelp),
-            "FeiNiu settings bind both operations and explain their different playlist scopes");
+            Equals(statusCard.Description, ToolUtils.GetString("RemoteSyncReady")) && Equals(sameNameCard.Description, sameNameHelp),
+            "FeiNiu settings bind both operations and show the ready status and same-name playlist guidance");
         picker.SelectedIndex = 1;
         await SettleAsync();
         Check(SelectedLabel(picker) == "Living room · Jellyfin" && toggle.IsOn && viewModel.CanManagePlaylists
             && viewModel.SyncDescription.Contains(ToolUtils.GetString("RemoteSyncPlaylists"))
             && sync.GetSettings(2) is { FavoritesEnabled: false, PlaylistsEnabled: true, PlaybackEnabled: false }
-            && viewModel.StatusDescription.Contains("Last successful sync")
-            && viewModel.StatusDescription.Contains("Pending delivery (2)")
-            && viewModel.StatusDescription.Contains("Conflicts (3)")
-            && viewModel.StatusDescription.Contains("4 pending · 5 unconfirmed · 6 not sent")
-            && statusCard.Description?.ToString()?.Contains(nowHelp) == true && Equals(sameNameCard.Description, sameNameHelp),
+            && Equals(statusCard.Description, jellyfinStatus)
+            && Equals(sameNameCard.Description, sameNameHelp),
             "Jellyfin switch restores its own settings and pending, conflict, playback and success summary");
 
         sync.Playlists = new(new[] { new RemoteLocalPlaylist(8, "Shared", true, RemoteGuid: "shared") },
@@ -554,15 +560,17 @@ internal sealed partial class RegressionApp : Application, IXamlMetadataProvider
             && Math.Abs(picker.ActualWidth - pickerWidth) < 1.1
             && !toggle.IsOn && !viewModel.CanManagePlaylists && !syncNow.IsEnabled && !syncSameName.IsEnabled
             && Equals(statusCard.Description, ToolUtils.GetString("RemoteSyncOff"))
-            && viewModel.SyncDescription.Contains(ToolUtils.GetString("RemoteSyncNavidromeFavoritesHelp")),
+            && Equals(enableCard.Description, enabledHelp) && AutomationProperties.GetHelpText(toggle) == enabledHelp,
             $"long Navidrome connection retains full tooltip and stable width at {picker.ActualWidth:F0} DIP");
         int before = sync.SettingsWrites;
         lastFm.SetStatus(false, true);
         toggle.IsOn = true;
         await WaitForAsync(() => sync.SettingsWrites == before + 1);
+        await SettleAsync();
         Check(!notice.IsOpen && sync.GetSettings(3) is { FavoritesEnabled: true, PlaylistsEnabled: true, PlaybackEnabled: true }
-            && viewModel.CanManagePlaylists && statusCard.Description?.ToString()?.Contains(nowHelp) == true &&
-            Equals(sameNameCard.Description, sameNameHelp), "one click enables all three features for Navidrome with the same manual sync guidance");
+            && viewModel.CanManagePlaylists && Equals(enableCard.Description, enabledHelp) &&
+            Equals(statusCard.Description, lastSuccess) && Equals(sameNameCard.Description, sameNameHelp),
+            "one click enables all three features for Navidrome and shows concise card descriptions");
         await Task.Run(() => lastFm.SetStatus(true, true));
         await WaitForAsync(() => notice.IsOpen);
         Check(notice.Severity == InfoBarSeverity.Informational && notice.Visibility == Visibility.Visible

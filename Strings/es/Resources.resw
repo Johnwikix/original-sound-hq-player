@@ -3159,9 +3159,6 @@ Consulta el registro para ver todos los detalles.</value></data>
   <data name="RemoteSyncEnabledHelp" xml:space="preserve">
     <value>Sincroniza las canciones favoritas y las listas de reproducción de esta conexión y registra las reproducciones.</value>
   </data>
-  <data name="RemoteSyncNavidromeFavoritesHelp" xml:space="preserve">
-    <value>En Navidrome, abre Canciones, añade el filtro del corazón y elige «Sí» para ver las canciones favoritas.</value>
-  </data>
   <data name="RemoteSyncPartialHelp" xml:space="preserve">
     <value>Funciones activas: {0}. Desactiva y vuelve a activar la sincronización para habilitar las tres funciones.</value>
   </data>
@@ -3176,9 +3173,6 @@ Consulta el registro para ver todos los detalles.</value></data>
   </data>
   <data name="RemoteSyncNow" xml:space="preserve">
     <value>Sincronizar ahora</value>
-  </data>
-  <data name="RemoteSyncNowHelp" xml:space="preserve">
-    <value>Sincronizar ahora también publica las listas aptas que solo existen en este dispositivo.</value>
   </data>
   <data name="RemoteSyncLoading" xml:space="preserve">
     <value>Cargando ajustes…</value>

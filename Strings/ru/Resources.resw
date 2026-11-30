@@ -3159,9 +3159,6 @@ SHA-256: {5}
   <data name="RemoteSyncEnabledHelp" xml:space="preserve">
     <value>Синхронизировать избранные песни и плейлисты этого подключения и отправлять сведения о прослушиваниях.</value>
   </data>
-  <data name="RemoteSyncNavidromeFavoritesHelp" xml:space="preserve">
-    <value>Чтобы увидеть избранные песни в Navidrome, откройте список песен, добавьте фильтр с сердцем и выберите «Да».</value>
-  </data>
   <data name="RemoteSyncPartialHelp" xml:space="preserve">
     <value>Сейчас включено: {0}. Чтобы включить все три функции, выключите и снова включите синхронизацию.</value>
   </data>
@@ -3176,9 +3173,6 @@ SHA-256: {5}
   </data>
   <data name="RemoteSyncNow" xml:space="preserve">
     <value>Синхронизировать сейчас</value>
-  </data>
-  <data name="RemoteSyncNowHelp" xml:space="preserve">
-    <value>Команда «Синхронизировать сейчас» также публикует подходящие плейлисты, которые есть только на этом устройстве.</value>
   </data>
   <data name="RemoteSyncLoading" xml:space="preserve">
     <value>Загрузка параметров…</value>
