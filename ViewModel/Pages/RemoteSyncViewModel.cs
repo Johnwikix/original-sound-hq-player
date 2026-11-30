@@ -10,22 +10,23 @@ using System.Threading;
 using System.Threading.Tasks;
 using WinUIMusicPlayer.Model;
 using WinUIMusicPlayer.Services;
+using WinUIMusicPlayer.Services.LastFm;
 using WinUIMusicPlayer.Services.RemoteSources;
 using WinUIMusicPlayer.Utils;
 
 namespace WinUIMusicPlayer.ViewModel.Pages;
 
-public sealed record FeiNiuSyncIssueRow(int SourceId, FeiNiuSyncIssue Issue, string Description, string Action)
+public sealed record RemoteSyncIssueRow(int SourceId, RemoteSyncIssue Issue, string Description, string Action)
 {
     public string Title => Issue.Title;
     public bool HasAction => Action.Length != 0;
 }
 
-internal sealed record FeiNiuPlaylistDeleteTarget(int SourceId, int LocalId, string LocalName, string RemoteGuid, string AccountKey);
+internal sealed record RemotePlaylistDeleteTarget(int SourceId, int LocalId, string LocalName, string RemoteGuid, string AccountKey);
 
-public sealed partial class FeiNiuSyncViewModel(
-    FeiNiuSyncService sync, MusicDatabaseService database, WebDavLibraryService sources,
-    AppLifecycle lifecycle, ApplicationTasks tasks, ILogger<FeiNiuSyncViewModel> logger) : ObservableObject
+public sealed partial class RemoteSyncViewModel(
+    RemoteSyncService sync, MusicDatabaseService database, WebDavLibraryService sources,
+    LastFmService lastFm, AppLifecycle lifecycle, ApplicationTasks tasks, ILogger<RemoteSyncViewModel> logger) : ObservableObject
 {
     private sealed record SettingsEdit(int SourceId, bool Favorites, bool Playlists, bool Playback);
 
@@ -50,25 +51,25 @@ public sealed partial class FeiNiuSyncViewModel(
     private string _sameNameResult = "";
 
     public WebDavSource[] Connections { get; private set => SetProperty(ref field, value); } = [];
-    public FeiNiuLocalPlaylist[] LocalPlaylists { get; private set => SetProperty(ref field, value); } = [];
-    public FeiNiuRemotePlaylist[] RemotePlaylists { get; private set => SetProperty(ref field, value); } = [];
+    public RemoteLocalPlaylist[] LocalPlaylists { get; private set => SetProperty(ref field, value); } = [];
+    public RemotePlaylistSummary[] RemotePlaylists { get; private set => SetProperty(ref field, value); } = [];
     public string BindingPreview { get; private set => SetProperty(ref field, value); } = "";
     public string ManagerError { get; private set => SetProperty(ref field, value); } = "";
-    public FeiNiuSyncIssueRow[] Issues { get; private set => SetProperty(ref field, value); } = [];
+    public RemoteSyncIssueRow[] Issues { get; private set => SetProperty(ref field, value); } = [];
 
     [ObservableProperty] public partial WebDavSource? SelectedSource { get; set; }
     [ObservableProperty] public partial bool FavoritesEnabled { get; set; }
     [ObservableProperty] public partial bool PlaylistsEnabled { get; set; }
     [ObservableProperty] public partial bool PlaybackEnabled { get; set; }
-    [ObservableProperty] public partial FeiNiuLocalPlaylist? LocalPlaylist { get; set; }
-    [ObservableProperty] public partial FeiNiuRemotePlaylist? RemotePlaylist { get; set; }
+    [ObservableProperty] public partial RemoteLocalPlaylist? LocalPlaylist { get; set; }
+    [ObservableProperty] public partial RemotePlaylistSummary? RemotePlaylist { get; set; }
     [ObservableProperty] public partial bool UseCloudName { get; set; }
 
     private int SourceId => SelectedSource?.Id ?? 0;
     private bool IsActive => _panel is not null && lifecycle.IsReady;
     private bool IsManagerCurrent => _managerSourceId != 0 && _managerSourceId == SourceId &&
         (_managerAccountKey is null || _managerAccountKey == sync.GetSettings(SourceId).AccountKey);
-    private FeiNiuSyncStatus? CurrentStatus => SourceId > 0 ? sync.GetStatus(SourceId) : null;
+    private RemoteSyncStatus? CurrentStatus => SourceId > 0 ? sync.GetStatus(SourceId) : null;
 
     public bool HasConnection => SelectedSource is not null;
     public bool CanEdit => IsActive && _ready && !_running;
@@ -87,37 +88,61 @@ public sealed partial class FeiNiuSyncViewModel(
     public bool CanDetachPlaylist => CanEditPlaylist && LocalPlaylist is { IsBound: true };
     public bool CanDeleteBoth => CanDetachPlaylist && _managerAccountKey is { Length: > 0 } &&
         LocalPlaylist?.RemoteGuid is { Length: > 0 } guid
-        && RemotePlaylists.Any(item => item.Guid == guid && item is { IsOwned: true, IsEditable: true });
+        && RemotePlaylists.Any(item => item.Guid == guid && item.CanDelete);
 
     public bool HasBindingPreview => BindingPreview.Length != 0;
-    public bool HasUnverifiedRemotePlaylist => RemotePlaylist is { CanPair: true } playlist &&
-        (!playlist.IsOwned || !playlist.IsEditable);
+    public bool HasUnverifiedRemotePlaylist => RemotePlaylist is { CanPair: true, IsEditable: false };
     public bool HasManagerError => ManagerError.Length != 0;
     public bool HasIssues => Issues.Length != 0;
     public bool HasNoIssues => HasConnection && !HasIssues;
-    public string IssuesSummary => !_issuesReady ? Text("FeiNiuSyncLoading")
-        : HasIssues ? Format("FeiNiuSyncIssuesCount", Issues.Length) : Text("FeiNiuSyncIssuesEmpty");
-    public string BindingNameChoiceText => RemotePlaylist is { } remote ? Format("FeiNiuSyncUseCloudName", remote.Name) : "";
+    public string IssuesSummary => !_issuesReady ? Text("RemoteSyncLoading")
+        : HasIssues ? Format("RemoteSyncIssuesCount", Issues.Length) : Text("RemoteSyncIssuesEmpty");
+    public string BindingNameChoiceText => RemotePlaylist is { } remote ? Format("RemoteSyncUseCloudName", remote.Name) : "";
 
-    public string ConnectionDescription => !_ready ? Text("FeiNiuSyncLoading")
-        : HasConnection ? "" : Text("FeiNiuSyncNoSources");
+    public string ConnectionDescription => !_ready ? Text("RemoteSyncLoading")
+        : SelectedSource is null ? Text("RemoteSyncNoSources") : "";
+
+    public bool ShowLastFmNotice => IsActive
+        && SelectedSource is { Kind: RemoteSourceKind.Navidrome, Enabled: true }
+        && PlaybackEnabled
+        && lastFm.Status is { IsAuthenticated: true, Enabled: true };
+
+    public static string ConnectionSuffix(RemoteSourceKind kind, bool enabled) => ConnectionLabel("", kind, enabled);
+
+    public static string ConnectionLabel(string name, RemoteSourceKind kind, bool enabled)
+    {
+        string protocol = kind switch
+        {
+            RemoteSourceKind.FeiNiu => Text("MusicSourcesFeiNiu"),
+            RemoteSourceKind.Jellyfin => "Jellyfin",
+            RemoteSourceKind.Navidrome => "Navidrome",
+            _ => ""
+        };
+        return Format(enabled ? "RemoteSyncConnectionLabel" : "RemoteSyncDisabledConnectionLabel", name, protocol);
+    }
 
     public string StatusDescription
     {
         get
         {
             var status = CurrentStatus;
-            if (_running || _edits.ContainsKey(SourceId) || status?.IsBusy == true) return Text("FeiNiuSyncBusy");
-            if (!FavoritesEnabled && !PlaylistsEnabled && !PlaybackEnabled) return Text("FeiNiuSyncOff");
-            string description = status?.LastSuccessUtc is { } time && time > DateTime.MinValue
-                ? Format("FeiNiuSyncLastSuccess", time.ToLocalTime().ToString("g", CultureInfo.CurrentCulture))
-                : Text("FeiNiuSyncReady");
+            bool busy = _running || _edits.ContainsKey(SourceId) || status?.IsBusy == true;
+            bool enabled = FavoritesEnabled || PlaylistsEnabled || PlaybackEnabled;
+            string lastSuccess = status?.LastSuccessUtc is { } time && time > DateTime.MinValue
+                ? Format("RemoteSyncLastSuccess", time.ToLocalTime().ToString("g", CultureInfo.CurrentCulture)) : "";
+            string description = SelectedSource is { Enabled: false } ? Text("RemoteSyncConnectionDisabled")
+                : busy ? Text("RemoteSyncBusy") : !enabled ? Text("RemoteSyncOff")
+                : lastSuccess.Length == 0 ? Text("RemoteSyncReady") : "";
+            if (lastSuccess.Length != 0)
+                description = description.Length == 0 ? lastSuccess : description + " · " + lastSuccess;
             if (status is { } current)
             {
                 if (current.Pending != 0)
-                    description += " 路 " + Format("FeiNiuSyncPendingCount", current.Pending);
+                    description += " · " + Format("RemoteSyncPendingCount", current.Pending);
+                if (current.Conflicts != 0)
+                    description += " · " + Format("RemoteSyncConflictCount", current.Conflicts);
                 if (current.PlaybackPending != 0 || current.PlaybackUncertain != 0 || current.PlaybackUnsent != 0)
-                    description += " 路 " + Format("FeiNiuSyncPlaybackCounts", current.PlaybackPending,
+                    description += " · " + Format("RemoteSyncPlaybackCounts", current.PlaybackPending,
                         current.PlaybackUncertain, current.PlaybackUnsent);
             }
             return description;
@@ -128,8 +153,8 @@ public sealed partial class FeiNiuSyncViewModel(
         : CurrentStatus?.Problem is { Length: > 0 } problem ? ProblemText(problem) : "";
     public bool HasWarning => Warning.Length != 0;
 
-    public string SameNameDescription => !PlaylistsEnabled ? Text("FeiNiuSyncPlaylistDisabled")
-        : _sameNameResult.Length != 0 ? _sameNameResult : Text("FeiNiuSyncSameNameHelp");
+    public string SameNameDescription => !PlaylistsEnabled ? Text("RemoteSyncPlaylistDisabled")
+        : _sameNameResult.Length != 0 ? _sameNameResult : Text("RemoteSyncSameNameHelp");
 
     internal void Attach(DispatcherQueue dispatcher)
     {
@@ -141,6 +166,7 @@ public sealed partial class FeiNiuSyncViewModel(
         sync.Changed += OnStatusChanged;
         sources.SourcesChanged += OnSourcesChanged;
         lifecycle.Changed += OnLifecycleChanged;
+        lastFm.Changed += OnLastFmChanged;
         RequestSettings();
     }
 
@@ -150,6 +176,7 @@ public sealed partial class FeiNiuSyncViewModel(
         sync.Changed -= OnStatusChanged;
         sources.SourcesChanged -= OnSourcesChanged;
         lifecycle.Changed -= OnLifecycleChanged;
+        lastFm.Changed -= OnLastFmChanged;
         _panel = null;
         _dispatcher = null;
         _ready = false;
@@ -163,7 +190,13 @@ public sealed partial class FeiNiuSyncViewModel(
 
     private void OnSourcesChanged() => _dispatcher?.TryEnqueue(RequestSettings);
     private void OnLifecycleChanged(object? sender, EventArgs args) => _dispatcher?.TryEnqueue(RequestSettings);
-    private void OnStatusChanged(FeiNiuSyncStatus status) => _dispatcher?.TryEnqueue(() =>
+    private void OnLastFmChanged(LastFmStatus status) => _dispatcher?.TryEnqueue(() =>
+    {
+        if (IsActive && SelectedSource is { Kind: RemoteSourceKind.Navidrome, Enabled: true } && PlaybackEnabled)
+            OnPropertyChanged(nameof(ShowLastFmNotice));
+    });
+
+    private void OnStatusChanged(RemoteSyncStatus status) => _dispatcher?.TryEnqueue(() =>
     {
         if (!IsActive || status.SourceId != SourceId) return;
         NotifyState();
@@ -186,7 +219,8 @@ public sealed partial class FeiNiuSyncViewModel(
         await sync.GetSettingsForSourcesAsync(token);
         var available = await database.GetRemoteSourcesAsync();
         token.ThrowIfCancellationRequested();
-        available.RemoveAll(source => !source.Enabled || source.Kind != RemoteSourceKind.FeiNiu);
+        available.RemoveAll(static source => source.Kind is not
+            (RemoteSourceKind.FeiNiu or RemoteSourceKind.Jellyfin or RemoteSourceKind.Navidrome));
         var previous = _viewedSourceId;
         Connections = available.ToArray();
         _ready = true;
@@ -216,7 +250,7 @@ public sealed partial class FeiNiuSyncViewModel(
         _applyingSettings = true;
         try
         {
-            var settings = HasConnection ? sync.GetSettings(SourceId) : new FeiNiuSyncSettings();
+            var settings = HasConnection ? sync.GetSettings(SourceId) : new RemoteSyncSettings();
             _edits.TryGetValue(SourceId, out var edit);
             FavoritesEnabled = HasConnection && (edit?.Favorites ?? settings.FavoritesEnabled);
             PlaylistsEnabled = HasConnection && (edit?.Playlists ?? settings.PlaylistsEnabled);
@@ -256,11 +290,11 @@ public sealed partial class FeiNiuSyncViewModel(
         if (!ReferenceEquals(_edits.GetValueOrDefault(edit.SourceId), edit)) return;
         string error = "";
         try { await sync.ConfigureAsync(edit.SourceId, edit.Favorites, edit.Playlists, edit.Playback); }
-        catch (FeiNiuSyncException ex) { error = ProblemText(ex.Failure.ToString()); }
+        catch (RemoteSyncException ex) { error = ProblemText(ex.Failure.ToString()); }
         catch (Exception ex)
         {
-            logger.LogWarning("Saving FeiNiu sync settings failed ({ErrorType}).", ex.GetType().Name);
-            error = Text("FeiNiuSyncSetFailed");
+            logger.LogWarning("Saving media sync settings failed ({ErrorType}).", ex.GetType().Name);
+            error = Text("RemoteSyncSetFailed");
         }
         finally
         {
@@ -297,14 +331,14 @@ public sealed partial class FeiNiuSyncViewModel(
             token.ThrowIfCancellationRequested();
             if (SourceId != sourceId) return;
             _sameNameResult = result is { Paired: 0, AlreadyPaired: 0, NeedsChoice: 0, Skipped: 0 }
-                ? Text("FeiNiuSyncSameNameEmpty")
-                : Format("FeiNiuSyncSameNameResult", result.Paired, result.AlreadyPaired, result.NeedsChoice, result.Skipped);
+                ? Text("RemoteSyncSameNameEmpty")
+                : Format("RemoteSyncSameNameResult", result.Paired, result.AlreadyPaired, result.NeedsChoice, result.Skipped);
             if (result.AwaitingPermission > 0)
-                _sameNameResult += " " + Format("FeiNiuSyncSameNameAwaitingPermission", result.AwaitingPermission);
+                _sameNameResult += " " + Format("RemoteSyncSameNameAwaitingPermission", result.AwaitingPermission);
         });
     }
 
-    internal async Task<bool> PreparePlaylistManagerAsync(FeiNiuSyncIssueRow? row = null)
+    internal async Task<bool> PreparePlaylistManagerAsync(RemoteSyncIssueRow? row = null)
     {
         if (!CanManagePlaylists || row is not null && row.SourceId != SourceId) return false;
         _managerSourceId = SourceId;
@@ -385,8 +419,8 @@ public sealed partial class FeiNiuSyncViewModel(
         return duplicates;
     }
 
-    partial void OnLocalPlaylistChanged(FeiNiuLocalPlaylist? value) => ResetBinding();
-    partial void OnRemotePlaylistChanged(FeiNiuRemotePlaylist? value)
+    partial void OnLocalPlaylistChanged(RemoteLocalPlaylist? value) => ResetBinding();
+    partial void OnRemotePlaylistChanged(RemotePlaylistSummary? value)
     {
         OnPropertyChanged(nameof(BindingNameChoiceText));
         OnPropertyChanged(nameof(HasUnverifiedRemotePlaylist));
@@ -418,7 +452,7 @@ public sealed partial class FeiNiuSyncViewModel(
             var preview = await sync.PreviewPlaylistAsync(sourceId, local.Id, remote.Guid, token);
             token.ThrowIfCancellationRequested();
             if (_managerSourceId != sourceId || LocalPlaylist?.Id != local.Id || RemotePlaylist?.Guid != remote.Guid) return;
-            BindingPreview = Format("FeiNiuSyncBindingPreview", local.Name, FormatTracks(preview.LocalTracks), remote.Name,
+            BindingPreview = Format("RemoteSyncBindingPreview", local.Name, FormatTracks(preview.LocalTracks), remote.Name,
                 FormatTracks(preview.RemoteTracks));
         }, manager: true);
     }
@@ -435,11 +469,11 @@ public sealed partial class FeiNiuSyncViewModel(
     private Task DetachPlaylistAsync() => CanDetachPlaylist && LocalPlaylist is { } playlist
         ? ChangePlaylistAsync((id, token) => sync.DetachPlaylistAsync(id, playlist.Id, false, token)) : Task.CompletedTask;
 
-    internal FeiNiuPlaylistDeleteTarget? GetDeleteTarget() =>
+    internal RemotePlaylistDeleteTarget? GetDeleteTarget() =>
         CanDeleteBoth && LocalPlaylist is { RemoteGuid: { Length: > 0 } guid } local && _managerAccountKey is { } accountKey
             ? new(_managerSourceId, local.Id, local.Name, guid, accountKey) : null;
 
-    internal Task<bool> DeleteBothAsync(FeiNiuPlaylistDeleteTarget target) => target == GetDeleteTarget()
+    internal Task<bool> DeleteBothAsync(RemotePlaylistDeleteTarget target) => target == GetDeleteTarget()
         ? ChangePlaylistAsync((id, token) => sync.DeletePlaylistPairAsync(id, target.LocalId, target.RemoteGuid, target.AccountKey, token))
         : Task.FromResult(false);
 
@@ -476,18 +510,18 @@ public sealed partial class FeiNiuSyncViewModel(
                     var issues = await sync.GetIssuesAsync(sourceId, token);
                     if (token.IsCancellationRequested || SourceId != sourceId) continue;
                     _issuesReady = true;
-                    Issues = issues.Select(issue => new FeiNiuSyncIssueRow(sourceId, issue, IssueText(issue.Kind),
+                    Issues = issues.Select(issue => new RemoteSyncIssueRow(sourceId, issue, IssueText(issue.Kind),
                         IssueAction(issue))).ToArray();
                     NotifyState();
                 }
                 catch (OperationCanceledException) when (token.IsCancellationRequested) { }
                 catch (Exception ex)
                 {
-                    logger.LogWarning("Reading FeiNiu sync issues failed ({ErrorType}).", ex.GetType().Name);
+                    logger.LogWarning("Reading media sync issues failed ({ErrorType}).", ex.GetType().Name);
                     if (!token.IsCancellationRequested && SourceId == sourceId)
                     {
                         _issuesReady = true;
-                        _error = Text("FeiNiuSyncError");
+                        _error = Text("RemoteSyncError");
                         NotifyState();
                     }
                 }
@@ -496,20 +530,20 @@ public sealed partial class FeiNiuSyncViewModel(
         finally { _readingIssues = false; }
     }
 
-    internal async Task<IReadOnlyList<FeiNiuTrackChoice>?> GetTrackChoicesAsync(FeiNiuSyncIssueRow row)
+    internal async Task<IReadOnlyList<RemoteTrackChoice>?> GetTrackChoicesAsync(RemoteSyncIssueRow row)
     {
-        if (!CanEdit || row.SourceId != SourceId || row.Issue.SongId <= 0) return null;
-        IReadOnlyList<FeiNiuTrackChoice>? tracks = null;
+        if (!CanToggle || row.SourceId != SourceId || row.Issue.SongId <= 0) return null;
+        IReadOnlyList<RemoteTrackChoice>? tracks = null;
         bool loaded = await RunAsync(async token => tracks = await sync.GetTrackChoicesAsync(row.SourceId, row.Issue.SongId, token));
         return loaded && row.SourceId == SourceId ? tracks : null;
     }
 
-    internal Task ChooseTrackAsync(FeiNiuSyncIssueRow row, FeiNiuTrackChoice track) =>
-        CanEdit && row.SourceId == SourceId && row.Issue.SongId > 0
+    internal Task ChooseTrackAsync(RemoteSyncIssueRow row, RemoteTrackChoice track) =>
+        CanToggle && row.SourceId == SourceId && row.Issue.SongId > 0
             ? RunAsync(token => sync.ChooseTrackAsync(row.SourceId, row.Issue.SongId, track.Guid, token)) : Task.CompletedTask;
 
-    internal Task ResolveIssueAsync(FeiNiuSyncIssueRow row, FeiNiuIssueResolution resolution) =>
-        CanEdit && row.SourceId == SourceId
+    internal Task ResolveIssueAsync(RemoteSyncIssueRow row, RemoteIssueResolution resolution) =>
+        CanToggle && row.SourceId == SourceId
             ? RunAsync(token => sync.ResolveIssueAsync(row.SourceId, row.Issue.Id, resolution, token)) : Task.CompletedTask;
 
     private async Task<bool> RunAsync(Func<CancellationToken, Task> action, bool manager = false)
@@ -528,15 +562,15 @@ public sealed partial class FeiNiuSyncViewModel(
             return true;
         }
         catch (OperationCanceledException) when (token.IsCancellationRequested) { return false; }
-        catch (FeiNiuSyncException ex)
+        catch (RemoteSyncException ex)
         {
             if (!token.IsCancellationRequested) SetError(ProblemText(ex.Failure.ToString()), manager);
             return false;
         }
         catch (Exception ex)
         {
-            logger.LogWarning("FeiNiu sync settings operation failed ({ErrorType}).", ex.GetType().Name);
-            if (!token.IsCancellationRequested) SetError(Text("FeiNiuSyncError"), manager);
+            logger.LogWarning("Media sync settings operation failed ({ErrorType}).", ex.GetType().Name);
+            if (!token.IsCancellationRequested) SetError(Text("RemoteSyncError"), manager);
             return false;
         }
         finally
@@ -572,6 +606,7 @@ public sealed partial class FeiNiuSyncViewModel(
         OnPropertyChanged(nameof(CanDetachPlaylist));
         OnPropertyChanged(nameof(CanDeleteBoth));
         OnPropertyChanged(nameof(StatusDescription));
+        OnPropertyChanged(nameof(ShowLastFmNotice));
         OnPropertyChanged(nameof(SameNameDescription));
         OnPropertyChanged(nameof(Warning));
         OnPropertyChanged(nameof(HasWarning));
@@ -583,13 +618,14 @@ public sealed partial class FeiNiuSyncViewModel(
     }
 
     public static string LocalPlaylistName(string name, bool isBound, bool isPendingCreate) => isPendingCreate
-        ? Format("FeiNiuSyncPendingPlaylistName", name) : isBound ? Format("FeiNiuSyncBoundPlaylistName", name) : name;
+        ? Format("RemoteSyncPendingPlaylistName", name) : isBound ? Format("RemoteSyncBoundPlaylistName", name) : name;
 
     public static string RemotePlaylistName(string name, bool isBound, bool isOwned, bool isEditable, bool canPair)
     {
-        if (!canPair) return Format("FeiNiuSyncReadOnlyPlaylistName", name);
-        if (!isOwned || !isEditable) return Format("FeiNiuSyncRemotePlaylistPermissionPending", name);
-        return LocalPlaylistName(name, isBound, false);
+        if (!canPair) return Format("RemoteSyncReadOnlyPlaylistName", name);
+        if (!isEditable) return Format("RemoteSyncRemotePlaylistPermissionPending", name);
+        string label = LocalPlaylistName(name, isBound, false);
+        return isOwned ? label : Format("RemoteSyncSharedPlaylistName", label);
     }
 
     public static string PlaylistChoiceName(string name, string disambiguator) =>
@@ -602,42 +638,42 @@ public sealed partial class FeiNiuSyncViewModel(
         PlaylistChoiceName(RemotePlaylistName(name, isBound, isOwned, isEditable, canPair), disambiguator);
 
     private static string FormatTracks(IReadOnlyList<string> tracks) =>
-        tracks.Count == 0 ? Text("FeiNiuSyncNoTracks") : string.Join("\n",
-            tracks.Select(static title => title.Length == 0 ? Text("FeiNiuSyncUnavailableTrack") : title));
+        tracks.Count == 0 ? Text("RemoteSyncNoTracks") : string.Join("\n",
+            tracks.Select(static title => title.Length == 0 ? Text("RemoteSyncUnavailableTrack") : title));
 
     private static string ProblemText(string? problem) => Text(problem switch
     {
-        "Authentication" or "AuthenticationFailed" => "FeiNiuSyncAuthentication",
-        "Forbidden" => "FeiNiuSyncForbidden",
-        "AccountChanged" => "FeiNiuSyncAccountChanged",
-        "Connection" or "ConnectionFailed" => "FeiNiuSyncConnection",
-        "UnknownWriteOutcome" => "FeiNiuSyncUnknown",
-        "InvalidResponse" => "FeiNiuSyncInvalidResponse",
-        "Rejected" => "FeiNiuSyncRejected",
-        _ => "FeiNiuSyncError"
+        "Authentication" or "AuthenticationFailed" => "RemoteSyncAuthentication",
+        "Forbidden" => "RemoteSyncForbidden",
+        "AccountChanged" => "RemoteSyncAccountChanged",
+        "Connection" or "ConnectionFailed" => "RemoteSyncConnection",
+        "UnknownWriteOutcome" => "RemoteSyncUnknown",
+        "InvalidResponse" => "RemoteSyncInvalidResponse",
+        "Rejected" => "RemoteSyncRejected",
+        _ => "RemoteSyncError"
     });
 
     private static string IssueText(string kind) => Text(kind switch
     {
-        "SameName" => "FeiNiuSyncIssueSameName",
-        "TrackChoice" => "FeiNiuSyncIssueTrack",
-        "Rename" or "Member" => "FeiNiuSyncIssuePlaylist",
-        "Unavailable" => "FeiNiuSyncIssueMissing",
-        "Verification" => "FeiNiuSyncIssueVerification",
-        "Create" => "FeiNiuSyncIssueUnknownCreate",
-        "Delete" => "FeiNiuSyncIssueDelete",
-        "Favorite" => "FeiNiuSyncIssueFavorite",
-        "Playback" => "FeiNiuSyncIssueUnknownPlayback",
-        _ => "FeiNiuSyncIssueGeneric"
+        "SameName" => "RemoteSyncIssueSameName",
+        "TrackChoice" => "RemoteSyncIssueTrack",
+        "Rename" or "Member" => "RemoteSyncIssuePlaylist",
+        "Unavailable" => "RemoteSyncIssueMissing",
+        "Verification" => "RemoteSyncIssueVerification",
+        "Create" => "RemoteSyncIssueUnknownCreate",
+        "Delete" => "RemoteSyncIssueDelete",
+        "Favorite" => "RemoteSyncIssueFavorite",
+        "Playback" => "RemoteSyncIssueUnknownPlayback",
+        _ => "RemoteSyncIssueGeneric"
     });
 
-    private static string IssueAction(FeiNiuSyncIssue issue) => issue.Kind switch
+    private static string IssueAction(RemoteSyncIssue issue) => issue.Kind switch
     {
-        "SameName" => Text("FeiNiuSyncChoosePlaylists"),
-        "TrackChoice" => Text("FeiNiuSyncChooseTrackAction"),
-        "Unavailable" when issue.CanKeepLocal => Text("FeiNiuSyncKeepLocal"),
-        "Verification" when issue.CanKeepLocal => Text("FeiNiuSyncDetachPlaylist"),
-        _ when issue.CanKeepLocal || issue.CanUseRemote || issue.CanRetry => Text("FeiNiuSyncReviewIssue"),
+        "SameName" => Text("RemoteSyncChoosePlaylists"),
+        "TrackChoice" => Text("RemoteSyncChooseTrackAction"),
+        "Unavailable" when issue.CanKeepLocal => Text("RemoteSyncKeepLocal"),
+        "Verification" when issue.CanKeepLocal => Text("RemoteSyncDetachPlaylist"),
+        _ when issue.CanKeepLocal || issue.CanUseRemote || issue.CanRetry => Text("RemoteSyncReviewIssue"),
         _ => ""
     };
 

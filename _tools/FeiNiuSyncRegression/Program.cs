@@ -2,7 +2,7 @@ using Microsoft.Extensions.Logging.Abstractions;
 using SQLite;
 using WinUIMusicPlayer.Model;
 using WinUIMusicPlayer.Services;
-using WinUIMusicPlayer.Services.FeiNiuSync;
+using WinUIMusicPlayer.Services.RemoteSync;
 using WinUIMusicPlayer.Services.RemoteSources;
 
 string directory = args.Length == 0 ? Directory.CreateTempSubdirectory("feiniu-sync-regression-").FullName :
@@ -36,8 +36,7 @@ try
             CREATE TABLE IF NOT EXISTS Song(Id INTEGER PRIMARY KEY,Title TEXT,MergedIntoSongId INTEGER,IsFavorite INTEGER NOT NULL DEFAULT 0,
                 FavoriteOrder INTEGER NOT NULL DEFAULT 0,Revision INTEGER NOT NULL DEFAULT 0)
             """);
-        await FeiNiuSyncStore.InitializeAsync(sql);
-        await FeiNiuPlaybackStore.InitializeAsync(sql);
+        await RemoteSyncStore.InitializeAsync(sql, upgrading);
         if (interrupted++ == 0) throw new InvalidOperationException("injected startup interruption");
     }
     try
@@ -54,7 +53,7 @@ try
     }
     database = await LibraryDatabaseMigration.OpenAsync(directory, directory, Initialize,
         path => Check(path == backup, "interrupted upgrade reuses same backup"));
-    Check(await database.ExecuteScalarAsync<int>("PRAGMA user_version") == 11, "upgrade committed version");
+    Check(await database.ExecuteScalarAsync<int>("PRAGMA user_version") == 12, "upgrade committed version");
     await database.CloseAsync();
     database = await LibraryDatabaseMigration.OpenAsync(directory, directory, Initialize,
         _ => throw new Exception("Same-version restart produced a backup"));
@@ -76,16 +75,16 @@ try
     await database.InsertAsync(new RemoteTrack { MusicId = 13, SourceId = 1, Href = "cloud-loved" });
     var api = new RemoteFixture();
     api.Favorites.Add("cloud-loved");
-    api.Playlists.Add("existing-cloud", new(new("existing-cloud", "Cloud", true, true), ["cloud-loved", "uncataloged"]));
-    var service = new FeiNiuSyncService(new(database), new(), api, NullLogger<FeiNiuSyncService>.Instance);
+    api.Playlists.Add("existing-cloud", new(new("existing-cloud", "Cloud", true, true), [new("cloud-loved"), new("uncataloged")]));
+    var service = new RemoteSyncService(new(database), new(), api, NullLogger<RemoteSyncService>.Instance);
     await service.ConfigureAsync(1, true, true, false);
     await service.SyncNowAsync(1);
     await service.SyncNowAsync(1);
     Check(service.GetStatus(1).Problem is null, "first sync succeeded");
     Check(api.Favorites.SetEquals(["shared", "cloud-loved"]), "first favorites uses union of eligible songs");
     Check(await database.ExecuteScalarAsync<bool>("SELECT IsFavorite FROM Song WHERE Id=3"), "remote favorite joined local state");
-    Check(await FeiNiuTrackEligibility.ResolveMusicAsync(database, 1, 1, true, default) == "shared", "local FLAC resolves same group");
-    Check(await FeiNiuTrackEligibility.ResolveMusicAsync(database, 1, 2, true, default) is null, "identical labels and WebDAV do not qualify without the same Song and source");
+    Check(await RemoteTrackEligibility.ResolveMusicAsync(database, 1, 1, true, default) == "shared", "local FLAC resolves same group");
+    Check(await RemoteTrackEligibility.ResolveMusicAsync(database, 1, 2, true, default) is null, "identical labels and WebDAV do not qualify without the same Song and source");
     Check(await database.ExecuteScalarAsync<int>("SELECT COUNT(*) FROM PlayList") == 1, "first discovery keeps existing list unselected");
 
     api.Favorites.Remove("shared");
@@ -110,13 +109,13 @@ try
     await database.RunInTransactionAsync(db =>
     {
         int entry = db.ExecuteScalar<int>("SELECT Id FROM PlayListMusic WHERE PlayListId=10 AND SongId=1");
-        FeiNiuSyncStore.RecordPlaylistRemoval(db, 10, entry);
+        RemoteSyncStore.RecordPlaylistRemoval(db, 10, entry);
         db.Execute("DELETE FROM PlayListMusic WHERE Id=?", entry);
-        FeiNiuSyncStore.AdvanceRevision(db);
+        RemoteSyncStore.AdvanceRevision(db);
     });
     await service.SyncNowAsync(1);
     await service.SyncNowAsync(1);
-    Check(api.RemoveCalls == 1 && api.Playlists["created-1"].TrackGuids.Count == 0, "confirmed actual member removal propagates");
+    Check(api.RemoveCalls == 1 && api.Playlists["created-1"].Entries.Count == 0, "confirmed actual member removal propagates");
     Check(await database.ExecuteScalarAsync<int>("SELECT COUNT(*) FROM PlayListMusic WHERE PlayListId=10") == 1, "local-only entry retained");
 
     await database.ExecuteAsync("INSERT INTO Music(Id,SongId,SourceId,Title) VALUES(14,2,1,'newly indexed same Song')");
@@ -131,9 +130,9 @@ try
     await database.InsertAsync(concurrentEntry);
     api.AfterTrackWrite = () => database.RunInTransactionAsync(db =>
     {
-        FeiNiuSyncStore.RecordPlaylistRemoval(db, 10, concurrentEntry.Id);
+        RemoteSyncStore.RecordPlaylistRemoval(db, 10, concurrentEntry.Id);
         db.Execute("DELETE FROM PlayListMusic WHERE Id=?", concurrentEntry.Id);
-        FeiNiuSyncStore.AdvanceRevision(db);
+        RemoteSyncStore.AdvanceRevision(db);
     });
     await service.SyncNowAsync(1);
     await service.SyncNowAsync(1);
@@ -144,14 +143,14 @@ try
     await database.RunInTransactionAsync(db =>
     {
         int entry = db.ExecuteScalar<int>("SELECT Id FROM PlayListMusic WHERE PlayListId=10 AND SongId=2");
-        FeiNiuSyncStore.RecordPlaylistRemoval(db, 10, entry);
+        RemoteSyncStore.RecordPlaylistRemoval(db, 10, entry);
         db.Execute("DELETE FROM PlayListMusic WHERE Id=?", entry);
-        FeiNiuSyncStore.AdvanceRevision(db);
+        RemoteSyncStore.AdvanceRevision(db);
     });
     api.AfterTrackWrite = () => database.RunInTransactionAsync(db =>
     {
         db.Insert(new PlayListMusic { PlayListId = 10, MusicId = 14, SongId = 2, Order = 6 });
-        FeiNiuSyncStore.AdvanceRevision(db);
+        RemoteSyncStore.AdvanceRevision(db);
     });
     await service.SyncNowAsync(1);
     await service.SyncNowAsync(1);
@@ -170,7 +169,7 @@ try
     await service.SyncNowAsync(1);
     var unavailable = (await service.GetIssuesAsync(1)).Single(issue => issue.Kind == "Unavailable" && issue.LocalPlaylistId == cloud.Id);
     Check(!unavailable.CanUseRemote, "visibility is not a local deletion command");
-    await service.ResolveIssueAsync(1, unavailable.Id, FeiNiuIssueResolution.UseRemote);
+    await service.ResolveIssueAsync(1, unavailable.Id, RemoteIssueResolution.UseRemote);
     Check(await database.ExecuteScalarAsync<int>("SELECT COUNT(*) FROM PlayListMusic WHERE PlayListId=?", cloud.Id) == 2,
         "invisible remote playlist preserves local members even if an invalid resolution is requested");
     api.Playlists["existing-cloud"] = cloudSnapshot;
@@ -198,7 +197,7 @@ try
     await service.SyncNowAsync(1);
     Check(api.TrackWriteCalls == previousWrites + 1 && (await service.GetIssuesAsync(1)).Any(issue => issue.Kind == "Member"),
         "stale membership read after an ambiguous POST never triggers non-idempotent auto replay");
-    api.Playlists["created-1"] = api.Playlists["created-1"] with { TrackGuids = ["arrived-later", "cloud-loved"] };
+    api.Playlists["created-1"] = api.Playlists["created-1"] with { Entries = [new("arrived-later"), new("cloud-loved")] };
     await service.SyncNowAsync(1);
     Check(api.TrackWriteCalls == previousWrites + 1 && !(await service.GetIssuesAsync(1)).Any(issue => issue.Kind == "Member"),
         "late confirmed state settles the durable attempted member");
@@ -218,7 +217,7 @@ try
     api.Playlists["created-1"] = ownedBeforeDenial with
     {
         Playlist = ownedBeforeDenial.Playlist with { Owned = false, CanEdit = false, WriteDenied = true },
-        TrackGuids = []
+        Entries = []
     };
     await service.SyncNowAsync(1);
     Check((await database.FindAsync<PlayListMusic>(delayedEntry.Id)) is not null && api.TrackWriteCalls == previousWrites + 1,
@@ -228,11 +227,11 @@ try
     await service.DetachPlaylistAsync(1, 10, false);
     api.Playlists["rebound-cloud"] = new(new("rebound-cloud", "Rebound", true, true), []);
     await service.BindPlaylistAsync(1, 10, "rebound-cloud", "Rebound");
-    Check(await database.ExecuteScalarAsync<int>("SELECT CreatedRemotely FROM FeiNiuPlaylistBinding WHERE LocalId=10") == 0,
+    Check(await database.ExecuteScalarAsync<int>("SELECT CreatedRemotely FROM RemoteSyncPlaylistBinding WHERE LocalId=10") == 0,
         "rebinding to different GUID clears creation evidence");
     api.Playlists["rebound-cloud"] = new(new("rebound-cloud", "Rebound", false, false), []);
     await service.SyncNowAsync(1);
-    Check(api.Playlists["rebound-cloud"].TrackGuids.Count == 0, "rebound unknown ACL cannot inherit previous write rights");
+    Check(api.Playlists["rebound-cloud"].Entries.Count == 0, "rebound unknown ACL cannot inherit previous write rights");
 
     await SameNameChecks.RunAsync(database, service, api);
     await MultiSourceChecks.RunAsync(directory, Initialize);
@@ -241,7 +240,7 @@ try
     await MissingFavoriteDoesNotBlockOthersAsync(database, service, api);
 
     int existingWrites = api.FavoriteWrites;
-    api.Identity = new("server", "other-user");
+    api.Identity = new(RemoteSourceKind.FeiNiu, "server", "other-user");
     await service.SyncNowAsync(1);
     Check(service.GetStatus(1).Problem == "AccountChanged" && api.FavoriteWrites == existingWrites, "account change fences writes");
     await service.StopAsync();
@@ -253,7 +252,7 @@ finally
     Directory.Delete(directory, recursive: true);
 }
 
-static async Task DeleteConfirmationChecksAsync(SQLiteAsyncConnection database, FeiNiuSyncService service, RemoteFixture api)
+static async Task DeleteConfirmationChecksAsync(SQLiteAsyncConnection database, RemoteSyncService service, RemoteFixture api)
 {
     var local = new PlayList { Name = "confirmed target" };
     await database.InsertAsync(local);
@@ -272,13 +271,13 @@ static async Task DeleteConfirmationChecksAsync(SQLiteAsyncConnection database, 
         await service.DeletePlaylistPairAsync(1, local.Id, "original-target", initial.AccountKey);
         throw new InvalidOperationException("A stale dialog accepted deletion after rebinding");
     }
-    catch (FeiNiuSyncException error) when (error.Failure == FeiNiuSyncFailure.NotFound) { }
+    catch (RemoteSyncException error) when (error.Failure == RemoteSyncFailure.NotFound) { }
     try
     {
-        await service.DeletePlaylistPairAsync(1, local.Id, "new-target", new FeiNiuIdentity("server", "another-user").AccountKey);
+        await service.DeletePlaylistPairAsync(1, local.Id, "new-target", new RemoteAccountIdentity(RemoteSourceKind.FeiNiu, "server", "another-user").AccountKey);
         throw new InvalidOperationException("A stale dialog accepted deletion with another account");
     }
-    catch (FeiNiuSyncException error) when (error.Failure == FeiNiuSyncFailure.AccountChanged) { }
+    catch (RemoteSyncException error) when (error.Failure == RemoteSyncFailure.AccountChanged) { }
     await service.SyncNowAsync(1);
     Check(api.Playlists.ContainsKey("original-target") && api.Playlists.ContainsKey("new-target") &&
         await database.FindAsync<PlayList>(local.Id) is not null, "stale confirmation leaves both remote tracks and the local playlist untouched");
@@ -289,7 +288,7 @@ static async Task DeleteConfirmationChecksAsync(SQLiteAsyncConnection database, 
         await database.FindAsync<PlayList>(local.Id) is null, "unchanged explicit confirmation deletes only the confirmed pair");
 }
 
-static async Task MissingFavoriteDoesNotBlockOthersAsync(SQLiteAsyncConnection database, FeiNiuSyncService service, RemoteFixture api)
+static async Task MissingFavoriteDoesNotBlockOthersAsync(SQLiteAsyncConnection database, RemoteSyncService service, RemoteFixture api)
 {
     await database.RunInTransactionAsync(db =>
     {
@@ -305,7 +304,7 @@ static async Task MissingFavoriteDoesNotBlockOthersAsync(SQLiteAsyncConnection d
     Check(issue.CanRetry && await database.ExecuteScalarAsync<bool>("SELECT IsFavorite FROM Song WHERE Id=2001"),
         "a favorite whose remote track is missing remains locally liked with explicit retry");
     api.MissingFavoriteTarget = null;
-    await service.ResolveIssueAsync(1, issue.Id, FeiNiuIssueResolution.Retry);
+    await service.ResolveIssueAsync(1, issue.Id, RemoteIssueResolution.Retry);
     await service.SyncNowAsync(1);
     Check(api.Favorites.Contains("first-missing"), "the durable favorite can be retried after catalog recovery");
 }

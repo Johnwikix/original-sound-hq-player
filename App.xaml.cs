@@ -90,7 +90,7 @@ namespace WinUIMusicPlayer
                  services.AddSingleton(sp => new WinUIMusicPlayer.Services.LastFm.LastFmFavoriteStore(
                      sp.GetRequiredService<MusicDatabaseService>().GetDbConnection,
                      new System.Collections.Generic.HashSet<string>(AppData.UnknownArtists) { ToolUtils.GetString("UnknownArtist") },
-                     static (db, change) => FeiNiuSyncStore.RecordFavoriteEdit(db, change.MusicId, change.Loved)));
+                     static (db, change) => RemoteSyncStore.RecordFavoriteEdit(db, change.MusicId, change.Loved)));
                  services.AddSingleton<WinUIMusicPlayer.Services.LastFm.LastFmService>();
                  services.AddSingleton<WinUIMusicPlayer.Services.LastFm.LastFmPlaybackBridge>();
                  services.AddSingleton<WinUIMusicPlayer.Services.LastFm.ILastFmHistorySource>(sp =>
@@ -102,12 +102,12 @@ namespace WinUIMusicPlayer
                  services.AddSingleton<WinUIMusicPlayer.Services.WebDav.WebDavTransport>();
                  services.AddSingleton<WinUIMusicPlayer.Services.WebDav.RemoteAudioCache>();
                  services.AddSingleton<WebDavLibraryService>();
-                 services.AddSingleton<WinUIMusicPlayer.Services.RemoteSources.IFeiNiuSyncApi, WinUIMusicPlayer.Services.RemoteSources.FeiNiuSyncApi>();
-                 services.AddSingleton(sp => new FeiNiuSyncService(sp.GetRequiredService<MusicDatabaseService>(),
-                     sp.GetRequiredService<WebDavLibraryService>(), sp.GetRequiredService<WinUIMusicPlayer.Services.RemoteSources.IFeiNiuSyncApi>(),
-                     sp.GetRequiredService<ILogger<FeiNiuSyncService>>()));
-                 services.AddSingleton<WinUIMusicPlayer.Services.FeiNiuSync.FeiNiuPlaybackBridge>();
-                 services.AddSingleton<FeiNiuSyncViewModel>();
+                 services.AddSingleton<WinUIMusicPlayer.Services.RemoteSources.IRemoteSyncApi, WinUIMusicPlayer.Services.RemoteSources.RemoteSyncApi>();
+                 services.AddSingleton(sp => new RemoteSyncService(sp.GetRequiredService<MusicDatabaseService>(),
+                     sp.GetRequiredService<WebDavLibraryService>(), sp.GetRequiredService<WinUIMusicPlayer.Services.RemoteSources.IRemoteSyncApi>(),
+                     sp.GetRequiredService<ILogger<RemoteSyncService>>()));
+                 services.AddSingleton<WinUIMusicPlayer.Services.RemoteSync.RemotePlaybackBridge>();
+                 services.AddSingleton<RemoteSyncViewModel>();
                  services.AddSingleton<WebDavSourcesViewModel>();
                  services.AddSingleton<RemotePlaybackService>();
                  services.AddSingleton<ApplicationTasks>();

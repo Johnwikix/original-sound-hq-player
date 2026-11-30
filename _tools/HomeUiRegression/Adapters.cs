@@ -34,7 +34,7 @@ internal sealed class FixtureLogger<T> : ILogger<T>
 }
 namespace WinUIMusicPlayer.Model
 {
-    public enum PlaylistCreationOrigin { Local, FeiNiu }
+    public enum PlaylistCreationOrigin { Local, FeiNiu, Jellyfin, Navidrome }
     public sealed class PlayList
     {
         public int Id { get; set; }

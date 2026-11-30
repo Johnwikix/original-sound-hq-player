@@ -220,6 +220,7 @@ sealed class DelayedVault : ILastFmCredentialVault
 sealed class ApiServer : IAsyncDisposable
 {
     private readonly TcpListener _listener = new(IPAddress.Loopback, 0);
+    private readonly CancellationTokenSource _accepting = new();
     private readonly Task _loop;
     private readonly List<Task> _requests = [];
     public Uri Endpoint { get; }
@@ -248,8 +249,12 @@ sealed class ApiServer : IAsyncDisposable
     }
     private async Task LoopAsync()
     {
-        try { while (true) _requests.Add(HandleAsync(await _listener.AcceptTcpClientAsync())); }
-        catch (Exception ex) when (ex is SocketException or ObjectDisposedException) { }
+        try
+        {
+            while (!_accepting.IsCancellationRequested)
+                _requests.Add(HandleAsync(await _listener.AcceptTcpClientAsync(_accepting.Token)));
+        }
+        catch (OperationCanceledException) when (_accepting.IsCancellationRequested) { }
     }
     private async Task HandleAsync(TcpClient connection)
     {
@@ -344,8 +349,13 @@ sealed class ApiServer : IAsyncDisposable
     {
         ReleaseNowPlaying.TrySetResult();
         ReleaseRecent.TrySetResult();
-        _listener.Stop();
-        await _loop;
+        _accepting.Cancel();
+        try { await _loop; }
+        finally
+        {
+            _listener.Stop();
+            _accepting.Dispose();
+        }
         await Task.WhenAll(_requests);
     }
 }

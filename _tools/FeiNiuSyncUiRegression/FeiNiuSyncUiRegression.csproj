@@ -14,15 +14,18 @@
     <DefineConstants>$(DefineConstants);DISABLE_XAML_GENERATED_MAIN</DefineConstants>
   </PropertyGroup>
   <ItemGroup>
-    <Page Include="../../View/SubView/Settings/FeiNiuSyncSettingsControl.xaml" Link="Views/FeiNiuSyncSettingsControl.xaml" />
-    <Page Include="../../View/SubView/Settings/FeiNiuPlaylistSettingsDialogContent.xaml" Link="Views/FeiNiuPlaylistSettingsDialogContent.xaml" />
-    <Compile Include="../../View/SubView/Settings/FeiNiuSyncSettingsControl.xaml.cs;../../View/SubView/Settings/FeiNiuPlaylistSettingsDialogContent.xaml.cs" />
-    <Compile Include="../../ViewModel/Pages/FeiNiuSyncViewModel.cs;../../Utils/PlaylistPresentation.cs" />
+    <Page Include="../../View/SubView/Settings/RemoteSyncSettingsControl.xaml" Link="Views/RemoteSyncSettingsControl.xaml" />
+    <Page Include="../../View/SubView/Settings/RemotePlaylistSettingsDialogContent.xaml" Link="Views/RemotePlaylistSettingsDialogContent.xaml" />
+    <Compile Include="../../View/SubView/Settings/RemoteSyncSettingsControl.xaml.cs;../../View/SubView/Settings/RemotePlaylistSettingsDialogContent.xaml.cs" />
+    <Compile Include="../../ViewModel/Pages/RemoteSyncViewModel.cs;../../Utils/PlaylistPresentation.cs" />
     <Page Include="../../View/SubView/Settings/SyncSettingsControl.xaml" Link="Views/SyncSettingsControl.xaml" />
     <Page Include="../../View/SubView/Settings/LastFmSettingsControl.xaml" Link="Views/LastFmSettingsControl.xaml" />
     <Compile Include="../../View/SubView/Settings/SyncSettingsControl.xaml.cs;../../View/SubView/Settings/LastFmSettingsControl.xaml.cs" />
     <Page Include="../../Style/SettingsStyle.xaml" Link="Style/SettingsStyle.xaml" />
+    <Compile Include="../../Extensions/MenuFlyoutExtensions.cs;../../Model/MenuModel.cs" />
+    <None Include="../../Strings/en/Resources.resw" Link="Fixtures/EnglishResources.resw" CopyToOutputDirectory="Always" />
     <None Include="../../Strings/zh-CN/Resources.resw" Link="Fixtures/CombinedResources.resw" CopyToOutputDirectory="Always" />
+    <PackageReference Include="ZLinq" Version="1.6.1" />
     <PackageReference Include="Microsoft.WindowsAppSDK" Version="2.7.0" />
     <PackageReference Include="Microsoft.Windows.CsWinRT" Version="2.3.2-prerelease.261026.1-nogcpressure" />
     <PackageReference Include="CommunityToolkit.WinUI.Controls.Primitives" Version="8.2.251219" />

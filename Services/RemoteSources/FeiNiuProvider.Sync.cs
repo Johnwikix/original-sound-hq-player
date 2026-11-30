@@ -10,56 +10,66 @@ using System.Text.Json.Serialization;
 using System.Text.Json.Serialization.Metadata;
 using System.Threading;
 using System.Threading.Tasks;
+using WinUIMusicPlayer.Model;
 using WinUIMusicPlayer.Services.WebDav;
 
 namespace WinUIMusicPlayer.Services.RemoteSources;
 
-internal sealed partial class FeiNiuProvider
+internal sealed partial class FeiNiuProvider : IRemoteSyncProvider
 {
-    internal Task<FeiNiuIdentity> ReadSyncIdentityAsync(CatalogSession session, CancellationToken token) =>
+    internal static RemoteSyncCapabilities SyncCapabilities { get; } = new(
+        32, RequiresFavoriteDoubleRead: true, SupportsUnverifiedPlaylistAdd: true, RemotePlaylistRemoveMode.ByTrackId,
+        RemotePlaybackTriggerMode.FirstProgress, PlaybackDispatchWindowMs: 45_000, SupportsNowPlaying: false,
+        SupportsHistoricalPlayback: false);
+
+    public RemoteSyncCapabilities Capabilities => SyncCapabilities;
+
+    public RemoteSyncException ClassifyConnectionFailure(WebDavException error) => ClassifySyncFailure(error, dispatchedWrite: false);
+
+    public Task<RemoteAccountIdentity> ReadSyncIdentityAsync(CatalogSession session, CancellationToken token) =>
         WithSyncSessionAsync((FeiNiuSession)session, (root, cookie) => VerifySyncIdentityAsync((FeiNiuSession)session, cookie, token), token);
 
-    internal Task<IReadOnlySet<string>> ReadFavoritesAsync(CatalogSession session, CancellationToken token, string? expectedAccountKey = null) =>
+    public Task<IReadOnlySet<string>> ReadFavoritesAsync(CatalogSession session, CancellationToken token, string? expectedAccountKey = null) =>
         WithVerifiedReadAsync<IReadOnlySet<string>>((FeiNiuSession)session, expectedAccountKey, async (root, cookie, identity) =>
         {
             const string path = "favorite-track/list";
             var tracks = await ReadTrackPagesAsync(root, cookie, path, token).ConfigureAwait(false);
             var unique = new HashSet<string>(tracks, StringComparer.Ordinal);
-            if (unique.Count != tracks.Count) throw new FeiNiuSyncException(FeiNiuSyncFailure.InvalidResponse);
+            if (unique.Count != tracks.Count) throw new RemoteSyncException(RemoteSyncFailure.InvalidResponse);
             if (tracks.Count > PageSize)
             {
                 var repeated = await ReadTrackPagesAsync(root, cookie, path, token).ConfigureAwait(false);
                 if (repeated.Count != tracks.Count || !unique.SetEquals(repeated))
-                    throw new FeiNiuSyncException(FeiNiuSyncFailure.InvalidResponse);
+                    throw new RemoteSyncException(RemoteSyncFailure.InvalidResponse);
             }
             return unique;
         }, token);
 
-    internal Task SetFavoriteAsync(CatalogSession session, string expectedAccountKey, string guid, bool favorite,
+    public Task SetFavoriteAsync(CatalogSession session, string expectedAccountKey, string guid, bool favorite,
         CancellationToken token) => WithVerifiedWriteAsync(session, expectedAccountKey, (root, cookie, identity) =>
         WriteSyncJsonAsync(root, cookie, favorite ? "favorite-track/create" : "favorite-track/delete",
             new FeiNiuTrackReference(RequireSyncId(guid)), FeiNiuJsonContext.Wire.FeiNiuTrackReference, static _ => true, token), token);
 
-    internal Task<IReadOnlyList<FeiNiuPlaylist>> ReadPlaylistsAsync(CatalogSession session, CancellationToken token, string? expectedAccountKey = null) =>
-        WithVerifiedReadAsync<IReadOnlyList<FeiNiuPlaylist>>((FeiNiuSession)session, expectedAccountKey, async (root, cookie, identity) =>
+    public Task<IReadOnlyList<RemotePlaylist>> ReadPlaylistsAsync(CatalogSession session, CancellationToken token, string? expectedAccountKey = null) =>
+        WithVerifiedReadAsync<IReadOnlyList<RemotePlaylist>>((FeiNiuSession)session, expectedAccountKey, async (root, cookie, identity) =>
         {
             return await ReadSyncDataAsync(Request(root, "playlist/list", cookie), data =>
             {
                 var (list, total) = ReadSyncPage(data);
-                if (list.Count != total) throw new FeiNiuSyncException(FeiNiuSyncFailure.InvalidResponse);
-                var playlists = new List<FeiNiuPlaylist>(total);
+                if (list.Count != total) throw new RemoteSyncException(RemoteSyncFailure.InvalidResponse);
+                var playlists = new List<RemotePlaylist>(total);
                 var ids = new HashSet<string>(StringComparer.Ordinal);
                 foreach (var item in list)
                 {
                     var parsed = ParseSyncPlaylist(item, identity.UserGuid);
-                    if (!ids.Add(parsed.Playlist.Guid)) throw new FeiNiuSyncException(FeiNiuSyncFailure.InvalidResponse);
+                    if (!ids.Add(parsed.Playlist.Guid)) throw new RemoteSyncException(RemoteSyncFailure.InvalidResponse);
                     playlists.Add(parsed.Playlist);
                 }
                 return playlists;
             }, token).ConfigureAwait(false);
         }, token);
 
-    internal Task<FeiNiuPlaylistSnapshot> ReadPlaylistAsync(CatalogSession session, string guid, CancellationToken token,
+    public Task<RemotePlaylistSnapshot> ReadPlaylistAsync(CatalogSession session, string guid, CancellationToken token,
         string? expectedAccountKey = null) => WithVerifiedReadAsync((FeiNiuSession)session, expectedAccountKey, async (root, cookie, identity) =>
         {
             string userGuid = identity.UserGuid;
@@ -70,15 +80,15 @@ internal sealed partial class FeiNiuProvider
             {
                 var repeated = await ReadTrackPagesAsync(root, cookie, path, token).ConfigureAwait(false);
                 if (!tracks.SequenceEqual(repeated, StringComparer.Ordinal))
-                    throw new FeiNiuSyncException(FeiNiuSyncFailure.InvalidResponse);
+                    throw new RemoteSyncException(RemoteSyncFailure.InvalidResponse);
             }
             var after = await ReadPlaylistDetailAsync(root, cookie, guid, userGuid, token).ConfigureAwait(false);
             if (before != after || (after.TrackCount is int count && count != tracks.Count))
-                throw new FeiNiuSyncException(FeiNiuSyncFailure.InvalidResponse);
-            return new FeiNiuPlaylistSnapshot(after.Playlist, tracks);
+                throw new RemoteSyncException(RemoteSyncFailure.InvalidResponse);
+            return new RemotePlaylistSnapshot(after.Playlist, tracks.ConvertAll(static id => new RemotePlaylistTrackEntry(id)));
         }, token);
 
-    internal Task<string> CreatePlaylistAsync(CatalogSession session, string expectedAccountKey, string name, CancellationToken token)
+    public Task<string> CreatePlaylistAsync(CatalogSession session, string expectedAccountKey, string name, CancellationToken token)
     {
         name = RequirePlaylistName(name);
         string? cover = null;
@@ -90,52 +100,56 @@ internal sealed partial class FeiNiuProvider
         }, token);
     }
 
-    internal Task RenamePlaylistAsync(CatalogSession session, string expectedAccountKey, string guid, string name,
+    public Task RenamePlaylistAsync(CatalogSession session, string expectedAccountKey, string guid, string name,
         CancellationToken token, bool provenCreatedByAccount) =>
         WithEditablePlaylistAsync(session, expectedAccountKey, guid, provenCreatedByAccount, (root, cookie, playlist) =>
             WriteSyncJsonAsync(root, cookie, "playlist/edit", new FeiNiuPlaylistEdit(guid, RequirePlaylistName(name), playlist.CoverId),
                 FeiNiuJsonContext.Wire.FeiNiuPlaylistEdit, static _ => true, token), token);
 
-    internal Task SetPlaylistTrackAsync(CatalogSession session, string expectedAccountKey, string playlistGuid, string trackGuid,
-        bool included, CancellationToken token, bool provenCreatedByAccount, bool allowUnverifiedAdd = false) =>
-        WithEditablePlaylistAsync(session, expectedAccountKey, playlistGuid, provenCreatedByAccount, (root, cookie, _) =>
-            WriteSyncJsonAsync(root, cookie, included ? "playlist/add-track" : "playlist/remove-track",
-                new FeiNiuPlaylistTracks(playlistGuid, [RequireSyncId(trackGuid)]), FeiNiuJsonContext.Wire.FeiNiuPlaylistTracks,
-                static _ => true, token), token, included && allowUnverifiedAdd);
+    public Task SetPlaylistTrackAsync(CatalogSession session, string expectedAccountKey, string playlistGuid,
+        RemotePlaylistTrackMutation mutation, CancellationToken token) =>
+        WithEditablePlaylistAsync(session, expectedAccountKey, playlistGuid, mutation.ProvenCreatedByAccount, (root, cookie, _) =>
+            WriteSyncJsonAsync(root, cookie, mutation.Included ? "playlist/add-track" : "playlist/remove-track",
+                new FeiNiuPlaylistTracks(playlistGuid, [RequireSyncId(mutation.TrackGuid)]), FeiNiuJsonContext.Wire.FeiNiuPlaylistTracks,
+                static _ => true, token), token, mutation.Included && mutation.AllowUnverifiedAdd);
 
-    internal Task DeletePlaylistAsync(CatalogSession session, string expectedAccountKey, string guid, CancellationToken token,
+    public Task DeletePlaylistAsync(CatalogSession session, string expectedAccountKey, string guid, CancellationToken token,
         bool provenCreatedByAccount) => WithEditablePlaylistAsync(session, expectedAccountKey, guid, provenCreatedByAccount,
-        (root, cookie, _) => WriteSyncJsonAsync(root, cookie, "playlist/delete", new FeiNiuPlaylistReference(guid),
-            FeiNiuJsonContext.Wire.FeiNiuPlaylistReference, static _ => true, token), token);
+        (root, cookie, playlist) =>
+        {
+            if (!playlist.CanDelete) throw new RemoteSyncException(RemoteSyncFailure.Forbidden);
+            return WriteSyncJsonAsync(root, cookie, "playlist/delete", new FeiNiuPlaylistReference(guid),
+                FeiNiuJsonContext.Wire.FeiNiuPlaylistReference, static _ => true, token);
+        }, token);
 
-    internal Task<IReadOnlyList<FeiNiuPlayHistoryEntry>> ReadPlayHistoryAsync(CatalogSession session, CancellationToken token,
+    public Task<IReadOnlyList<RemotePlayHistoryEntry>> ReadPlayHistoryAsync(CatalogSession session, CancellationToken token,
         string? expectedAccountKey = null) => WithVerifiedReadAsync((FeiNiuSession)session, expectedAccountKey, (root, cookie, identity) =>
-            ReadSyncDataAsync<IReadOnlyList<FeiNiuPlayHistoryEntry>>(Request(root, "play-history/list?page=1&size=100", cookie), data =>
+            ReadSyncDataAsync<IReadOnlyList<RemotePlayHistoryEntry>>(Request(root, "play-history/list?page=1&size=100", cookie), data =>
             {
                 var (list, _) = ReadSyncPage(data);
-                var entries = new List<FeiNiuPlayHistoryEntry>(list.Count);
+                var entries = new List<RemotePlayHistoryEntry>(list.Count);
                 foreach (var item in list) entries.Add(new(RequireSyncId(item.Text("guid")), Numeric(item, "lastPlayedAt")));
                 return entries;
             }, token), token);
 
-    internal Task ReportPlaybackAsync(CatalogSession session, string expectedAccountKey, string trackGuid, long occurredAt,
+    public Task ReportPlaybackAsync(CatalogSession session, string expectedAccountKey, RemotePlaybackReport report,
         CancellationToken token) => WithVerifiedWriteAsync(session, expectedAccountKey, (root, cookie, identity) =>
-        WriteSyncJsonAsync(root, cookie, "event/report", new FeiNiuEvents([new("track_play", occurredAt, new(RequireSyncId(trackGuid)))]),
+        WriteSyncJsonAsync(root, cookie, "event/report", new FeiNiuEvents([new("track_play", report.OccurredAt, new(RequireSyncId(report.TrackGuid)))]),
             FeiNiuJsonContext.Wire.FeiNiuEvents, static _ => true, token), token);
 
     private Task<T> WithEditablePlaylistAsync<T>(CatalogSession session, string expectedAccountKey, string guid,
-        bool provenCreatedByAccount, Func<Uri, string, FeiNiuPlaylist, Task<T>> write, CancellationToken token,
+        bool provenCreatedByAccount, Func<Uri, string, RemotePlaylist, Task<T>> write, CancellationToken token,
         bool allowUnverifiedAdd = false) =>
         WithVerifiedWriteAsync(session, expectedAccountKey, async (root, cookie, identity) =>
         {
             var detail = await ReadPlaylistDetailAsync(root, cookie, guid, identity.UserGuid, token).ConfigureAwait(false);
             if (detail.Playlist.WriteDenied || (!detail.Playlist.CanEdit && !provenCreatedByAccount && !allowUnverifiedAdd))
-                throw new FeiNiuSyncException(FeiNiuSyncFailure.Forbidden);
+                throw new RemoteSyncException(RemoteSyncFailure.Forbidden);
             return await write(root, cookie, detail.Playlist).ConfigureAwait(false);
         }, token);
 
     private Task<T> WithVerifiedWriteAsync<T>(CatalogSession session, string expectedAccountKey,
-        Func<Uri, string, FeiNiuIdentity, Task<T>> write, CancellationToken token) =>
+        Func<Uri, string, RemoteAccountIdentity, Task<T>> write, CancellationToken token) =>
         WithSyncSessionAsync((FeiNiuSession)session, async (root, cookie) =>
         {
             var identity = await VerifySyncIdentityAsync((FeiNiuSession)session, cookie, token).ConfigureAwait(false);
@@ -144,7 +158,7 @@ internal sealed partial class FeiNiuProvider
         }, token);
 
     private Task<T> WithVerifiedReadAsync<T>(FeiNiuSession session, string? expectedAccountKey,
-        Func<Uri, string, FeiNiuIdentity, Task<T>> read, CancellationToken token) =>
+        Func<Uri, string, RemoteAccountIdentity, Task<T>> read, CancellationToken token) =>
         WithSyncSessionAsync(session, async (root, cookie) =>
         {
             var last = session.VerifiedAccount;
@@ -154,10 +168,10 @@ internal sealed partial class FeiNiuProvider
             return await read(root, cookie, identity).ConfigureAwait(false);
         }, token);
 
-    private static void RequireSyncAccount(string expectedAccountKey, FeiNiuIdentity identity)
+    private static void RequireSyncAccount(string expectedAccountKey, RemoteAccountIdentity identity)
     {
         if (!string.Equals(expectedAccountKey, identity.AccountKey, StringComparison.Ordinal))
-            throw new FeiNiuSyncException(FeiNiuSyncFailure.AccountChanged);
+            throw new RemoteSyncException(RemoteSyncFailure.AccountChanged);
     }
 
     private async Task<T> WithSyncSessionAsync<T>(FeiNiuSession session, Func<Uri, string, Task<T>> readOrWrite,
@@ -165,7 +179,7 @@ internal sealed partial class FeiNiuProvider
     {
         string original = session.Cookie;
         try { return await readOrWrite(session.Root, original).ConfigureAwait(false); }
-        catch (FeiNiuSyncException e) when (e.Failure == FeiNiuSyncFailure.Authentication)
+        catch (RemoteSyncException e) when (e.Failure == RemoteSyncFailure.Authentication)
         {
             try { await RefreshCookieAsync(session, original, token).ConfigureAwait(false); }
             catch (WebDavException error) { throw ClassifySyncFailure(error, dispatchedWrite: false); }
@@ -174,20 +188,20 @@ internal sealed partial class FeiNiuProvider
         return await readOrWrite(session.Root, session.Cookie).ConfigureAwait(false);
     }
 
-    private async Task<FeiNiuIdentity> VerifySyncIdentityAsync(FeiNiuSession session, string cookie, CancellationToken token)
+    private async Task<RemoteAccountIdentity> VerifySyncIdentityAsync(FeiNiuSession session, string cookie, CancellationToken token)
     {
         string serverGuid = await ReadSyncDataAsync(Request(session.Root, "sys/config", cookie),
             data => RequireSyncId(data.Text("serverGUID")), token).ConfigureAwait(false);
         string userGuid = await ReadSyncUserAsync(session.Root, cookie, token).ConfigureAwait(false);
-        var identity = new FeiNiuIdentity(serverGuid, userGuid);
+        var identity = new RemoteAccountIdentity(RemoteSourceKind.FeiNiu, serverGuid, userGuid);
         session.VerifiedAccount = new(cookie, identity);
         return identity;
     }
 
-    private sealed class SyncAccount(string cookie, FeiNiuIdentity identity)
+    private sealed class SyncAccount(string cookie, RemoteAccountIdentity identity)
     {
         public string Cookie { get; } = cookie;
-        public FeiNiuIdentity Identity { get; } = identity;
+        public RemoteAccountIdentity Identity { get; } = identity;
     }
 
     private Task<string> ReadSyncUserAsync(Uri root, string cookie, CancellationToken token) =>
@@ -197,7 +211,7 @@ internal sealed partial class FeiNiuProvider
         ReadSyncDataAsync(Request(root, "playlist/detail?guid=" + CatalogJson.Escape(RequireSyncId(guid)), cookie), data =>
         {
             var detail = ParseSyncPlaylist(data, userGuid);
-            if (detail.Playlist.Guid != guid) throw new FeiNiuSyncException(FeiNiuSyncFailure.InvalidResponse);
+            if (detail.Playlist.Guid != guid) throw new RemoteSyncException(RemoteSyncFailure.InvalidResponse);
             return detail;
         }, token);
 
@@ -219,7 +233,7 @@ internal sealed partial class FeiNiuProvider
             }, token).ConfigureAwait(false);
             if ((total >= 0 && total != next.Total) || (sort is not null && sort != next.Sort) ||
                 next.Tracks.Count != Math.Min(PageSize, next.Total - all.Count))
-                throw new FeiNiuSyncException(FeiNiuSyncFailure.InvalidResponse);
+                throw new RemoteSyncException(RemoteSyncFailure.InvalidResponse);
             total = next.Total;
             sort = next.Sort;
             all.AddRange(next.Tracks);
@@ -233,7 +247,7 @@ internal sealed partial class FeiNiuProvider
         long total = Numeric(data, "total", -1);
         if (total < 0 || total > int.MaxValue ||
             (list.ValueKind != JsonValueKind.Array && (list.ValueKind != JsonValueKind.Null || total != 0)))
-            throw new FeiNiuSyncException(FeiNiuSyncFailure.InvalidResponse);
+            throw new RemoteSyncException(RemoteSyncFailure.InvalidResponse);
         return (list.ValueKind == JsonValueKind.Array ? list.EnumerateArray().ToArray() : [], (int)total);
     }
 
@@ -241,7 +255,7 @@ internal sealed partial class FeiNiuProvider
     {
         string id = RequireSyncId(item.Text("guid"));
         string name = item.Text("name");
-        if (string.IsNullOrWhiteSpace(name)) throw new FeiNiuSyncException(FeiNiuSyncFailure.InvalidResponse);
+        if (string.IsNullOrWhiteSpace(name)) throw new RemoteSyncException(RemoteSyncFailure.InvalidResponse);
         string owner = item.Text("ownerGUID");
         if (owner.Length == 0) owner = item.Text("ownerGuid");
         var isOwner = item.Property("isOwner").ValueKind;
@@ -251,24 +265,24 @@ internal sealed partial class FeiNiuProvider
             item.Property("isSystem").ValueKind == JsonValueKind.True;
         bool owned = !denied && (owner == userGuid || isOwner == JsonValueKind.True);
         long count = Numeric(item, "trackCount", -1);
-        var playlist = new FeiNiuPlaylist(id, name, owned, owned && canEdit == JsonValueKind.True,
+        var playlist = new RemotePlaylist(id, name, owned, owned && canEdit == JsonValueKind.True,
             Numeric(item, "createdAt"), Numeric(item, "updatedAt"), item.Text("coverId"), denied);
         return new(playlist, count is >= 0 and <= int.MaxValue ? (int)count : null);
     }
 
-    private sealed record PlaylistDetail(FeiNiuPlaylist Playlist, int? TrackCount);
+    private sealed record PlaylistDetail(RemotePlaylist Playlist, int? TrackCount);
 
     private static string RequireSyncId(string value)
     {
         if (string.IsNullOrWhiteSpace(value) || value.Length > 1024 || value.Any(char.IsControl))
-            throw new FeiNiuSyncException(FeiNiuSyncFailure.InvalidResponse);
+            throw new RemoteSyncException(RemoteSyncFailure.InvalidResponse);
         return value;
     }
 
     private static string RequirePlaylistName(string name)
     {
-        if (string.IsNullOrWhiteSpace(name) || name.Length > 32 || name.Any(char.IsControl))
-            throw new FeiNiuSyncException(FeiNiuSyncFailure.Rejected);
+        if (string.IsNullOrWhiteSpace(name) || name.Length > SyncCapabilities.MaxPlaylistNameLength || name.Any(char.IsControl))
+            throw new RemoteSyncException(RemoteSyncFailure.Rejected);
         return name;
     }
 
@@ -297,10 +311,10 @@ internal sealed partial class FeiNiuProvider
             return await ReadSyncDataAsync(request, data => RequireSyncId(data.Text("coverId")), token, "{}"u8.ToArray())
                 .ConfigureAwait(false);
         }
-        catch (FeiNiuSyncException e) when (e.Failure == FeiNiuSyncFailure.UnknownWriteOutcome)
+        catch (RemoteSyncException e) when (e.Failure == RemoteSyncFailure.UnknownWriteOutcome)
         {
             // Uploading a cover cannot create a playlist. No playlist request was sent in this attempt.
-            throw new FeiNiuSyncException(FeiNiuSyncFailure.Connection, e.Status, e.BusinessCode);
+            throw new RemoteSyncException(RemoteSyncFailure.Connection, e.Status, e.BusinessCode);
         }
     }
 
@@ -330,15 +344,15 @@ internal sealed partial class FeiNiuProvider
                 {
                     var failure = code switch
                     {
-                        401 or 120001 => FeiNiuSyncFailure.Authentication,
-                        403 => FeiNiuSyncFailure.Forbidden,
-                        404 => FeiNiuSyncFailure.NotFound,
-                        _ => FeiNiuSyncFailure.Rejected
+                        401 or 120001 => RemoteSyncFailure.Authentication,
+                        403 => RemoteSyncFailure.Forbidden,
+                        404 => RemoteSyncFailure.NotFound,
+                        _ => RemoteSyncFailure.Rejected
                     };
-                    throw new FeiNiuSyncException(failure, businessCode: code);
+                    throw new RemoteSyncException(failure, businessCode: code);
                 }
                 try { return parse(root.Property("data")); }
-                catch (FeiNiuSyncException e) when (dispatched && e.Failure == FeiNiuSyncFailure.InvalidResponse)
+                catch (RemoteSyncException e) when (dispatched && e.Failure == RemoteSyncFailure.InvalidResponse)
                 {
                     throw SyncResponseFailure(dispatched);
                 }
@@ -346,28 +360,28 @@ internal sealed partial class FeiNiuProvider
             catch (WebDavException e) { throw ClassifySyncFailure(e, dispatched); }
             catch (OperationCanceledException) when (dispatched || !token.IsCancellationRequested)
             {
-                throw new FeiNiuSyncException(dispatched ? FeiNiuSyncFailure.UnknownWriteOutcome : FeiNiuSyncFailure.Connection);
+                throw new RemoteSyncException(dispatched ? RemoteSyncFailure.UnknownWriteOutcome : RemoteSyncFailure.Connection);
             }
             catch (IOException) { throw SyncResponseFailure(dispatched); }
         }
     }
 
-    private static FeiNiuSyncException SyncResponseFailure(bool dispatched) => new(dispatched
-        ? FeiNiuSyncFailure.UnknownWriteOutcome : FeiNiuSyncFailure.InvalidResponse);
+    private static RemoteSyncException SyncResponseFailure(bool dispatched) => new(dispatched
+        ? RemoteSyncFailure.UnknownWriteOutcome : RemoteSyncFailure.InvalidResponse);
 
-    internal static FeiNiuSyncException ClassifySyncFailure(WebDavException error, bool dispatchedWrite)
+    internal static RemoteSyncException ClassifySyncFailure(WebDavException error, bool dispatchedWrite)
     {
         var failure = error.Status switch
         {
-            HttpStatusCode.Forbidden => FeiNiuSyncFailure.Forbidden,
-            HttpStatusCode.Unauthorized => FeiNiuSyncFailure.Authentication,
-            HttpStatusCode.NotFound => FeiNiuSyncFailure.NotFound,
-            HttpStatusCode.RequestTimeout => dispatchedWrite ? FeiNiuSyncFailure.UnknownWriteOutcome : FeiNiuSyncFailure.Connection,
-            >= HttpStatusCode.BadRequest and < HttpStatusCode.InternalServerError => FeiNiuSyncFailure.Rejected,
-            _ when dispatchedWrite => FeiNiuSyncFailure.UnknownWriteOutcome,
-            _ when error.Code is "AuthenticationFailed" or "AuthenticationRequired" => FeiNiuSyncFailure.Authentication,
-            _ when error.Code is "InvalidDirectoryResponse" or "InvalidRedirect" or "UnexpectedContentEncoding" => FeiNiuSyncFailure.InvalidResponse,
-            _ => FeiNiuSyncFailure.Connection
+            HttpStatusCode.Forbidden => RemoteSyncFailure.Forbidden,
+            HttpStatusCode.Unauthorized => RemoteSyncFailure.Authentication,
+            HttpStatusCode.NotFound => RemoteSyncFailure.NotFound,
+            HttpStatusCode.RequestTimeout => dispatchedWrite ? RemoteSyncFailure.UnknownWriteOutcome : RemoteSyncFailure.Connection,
+            >= HttpStatusCode.BadRequest and < HttpStatusCode.InternalServerError => RemoteSyncFailure.Rejected,
+            _ when dispatchedWrite => RemoteSyncFailure.UnknownWriteOutcome,
+            _ when error.Code is "AuthenticationFailed" or "AuthenticationRequired" => RemoteSyncFailure.Authentication,
+            _ when error.Code is "InvalidDirectoryResponse" or "InvalidRedirect" or "UnexpectedContentEncoding" => RemoteSyncFailure.InvalidResponse,
+            _ => RemoteSyncFailure.Connection
         };
         return new(failure, error.Status);
     }

@@ -1,6 +1,5 @@
 using BassPlayerIpc.Shared;
 using System;
-using System.Diagnostics;
 
 namespace WinUIMusicPlayer.Services.LastFm;
 
@@ -29,14 +28,6 @@ public sealed class LastFmListenSession(LastFmTrack track, ProgressSnapshot init
             int seconds = (int)Math.Clamp(Math.Ceiling(current.TotalMs / 1000.0), 0, int.MaxValue);
             if (seconds != Track.DurationSeconds) Track = Track with { DurationSeconds = seconds };
         }
-        if (!previous.Playing || !current.Playing || current.Epoch != previous.Epoch
-            || current.SeekId != previous.SeekId || current.GaplessToken != previous.GaplessToken) return;
-        double elapsed = (current.Timestamp - previous.Timestamp) * 1000.0 / Stopwatch.Frequency;
-        long advanced = current.CurrentMs - previous.CurrentMs;
-        double rate = double.IsFinite(current.PlaybackRate) ? Math.Clamp(current.PlaybackRate, 0.25, 5) : 1;
-        // Count fresh, continuous rendered progress only. Seeking never grants listening time;
-        // wall time caps the credit even when a decoder reports a large forward discontinuity.
-        if (elapsed <= 0 || elapsed > 2000 || advanced <= 0 || advanced > elapsed * rate + 250) return;
-        ListenedMilliseconds += Math.Min(elapsed, advanced / rate);
+        ListenedMilliseconds += PlaybackRenderClock.MeasureMilliseconds(previous, current, 2000, long.MaxValue);
     }
 }

@@ -16,6 +16,7 @@
   </PropertyGroup>
   <ItemGroup>
     <Page Include="../../View/SubView/Settings/LastFmSettingsControl.xaml" Link="LastFmSettingsControl.xaml" />
+    <Compile Include="../../Services/PlaybackRenderClock.cs" />
     <Compile Include="../../View/SubView/Settings/LastFmSettingsControl.xaml.cs" Link="LastFmSettingsControl.xaml.cs" />
     <Compile Include="../../ViewModel/Pages/LastFmSettingsViewModel.cs;../../Services/LastFm/*.cs;../../Services/AppLifecycle.cs;../../State/PlaybackState.cs" Exclude="../../Services/LastFm/SqliteLastFmHistorySource.cs;../../Services/LastFm/LastFmRecommendationService.cs" />
     <ProjectReference Include="../../External/BassPlayerIpc.Shared/BassPlayerIpc.Shared.csproj" />

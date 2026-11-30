@@ -163,7 +163,7 @@ public sealed partial class WebDavLibraryService(MusicDatabaseService database, 
         try
         {
             lock (_gate) _changingSources.Add(source.Id);
-            CancelFeiNiuOperations(source.Id);
+            CancelSyncOperations(source.Id);
             var current = await database.GetRemoteSourceAsync(source.Id).ConfigureAwait(false);
             if (current is null) return;
             await CancelScanAsync(source.Id).ConfigureAwait(false);

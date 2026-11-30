@@ -1,17 +1,18 @@
 <?xml version="1.0" encoding="utf-8" ?>
 <linker>
 	<assembly fullname="OriginalSound HIFI Player">
+		<!-- RemoteSync settings XAML is rooted through compiled bindings and DI; SQLite rows below are read by reflection. -->
 		<type fullname="WinUIMusicPlayer.Model.PlayListMusic" preserve="all"/>
 		<type fullname="WinUIMusicPlayer.Model.PlayList" preserve="all"/>
-		<type fullname="WinUIMusicPlayer.Services.FeiNiuConfigurationRow" preserve="all"/>
-		<type fullname="WinUIMusicPlayer.Services.FeiNiuFavoritePair" preserve="all"/>
-		<type fullname="WinUIMusicPlayer.Services.FeiNiuFavoriteSong" preserve="all"/>
-		<type fullname="WinUIMusicPlayer.Services.FeiNiuPlaylistBinding" preserve="all"/>
-		<type fullname="WinUIMusicPlayer.Services.FeiNiuPlaylistEntry" preserve="all"/>
-		<type fullname="WinUIMusicPlayer.Services.FeiNiuSyncOperation" preserve="all"/>
-		<type fullname="WinUIMusicPlayer.Services.FeiNiuTrackCandidate" preserve="all"/>
-		<type fullname="WinUIMusicPlayer.Services.FeiNiuSyncService/PlaylistTrackTitle" preserve="all"/>
-		<type fullname="WinUIMusicPlayer.Services.FeiNiuSync.FeiNiuPlaybackEvent" preserve="all"/>
+		<type fullname="WinUIMusicPlayer.Services.RemoteSyncConfigurationRow" preserve="all"/>
+		<type fullname="WinUIMusicPlayer.Services.RemoteSyncFavoritePair" preserve="all"/>
+		<type fullname="WinUIMusicPlayer.Services.RemoteSyncFavoriteSong" preserve="all"/>
+		<type fullname="WinUIMusicPlayer.Services.RemoteSyncPlaylistBinding" preserve="all"/>
+		<type fullname="WinUIMusicPlayer.Services.RemoteSyncPlaylistEntry" preserve="all"/>
+		<type fullname="WinUIMusicPlayer.Services.RemoteSyncOperation" preserve="all"/>
+		<type fullname="WinUIMusicPlayer.Services.RemoteTrackCandidate" preserve="all"/>
+		<type fullname="WinUIMusicPlayer.Services.RemoteSyncService/PlaylistTrackTitle" preserve="all"/>
+		<type fullname="WinUIMusicPlayer.Services.RemoteSync.RemotePlaybackEvent" preserve="all"/>
 		<type fullname="WinUIMusicPlayer.Model.Music" preserve="all"/>
 		<type fullname="WinUIMusicPlayer.Services.MusicDatabaseService">
 			<method name="FindCueTrackAsync" />

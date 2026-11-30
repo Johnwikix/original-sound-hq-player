@@ -8,17 +8,17 @@ using WinUIMusicPlayer.Services.RemoteSources;
 
 namespace WinUIMusicPlayer.Services;
 
-public sealed record FeiNiuSameNameSyncResult(int Paired, int AlreadyPaired, int NeedsChoice, int Skipped, int AwaitingPermission = 0);
+public sealed record RemoteSameNameSyncResult(int Paired, int AlreadyPaired, int NeedsChoice, int Skipped, int AwaitingPermission = 0);
 
-public sealed partial class FeiNiuSyncService
+public sealed partial class RemoteSyncService
 {
-    public async Task<FeiNiuSameNameSyncResult> SyncSameNamePlaylistsAsync(int sourceId, CancellationToken token = default)
+    public async Task<RemoteSameNameSyncResult> SyncSameNamePlaylistsAsync(int sourceId, CancellationToken token = default)
     {
         using var linked = CancellationTokenSource.CreateLinkedTokenSource(_stop.Token, token);
         token = linked.Token;
         var worker = await GetWorkerAsync(sourceId, token).ConfigureAwait(false);
         await worker.Gate.WaitAsync(token).ConfigureAwait(false);
-        FeiNiuSameNameSyncResult result;
+        RemoteSameNameSyncResult result;
         SemaphoreSlim? acquiredAccountGate = null;
         try
         {
@@ -28,7 +28,7 @@ public sealed partial class FeiNiuSyncService
             acquiredAccountGate = accountGate;
             var remote = await _api.GetPlaylistsAsync(run.Source, token, run.Settings.AccountKey).ConfigureAwait(false);
             if (remote.Select(playlist => playlist.Guid).Distinct(StringComparer.Ordinal).Count() != remote.Count)
-                throw new FeiNiuSyncException(FeiNiuSyncFailure.InvalidResponse);
+                throw new RemoteSyncException(RemoteSyncFailure.InvalidResponse);
 
             var remoteByName = remote.Where(playlist => !string.IsNullOrWhiteSpace(playlist.Name))
                 .ToLookup(playlist => playlist.Name, StringComparer.Ordinal);
@@ -38,19 +38,20 @@ public sealed partial class FeiNiuSyncService
             {
                 var local = db.Query<PlayList>("SELECT * FROM PlayList");
                 var localById = local.ToDictionary(playlist => playlist.Id);
-                var bindings = db.Query<FeiNiuPlaylistBinding>("SELECT * FROM FeiNiuPlaylistBinding");
+                var bindings = db.Query<RemoteSyncPlaylistBinding>("SELECT * FROM RemoteSyncPlaylistBinding");
                 var scopeBindings = bindings.Where(binding => binding.AccountKey == run.Scope).ToArray();
                 // A cloud mirror remains with its account. An authored local playlist can join another account explicitly.
-                var reservedLocal = bindings.Where(binding => binding.AccountKey == run.Scope ||
-                    localById.TryGetValue(binding.LocalId, out var item) && item.CreationOrigin == PlaylistCreationOrigin.FeiNiu)
+                var reservedLocal = bindings.Where(binding => binding.AccountKey == run.Scope)
                     .Select(binding => binding.LocalId).ToHashSet();
+                foreach (var item in local)
+                    if (item.CreationOrigin != PlaylistCreationOrigin.Local) reservedLocal.Add(item.Id);
                 var reservedRemote = scopeBindings.Select(binding => binding.RemoteGuid).ToHashSet(StringComparer.Ordinal);
                 var existingPairsByName = scopeBindings.Where(binding => !binding.Detached && binding.RemoteGuid.Length != 0 &&
                         localById.TryGetValue(binding.LocalId, out var l) && remoteById.TryGetValue(binding.RemoteGuid, out var r) &&
                         string.Equals(l.Name, r.Name, StringComparison.Ordinal))
                     .ToLookup(binding => localById[binding.LocalId].Name, StringComparer.Ordinal);
-                var priorIssues = db.Query<FeiNiuSyncOperation>("""
-                    SELECT Id,ItemKey FROM FeiNiuSyncOperation WHERE AccountKey=? AND Kind='SameName'
+                var priorIssues = db.Query<RemoteSyncOperation>("""
+                    SELECT Id,ItemKey FROM RemoteSyncOperation WHERE AccountKey=? AND Kind='SameName'
                     """, run.Scope).ToDictionary(operation => operation.ItemKey, StringComparer.Ordinal);
 
                 foreach (var group in local.Where(playlist => !string.IsNullOrWhiteSpace(playlist.Name))
@@ -67,13 +68,13 @@ public sealed partial class FeiNiuSyncService
                     {
                         var binding = existingBindings.Single();
                         var pairedRemote = cloud.Single();
-                        if (!binding.CreatedRemotely && !pairedRemote.WriteDenied && !CanWrite(pairedRemote, false) &&
-                            binding.AddPermission == FeiNiuPlaylistAddPermission.Unverified)
+                        if (run.Capabilities.SupportsUnverifiedPlaylistAdd && !binding.CreatedRemotely && !pairedRemote.WriteDenied && !CanWrite(pairedRemote, false) &&
+                            binding.AddPermission == RemoteSyncPlaylistAddPermission.Unverified)
                         {
                             db.Execute("""
-                                UPDATE FeiNiuPlaylistBinding SET VerificationPending=1,AddPermission=?
+                                UPDATE RemoteSyncPlaylistBinding SET VerificationPending=1,AddPermission=?
                                 WHERE AccountKey=? AND LocalId=? AND RemoteGuid=?
-                                """, FeiNiuPlaylistAddPermission.UserApproved, run.Scope, binding.LocalId, pairedRemote.Guid);
+                                """, RemoteSyncPlaylistAddPermission.UserApproved, run.Scope, binding.LocalId, pairedRemote.Guid);
                             RecordVerificationIssue(db, run.Scope, binding.LocalId, pairedRemote.Guid, name);
                             awaitingPermission++;
                         }
@@ -86,7 +87,8 @@ public sealed partial class FeiNiuSyncService
                         if (existing == 0) skipped++;
                         continue;
                     }
-                    if (remoteCandidates.All(playlist => playlist.WriteDenied))
+                    if (remoteCandidates.All(playlist => playlist.WriteDenied ||
+                        !playlist.CanEdit && !run.Capabilities.SupportsUnverifiedPlaylistAdd))
                     {
                         skipped++;
                         continue;
@@ -96,7 +98,7 @@ public sealed partial class FeiNiuSyncService
                         needsChoice++;
                         priorIssues.Remove(name);
                         db.Execute("""
-                            INSERT OR IGNORE INTO FeiNiuSyncOperation(AccountKey,Kind,LocalId,ItemKey,Title,Conflict)
+                            INSERT OR IGNORE INTO RemoteSyncOperation(AccountKey,Kind,LocalId,ItemKey,Title,Conflict)
                             VALUES(?,'SameName',0,?,?,1)
                             """, run.Scope, name, name);
                         continue;
@@ -105,20 +107,21 @@ public sealed partial class FeiNiuSyncService
                     int localId = localCandidates[0].Id;
                     bool pending = !CanWrite(remoteCandidate, false);
                     db.Execute("""
-                        INSERT INTO FeiNiuPlaylistBinding(AccountKey,LocalId,RemoteGuid,BaseName,VerificationPending,AddPermission) VALUES(?,?,?,?,1,?)
-                        """, run.Scope, localId, remoteCandidate.Guid, name, FeiNiuPlaylistAddPermission.UserApproved);
+                        INSERT INTO RemoteSyncPlaylistBinding(AccountKey,LocalId,RemoteGuid,BaseName,VerificationPending,AddPermission) VALUES(?,?,?,?,?,?)
+                        """, run.Scope, localId, remoteCandidate.Guid, name, pending,
+                        pending ? RemoteSyncPlaylistAddPermission.UserApproved : RemoteSyncPlaylistAddPermission.Unverified);
                     if (pending)
                     {
                         RecordVerificationIssue(db, run.Scope, localId, remoteCandidate.Guid, name);
                         awaitingPermission++;
                     }
-                    db.Execute("INSERT OR IGNORE INTO FeiNiuPlaylistKnown(AccountKey,RemoteGuid) VALUES(?,?)",
+                    db.Execute("INSERT OR IGNORE INTO RemoteSyncPlaylistKnown(AccountKey,RemoteGuid) VALUES(?,?)",
                         run.Scope, remoteCandidate.Guid);
-                    db.Execute("DELETE FROM FeiNiuPlaylistCreateIntent WHERE SourceId=? AND LocalId=?", sourceId, localId);
+                    db.Execute("DELETE FROM RemoteSyncPlaylistCreateIntent WHERE SourceId=? AND LocalId=?", sourceId, localId);
                     paired++;
                 }
                 foreach (var resolved in priorIssues.Values)
-                    db.Execute("DELETE FROM FeiNiuSyncOperation WHERE Id=?", resolved.Id);
+                    db.Execute("DELETE FROM RemoteSyncOperation WHERE Id=?", resolved.Id);
             }).ConfigureAwait(false);
             result = new(paired, alreadyPaired, needsChoice, skipped, awaitingPermission);
         }
@@ -133,7 +136,7 @@ public sealed partial class FeiNiuSyncService
 
     private static void RecordVerificationIssue(SQLiteConnection db, string scope, int localId, string guid, string title) =>
         db.Execute("""
-            INSERT OR IGNORE INTO FeiNiuSyncOperation(AccountKey,Kind,LocalId,ItemKey,Title,Conflict)
+            INSERT OR IGNORE INTO RemoteSyncOperation(AccountKey,Kind,LocalId,ItemKey,Title,Conflict)
             VALUES(?,'Verification',?,?,?,1)
             """, scope, localId, guid, title);
 }

@@ -11,14 +11,16 @@ namespace WinUIMusicPlayer.Services;
 
 public partial class MusicDatabaseService
 {
-    internal event Action? FeiNiuDataChanged;
-    private readonly SemaphoreSlim _feiNiuPublishGate = new(1, 1);
+    partial void RemoveRemoteSyncSource(SQLiteConnection db, int sourceId) => RemoteSyncStore.RemoveSource(db, sourceId);
 
-    partial void AdvanceFeiNiuCatalogRevision(SQLiteConnection db) => FeiNiuSyncStore.AdvanceRevision(db);
-    partial void NotifyFeiNiuCatalogChanged() => FeiNiuDataChanged?.Invoke();
-    partial void NotifyFeiNiuSongGroupingChanged() => FeiNiuDataChanged?.Invoke();
+    internal event Action? RemoteSyncDataChanged;
+    private readonly SemaphoreSlim _remoteSyncPublishGate = new(1, 1);
 
-    private static Task EnsureFeiNiuPlaylistColumnsAsync(SQLiteAsyncConnection db) => db.RunInTransactionAsync(connection =>
+    partial void AdvanceRemoteSyncCatalogRevision(SQLiteConnection db) => RemoteSyncStore.AdvanceRevision(db);
+    partial void NotifyRemoteSyncCatalogChanged() => RemoteSyncDataChanged?.Invoke();
+    partial void NotifyRemoteSyncSongGroupingChanged() => RemoteSyncDataChanged?.Invoke();
+
+    private static Task EnsureRemoteSyncPlaylistColumnsAsync(SQLiteAsyncConnection db) => db.RunInTransactionAsync(connection =>
     {
         if (!connection.Query<TableColumnInfo>("PRAGMA table_info(PlayList)").Any(column => column.Name == nameof(PlayList.CreationOrigin)))
             connection.Execute("ALTER TABLE PlayList ADD COLUMN CreationOrigin INTEGER NOT NULL DEFAULT 0");
@@ -34,10 +36,10 @@ public partial class MusicDatabaseService
     public Task<PlayList> GetLocalPlayListByName(string name) =>
         _dbConnection.FindWithQueryAsync<PlayList>("SELECT * FROM PlayList WHERE Name=? AND COALESCE(CreationOrigin,0)=0 ORDER BY Id", name);
 
-    internal async Task PublishFeiNiuChangesAsync(CancellationToken token)
+    internal async Task PublishRemoteSyncChangesAsync(CancellationToken token)
     {
         if (App.MainWindow is null || AppViewModel is null) return;
-        await _feiNiuPublishGate.WaitAsync(token).ConfigureAwait(false);
+        await _remoteSyncPublishGate.WaitAsync(token).ConfigureAwait(false);
         try
         {
             await PublishLibrarySnapshotAsync(token, preserveRows: true).ConfigureAwait(false);
@@ -75,6 +77,6 @@ public partial class MusicDatabaseService
                 AppViewModel.NotifySharedFavoriteChanged();
             }).ConfigureAwait(false);
         }
-        finally { _feiNiuPublishGate.Release(); }
+        finally { _remoteSyncPublishGate.Release(); }
     }
 }

@@ -13,7 +13,7 @@ using WinUIMusicPlayer.Services.WebDav;
 
 namespace WinUIMusicPlayer.Services.RemoteSources;
 
-internal sealed class JellyfinProvider(RemoteMediaHttp http) : IRemoteMediaProvider
+internal sealed partial class JellyfinProvider(RemoteMediaHttp http) : IRemoteSyncProvider
 {
     private const int PageSize = 128;
     public RemoteSourceKind Kind => RemoteSourceKind.Jellyfin;
@@ -147,4 +147,11 @@ internal sealed record JellyfinLogin([property: JsonPropertyName("Username")] st
     [property: JsonPropertyName("Pw")] string Password);
 
 [JsonSerializable(typeof(JellyfinLogin))]
+[JsonSerializable(typeof(JellyfinSyncId))]
+[JsonSerializable(typeof(JellyfinSyncPage))]
+[JsonSerializable(typeof(JellyfinSyncItem))]
+[JsonSerializable(typeof(JellyfinSyncPlaylistDetails))]
+[JsonSerializable(typeof(JellyfinSyncShare[]))]
+[JsonSerializable(typeof(JellyfinSyncCreatePlaylist))]
+[JsonSerializable(typeof(JellyfinSyncRenamePlaylist))]
 internal sealed partial class JellyfinJsonContext : JsonSerializerContext;

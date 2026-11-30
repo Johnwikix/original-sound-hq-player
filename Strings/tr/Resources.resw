@@ -3138,241 +3138,265 @@ Tüm ayrıntılar için günlüğe bakın.</value></data>
   <data name="PlaylistOriginLocal" xml:space="preserve">
     <value>Yerel olarak oluşturuldu</value>
   </data>
+  <data name="PlaylistOriginJellyfin" xml:space="preserve">
+    <value>Jellyfin çalma listesi</value>
+  </data>
+  <data name="PlaylistOriginNavidrome" xml:space="preserve">
+    <value>Navidrome çalma listesi</value>
+  </data>
   <data name="PlaylistOriginFeiNiu" xml:space="preserve">
     <value>FeiNiu Music’te oluşturuldu</value>
   </data>
   <data name="PlaylistAccessibleName" xml:space="preserve">
     <value>{0} ({1})</value>
   </data>
-  <data name="FeiNiuSyncSource" xml:space="preserve">
-    <value>FeiNiu Music bağlantısı</value>
+  <data name="RemoteSyncSource" xml:space="preserve">
+    <value>Medya sunucusu bağlantısı</value>
   </data>
-  <data name="FeiNiuSyncFavorites" xml:space="preserve">
+  <data name="RemoteSyncFavorites" xml:space="preserve">
     <value>Favorileri eşitle</value>
   </data>
-  <data name="FeiNiuSyncPlaylists" xml:space="preserve">
+  <data name="RemoteSyncPlaylists" xml:space="preserve">
     <value>Çalma listelerini eşitle</value>
   </data>
-  <data name="FeiNiuSyncPlayback" xml:space="preserve">
+  <data name="RemoteSyncPlayback" xml:space="preserve">
     <value>Dinlemeleri bildir</value>
   </data>
-  <data name="FeiNiuSyncNow" xml:space="preserve">
+  <data name="RemoteSyncNow" xml:space="preserve">
     <value>Şimdi eşitle</value>
   </data>
-  <data name="FeiNiuSyncLoading" xml:space="preserve">
+  <data name="RemoteSyncLoading" xml:space="preserve">
     <value>Ayarlar yükleniyor…</value>
   </data>
-  <data name="FeiNiuSyncNoSources" xml:space="preserve">
-    <value>Müzik Kaynakları’nda bir FeiNiu Music kaynağı ekleyip etkinleştirin.</value>
+  <data name="RemoteSyncNoSources" xml:space="preserve">
+    <value>Eşitlemeyi ayarlamak için Müzik Kaynakları’nda bir FeiNiu Music, Jellyfin veya Navidrome bağlantısı ekleyin.</value>
   </data>
-  <data name="FeiNiuSyncOff" xml:space="preserve">
+  <data name="RemoteSyncOff" xml:space="preserve">
     <value>Eşitleme kapalı.</value>
   </data>
-  <data name="FeiNiuSyncBusy" xml:space="preserve">
+  <data name="RemoteSyncBusy" xml:space="preserve">
     <value>İşleniyor…</value>
   </data>
-  <data name="FeiNiuSyncReady" xml:space="preserve">
+  <data name="RemoteSyncReady" xml:space="preserve">
     <value>Eşitleme açık.</value>
   </data>
-  <data name="FeiNiuSyncLastSuccess" xml:space="preserve">
+  <data name="RemoteSyncLastSuccess" xml:space="preserve">
     <value>Son başarılı eşitleme {0}</value>
   </data>
-  <data name="FeiNiuSyncAuthentication" xml:space="preserve">
-    <value>Kayıtlı FeiNiu Music kimlik bilgilerini denetleyin.</value>
+  <data name="RemoteSyncAuthentication" xml:space="preserve">
+    <value>Bu medya sunucusu için kayıtlı oturum açma bilgilerini kontrol edin.</value>
   </data>
-  <data name="FeiNiuSyncForbidden" xml:space="preserve">
+  <data name="RemoteSyncForbidden" xml:space="preserve">
     <value>Geçerli hesap bu işlemi tamamlayamaz.</value>
   </data>
-  <data name="FeiNiuSyncAccountChanged" xml:space="preserve">
-    <value>Bağlantı başka bir FeiNiu hesabına ait.</value>
+  <data name="RemoteSyncAccountChanged" xml:space="preserve">
+    <value>Bu bağlantı artık başka bir hesaba ait.</value>
   </data>
-  <data name="FeiNiuSyncConnection" xml:space="preserve">
-    <value>FeiNiu Music’e ulaşılamıyor. Yerel değişiklikler kaydedildi.</value>
+  <data name="RemoteSyncConnection" xml:space="preserve">
+    <value>Medya sunucusuna ulaşılamıyor. Yerel değişiklikler kaydedildi.</value>
   </data>
-  <data name="FeiNiuSyncUnknown" xml:space="preserve">
-    <value>FeiNiu Music isteği almış olabilir. Bekleyen öğeleri inceleyin.</value>
+  <data name="RemoteSyncUnknown" xml:space="preserve">
+    <value>Sunucu isteği almış olabilir. İnceleme bekleyen öğeleri kontrol edin.</value>
   </data>
-  <data name="FeiNiuSyncInvalidResponse" xml:space="preserve">
-    <value>FeiNiu Music eksik veya beklenmeyen bir yanıt gönderdi.</value>
+  <data name="RemoteSyncInvalidResponse" xml:space="preserve">
+    <value>Sunucu eksik veya beklenmeyen bir yanıt gönderdi.</value>
   </data>
-  <data name="FeiNiuSyncRejected" xml:space="preserve">
-    <value>FeiNiu Music isteği reddetti.</value>
+  <data name="RemoteSyncRejected" xml:space="preserve">
+    <value>Sunucu isteği reddetti.</value>
   </data>
-  <data name="FeiNiuSyncError" xml:space="preserve">
+  <data name="RemoteSyncError" xml:space="preserve">
     <value>Eşitleme işlemi tamamlanamadı.</value>
   </data>
-  <data name="FeiNiuSyncLocalPlaylist" xml:space="preserve">
+  <data name="RemoteSyncLocalPlaylist" xml:space="preserve">
     <value>Bu cihazdaki çalma listesi</value>
   </data>
-  <data name="FeiNiuSyncRemotePlaylist" xml:space="preserve">
-    <value>FeiNiu Music’teki çalma listesi</value>
+  <data name="RemoteSyncRemotePlaylist" xml:space="preserve">
+    <value>Sunucudaki çalma listesi</value>
   </data>
-  <data name="FeiNiuSyncBoundPlaylistName" xml:space="preserve">
+  <data name="RemoteSyncBoundPlaylistName" xml:space="preserve">
     <value>{0} (eşleştirilmiş)</value>
   </data>
-  <data name="FeiNiuSyncReadOnlyPlaylistName" xml:space="preserve">
+  <data name="RemoteSyncReadOnlyPlaylistName" xml:space="preserve">
     <value>{0} (salt okunur)</value>
   </data>
-  <data name="FeiNiuSyncRemotePlaylistPermissionPending" xml:space="preserve">
+  <data name="RemoteSyncRemotePlaylistPermissionPending" xml:space="preserve">
     <value>{0} (düzenleme izni doğrulanmadı)</value>
   </data>
-  <data name="FeiNiuSyncPublishPlaylist" xml:space="preserve">
-    <value>FeiNiu’da yayımla</value>
+  <data name="RemoteSyncPublishPlaylist" xml:space="preserve">
+    <value>Sunucuda yayımla</value>
   </data>
-  <data name="FeiNiuSyncImportPlaylist" xml:space="preserve">
+  <data name="RemoteSyncImportPlaylist" xml:space="preserve">
     <value>Bu cihaza aktar</value>
   </data>
-  <data name="FeiNiuSyncPreviewBinding" xml:space="preserve">
+  <data name="RemoteSyncPreviewBinding" xml:space="preserve">
     <value>Eşleştirmeyi önizle</value>
   </data>
-  <data name="FeiNiuSyncBindingPreview" xml:space="preserve">
-    <value>Bu cihazda — {0}&#10;{1}&#10;&#10;FeiNiu Music’te — {2}&#10;{3}</value>
+  <data name="RemoteSyncBindingPreview" xml:space="preserve">
+    <value>Bu cihazda — {0}&#10;{1}&#10;&#10;Sunucuda — {2}&#10;{3}</value>
   </data>
-  <data name="FeiNiuSyncPreviewPermissionPending" xml:space="preserve">
-    <value>FeiNiu düzenleme iznini henüz doğrulamadı. Eşlemeyi onayladığınızda uygulama uygun parçaları eklemeyi deneyebilir.</value>
+  <data name="RemoteSyncPreviewPermissionPending" xml:space="preserve">
+    <value>Sunucu düzenleme iznini henüz doğrulamadı. Eşleştirmeyi onayladığınızda uygulama uygun parçaları eklemeyi deneyebilir.</value>
   </data>
-  <data name="FeiNiuSyncNoTracks" xml:space="preserve">
+  <data name="RemoteSyncNoTracks" xml:space="preserve">
     <value>Şarkı yok</value>
   </data>
-  <data name="FeiNiuSyncUseCloudName" xml:space="preserve">
-    <value>“{0}” FeiNiu adını kullan</value>
+  <data name="RemoteSyncUseCloudName" xml:space="preserve">
+    <value>Sunucudaki “{0}” liste adını kullan</value>
   </data>
-  <data name="FeiNiuSyncBindPlaylist" xml:space="preserve">
+  <data name="RemoteSyncBindPlaylist" xml:space="preserve">
     <value>Bu listeleri eşleştir</value>
   </data>
-  <data name="FeiNiuSyncDetachPlaylist" xml:space="preserve">
+  <data name="RemoteSyncDetachPlaylist" xml:space="preserve">
     <value>Bağlantıyı kaldır ve ikisini sakla</value>
   </data>
-  <data name="FeiNiuSyncDeleteBoth" xml:space="preserve">
+  <data name="RemoteSyncDeleteBoth" xml:space="preserve">
     <value>İki listeyi de sil</value>
   </data>
-  <data name="FeiNiuSyncDeleteBothConfirm" xml:space="preserve">
-    <value>“{0}” bu cihazdan ve FeiNiu Music’ten silinsin mi?</value>
+  <data name="RemoteSyncDeleteBothConfirm" xml:space="preserve">
+    <value>“{0}” bu cihazdan ve sunucudan silinsin mi?</value>
   </data>
-  <data name="FeiNiuSyncIssues" xml:space="preserve">
+  <data name="RemoteSyncIssues" xml:space="preserve">
     <value>Eşitleme sorunları</value>
   </data>
-  <data name="FeiNiuSyncIssue" xml:space="preserve">
-    <value>Sorun</value>
+  <data name="RemoteSyncIssueTrack" xml:space="preserve">
+    <value>Bu sunucu hesabından bir parça sürümü seçin.</value>
   </data>
-  <data name="FeiNiuSyncIssueTrack" xml:space="preserve">
-    <value>Bu FeiNiu hesabından bir sürüm seçin.</value>
-  </data>
-  <data name="FeiNiuSyncIssuePlaylist" xml:space="preserve">
+  <data name="RemoteSyncIssuePlaylist" xml:space="preserve">
     <value>Bu liste iki tarafta da değişti. Saklanacak değişikliği seçin.</value>
   </data>
-  <data name="FeiNiuSyncIssueMissing" xml:space="preserve">
-    <value>FeiNiu Music artık bu listeyi göstermiyor. Yerel kopya kullanılabilir.</value>
+  <data name="RemoteSyncIssueMissing" xml:space="preserve">
+    <value>Bu çalma listesi artık sunucuda görünmüyor. Yerel kopya hâlâ kullanılabilir.</value>
   </data>
-  <data name="FeiNiuSyncIssueUnknownCreate" xml:space="preserve">
-    <value>FeiNiu çalma listesi zaten var olabilir. Yeniden denemeden önce listeleri kontrol edin.</value>
+  <data name="RemoteSyncIssueUnknownCreate" xml:space="preserve">
+    <value>Sunucu çalma listesini oluşturmuş olabilir. Yeniden denemeden önce listeleri kontrol edin.</value>
   </data>
-  <data name="FeiNiuSyncIssueUnknownPlayback" xml:space="preserve">
-    <value>FeiNiu bu dinlemeyi almış olabilir. Otomatik olarak yeniden gönderilmeyecek.</value>
+  <data name="RemoteSyncIssueUnknownPlayback" xml:space="preserve">
+    <value>Sunucu bu dinleme bildirimini almış olabilir. Bildirim otomatik olarak yeniden gönderilmeyecek.</value>
   </data>
-  <data name="FeiNiuSyncIssueGeneric" xml:space="preserve">
+  <data name="RemoteSyncIssueGeneric" xml:space="preserve">
     <value>Devam etmeden önce bu işlemi inceleyin.</value>
   </data>
-  <data name="FeiNiuSyncKeepLocal" xml:space="preserve">
+  <data name="RemoteSyncKeepLocal" xml:space="preserve">
     <value>Yereli sakla</value>
   </data>
-  <data name="FeiNiuSyncUseRemote" xml:space="preserve">
-    <value>FeiNiu sürümünü kullan</value>
+  <data name="RemoteSyncUseRemote" xml:space="preserve">
+    <value>Sunucudaki sürümü kullan</value>
   </data>
-  <data name="FeiNiuSyncRetryIssue" xml:space="preserve">
+  <data name="RemoteSyncRetryIssue" xml:space="preserve">
     <value>İşlemi yeniden dene</value>
   </data>
-  <data name="FeiNiuSyncTrackChoice" xml:space="preserve">
-    <value>FeiNiu şarkı sürümü</value>
+  <data name="RemoteSyncTrackChoice" xml:space="preserve">
+    <value>Sunucudaki parça sürümü</value>
   </data>
-  <data name="FeiNiuSyncChooseTrack" xml:space="preserve">
+  <data name="RemoteSyncChooseTrack" xml:space="preserve">
     <value>Bu sürümü kullan</value>
   </data>
-  <data name="FeiNiuSyncUnavailableTrack" xml:space="preserve">
-    <value>FeiNiu şarkısı dizine eklenmeyi bekliyor</value>
+  <data name="RemoteSyncUnavailableTrack" xml:space="preserve">
+    <value>Bu parça yerel kitaplıkta kullanılamıyor.</value>
   </data>
-  <data name="FeiNiuSyncPlaybackCounts" xml:space="preserve">
+  <data name="RemoteSyncPlaybackCounts" xml:space="preserve">
     <value>Dinlemeler — {0} bekliyor · {1} doğrulanmadı · {2} gönderilmedi</value>
   </data>
-  <data name="FeiNiuSyncPendingPlaylistName" xml:space="preserve">
+  <data name="RemoteSyncPendingPlaylistName" xml:space="preserve">
     <value>{0} (oluşturma beklemede)</value>
   </data>
-  <data name="FeiNiuSyncSameName" xml:space="preserve">
+  <data name="RemoteSyncSameName" xml:space="preserve">
     <value>Aynı adlı çalma listeleri</value>
   </data>
-  <data name="FeiNiuSyncSameNameAction" xml:space="preserve">
+  <data name="RemoteSyncSameNameAction" xml:space="preserve">
     <value>Aynı adlı listeleri eşitle</value>
   </data>
-  <data name="FeiNiuSyncSameNameHelp" xml:space="preserve">
+  <data name="RemoteSyncSameNameHelp" xml:space="preserve">
     <value>Her iki tarafta da aynı adı taşıyan tek listeyi eşleştirir ve doğrulanmış izinlere göre eşitler.</value>
   </data>
-  <data name="FeiNiuSyncSameNameResult" xml:space="preserve">
+  <data name="RemoteSyncSameNameResult" xml:space="preserve">
     <value>Yeni eşleşme {0}, mevcut eşleşme {1}, seçim bekleyen {2}, atlanan {3}.</value>
   </data>
-  <data name="FeiNiuSyncSameNameEmpty" xml:space="preserve">
+  <data name="RemoteSyncSameNameEmpty" xml:space="preserve">
     <value>Eşleştirilebilecek aynı adlı çalma listesi yok.</value>
   </data>
-  <data name="FeiNiuSyncOtherPlaylists" xml:space="preserve">
+  <data name="RemoteSyncOtherPlaylists" xml:space="preserve">
     <value>Diğer çalma listelerini yönet</value>
   </data>
-  <data name="FeiNiuSyncOtherPlaylistsHelp" xml:space="preserve">
+  <data name="RemoteSyncOtherPlaylistsHelp" xml:space="preserve">
     <value>Listeleri içe aktar, yayımla veya elle eşleştir.</value>
   </data>
-  <data name="FeiNiuSyncIssueSameName" xml:space="preserve">
+  <data name="RemoteSyncIssueSameName" xml:space="preserve">
     <value>Birden fazla liste aynı adı taşıyor. Eşleştirmek için iki liste seç.</value>
   </data>
-  <data name="FeiNiuSyncIssuesEmpty" xml:space="preserve">
+  <data name="RemoteSyncIssuesEmpty" xml:space="preserve">
     <value>İşlem bekleyen öğe yok.</value>
   </data>
-  <data name="FeiNiuSyncIssuesCount" xml:space="preserve">
+  <data name="RemoteSyncIssuesCount" xml:space="preserve">
     <value>İşlem bekleyen öğeler ({0})</value>
   </data>
-  <data name="FeiNiuSyncChoosePlaylists" xml:space="preserve">
+  <data name="RemoteSyncChoosePlaylists" xml:space="preserve">
     <value>Çalma listelerini seç</value>
   </data>
-  <data name="FeiNiuSyncReviewIssue" xml:space="preserve">
+  <data name="RemoteSyncReviewIssue" xml:space="preserve">
     <value>Çakışmayı incele</value>
   </data>
-  <data name="FeiNiuSyncNoTrackChoices" xml:space="preserve">
-    <value>Şu anda kullanılabilir FeiNiu parça sürümü yok.</value>
+  <data name="RemoteSyncNoTrackChoices" xml:space="preserve">
+    <value>Sunucuda bu parçanın kullanılabilir bir sürümü yok.</value>
   </data>
-  <data name="FeiNiuSyncStatusHeading" xml:space="preserve">
+  <data name="RemoteSyncStatusHeading" xml:space="preserve">
     <value>Eşitleme durumu</value>
   </data>
-  <data name="FeiNiuSyncSetFailed" xml:space="preserve">
+  <data name="RemoteSyncSetFailed" xml:space="preserve">
     <value>Eşitleme ayarları kaydedilemedi.</value>
   </data>
-  <data name="FeiNiuSyncPlaylistSection" xml:space="preserve">
+  <data name="RemoteSyncPlaylistSection" xml:space="preserve">
     <value>Çalma listesi eşitleme</value>
   </data>
-  <data name="FeiNiuSyncPlaylistDisabled" xml:space="preserve">
+  <data name="RemoteSyncPlaylistDisabled" xml:space="preserve">
     <value>Listeleri eşleştirmek için çalma listesi eşitlemeyi aç.</value>
   </data>
-  <data name="FeiNiuSyncIssueDelete" xml:space="preserve">
-    <value>FeiNiu bu listenin silinip silinmediğini doğrulamadı.</value>
+  <data name="RemoteSyncIssueDelete" xml:space="preserve">
+    <value>Sunucu çalma listesinin silinip silinmediğini henüz doğrulamadı.</value>
   </data>
-  <data name="FeiNiuSyncIssueFavorite" xml:space="preserve">
-    <value>FeiNiu bu favori değişikliğini doğrulamadı.</value>
+  <data name="RemoteSyncIssueFavorite" xml:space="preserve">
+    <value>Sunucu bu favori değişikliğini henüz doğrulamadı.</value>
   </data>
-  <data name="FeiNiuSyncPendingCount" xml:space="preserve">
+  <data name="RemoteSyncPendingCount" xml:space="preserve">
     <value>Gönderilmeyi bekleyen ({0})</value>
   </data>
-  <data name="FeiNiuSyncChooseTrackAction" xml:space="preserve">
-    <value>FeiNiu sürümünü seç</value>
+  <data name="RemoteSyncChooseTrackAction" xml:space="preserve">
+    <value>Sunucudan bir sürüm seç</value>
   </data>
-  <data name="FeiNiuSyncSameNameAwaitingPermission" xml:space="preserve">
+  <data name="RemoteSyncSameNameAwaitingPermission" xml:space="preserve">
     <value>Bunların {0} tanesi düzenleme izninin doğrulanmasını bekliyor.</value>
   </data>
-  <data name="FeiNiuSyncIssueVerification" xml:space="preserve">
-    <value>FeiNiu tam düzenleme iznini henüz doğrulamadı. Doğrulanmış değişiklikler eşitlenmeye devam edebilir.</value>
+  <data name="RemoteSyncIssueVerification" xml:space="preserve">
+    <value>Sunucu tam düzenleme iznini henüz doğrulamadı. Doğrulanmış değişiklikler eşitlenmeye devam edebilir.</value>
   </data>
   <data name="SettingsSectionSync.Text" xml:space="preserve">
     <value>Eşitleme</value>
   </data>
-  <data name="FeiNiuSyncNoLocalPlaylists" xml:space="preserve">
+  <data name="RemoteSyncNoLocalPlaylists" xml:space="preserve">
     <value>Seçilebilecek yerel çalma listesi yok</value>
   </data>
-  <data name="FeiNiuSyncNoRemotePlaylists" xml:space="preserve">
-    <value>Seçilebilecek FeiNiu Music çalma listesi yok</value>
+  <data name="RemoteSyncNoRemotePlaylists" xml:space="preserve">
+    <value>Sunucuda seçilebilecek çalma listesi yok</value>
+  </data>
+  <data name="RemoteSyncHeading" xml:space="preserve">
+    <value>Medya hizmeti eşitleme</value>
+  </data>
+  <data name="RemoteSyncConnectionLabel" xml:space="preserve">
+    <value>{0} · {1}</value>
+  </data>
+  <data name="RemoteSyncDisabledConnectionLabel" xml:space="preserve">
+    <value>{0} · {1} (devre dışı)</value>
+  </data>
+  <data name="RemoteSyncConnectionDisabled" xml:space="preserve">
+    <value>Bu bağlantı Müzik Kaynakları’nda devre dışı.</value>
+  </data>
+  <data name="RemoteSyncConflictCount" xml:space="preserve">
+    <value>Çakışmalar ({0})</value>
+  </data>
+  <data name="RemoteSyncLastFmNotice" xml:space="preserve">
+    <value>Navidrome sunucunuz da dinlemeleri Last.fm’e bildiriyorsa aynı dinleme iki kez kaydedilebilir.</value>
+  </data>
+  <data name="RemoteSyncSharedPlaylistName" xml:space="preserve">
+    <value>{0} (paylaşılan, düzenlenebilir)</value>
   </data>
 </root>

@@ -14,7 +14,13 @@ internal static class Program
             {
                 await Fixtures.RunAsync(deadline.Token);
                 await FeiNiuSyncChecks.RunAsync(deadline.Token);
+                await RemoteSyncChecks.RunAsync(deadline.Token);
+                await NavidromeSyncChecks.RunAsync(deadline.Token);
+                await JellyfinSyncChecks.RunAsync(deadline.Token);
+                await CrossProtocolSyncChecks.RunAsync(deadline.Token);
+                await LostSyncResponseChecks.RunAsync(deadline.Token);
             }
+            else if (args[0] == "sync-live") await LiveRemoteSyncChecks.RunAsync(deadline.Token);
             else await RunLiveAsync(args[0], deadline.Token);
             return 0;
         }

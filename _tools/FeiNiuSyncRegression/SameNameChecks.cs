@@ -5,12 +5,12 @@ using WinUIMusicPlayer.Services.RemoteSources;
 
 internal static class SameNameChecks
 {
-    internal static async Task RunAsync(SQLiteAsyncConnection database, FeiNiuSyncService service, RemoteFixture api)
+    internal static async Task RunAsync(SQLiteAsyncConnection database, RemoteSyncService service, RemoteFixture api)
     {
         var unique = new PlayList { Name = "pair exact" };
         await database.InsertAsync(unique);
         await database.InsertAsync(new PlayListMusic { PlayListId = unique.Id, MusicId = 14, SongId = 2, Order = 1 });
-        api.Playlists.Add("name-unique", new(new("name-unique", unique.Name, true, true), ["cloud-loved"]));
+        api.Playlists.Add("name-unique", new(new("name-unique", unique.Name, true, true), [new("cloud-loved")]));
 
         foreach (string title in new[] { "case mismatch", "has-space ", "local duplicates", "local duplicates", "remote duplicates", "read only", "local only" })
             await database.InsertAsync(new PlayList { Name = title });
@@ -36,7 +36,7 @@ internal static class SameNameChecks
 
         var repeat = await service.SyncSameNamePlaylistsAsync(1);
         Check(repeat.Paired == 0 && repeat.AlreadyPaired > 0 && repeat.NeedsChoice == 2, "repeat preserves existing bindings and pending choices");
-        Check(await database.ExecuteScalarAsync<int>("SELECT COUNT(*) FROM FeiNiuPlaylistBinding WHERE LocalId=? AND RemoteGuid='name-unique'",
+        Check(await database.ExecuteScalarAsync<int>("SELECT COUNT(*) FROM RemoteSyncPlaylistBinding WHERE LocalId=? AND RemoteGuid='name-unique'",
             unique.Id) == 1, "single active binding");
         await service.SyncNowAsync(1);
         await service.SyncNowAsync(1);
@@ -46,7 +46,7 @@ internal static class SameNameChecks
             "remote-only initial member joins local playlist");
         await service.DetachPlaylistAsync(1, unique.Id, false);
         var detached = await service.SyncSameNamePlaylistsAsync(1);
-        Check(detached.Paired == 0 && await database.ExecuteScalarAsync<bool>("SELECT Detached FROM FeiNiuPlaylistBinding WHERE LocalId=?",
+        Check(detached.Paired == 0 && await database.ExecuteScalarAsync<bool>("SELECT Detached FROM RemoteSyncPlaylistBinding WHERE LocalId=?",
             unique.Id), "detached binding is never implicitly revived");
 
         var manual = await database.FindWithQueryAsync<PlayList>("SELECT * FROM PlayList WHERE Name='remote duplicates'");
@@ -57,14 +57,14 @@ internal static class SameNameChecks
         var withoutAcl = new PlayList { Name = "ordinary list no ACL" };
         await database.InsertAsync(withoutAcl);
         await database.InsertAsync(new PlayListMusic { PlayListId = withoutAcl.Id, MusicId = 14, SongId = 2, Order = 1 });
-        api.Playlists.Add("name-ordinary", new(new("name-ordinary", withoutAcl.Name, false, false), ["cloud-loved"]));
+        api.Playlists.Add("name-ordinary", new(new("name-ordinary", withoutAcl.Name, false, false), [new("cloud-loved")]));
         var unverified = await service.SyncSameNamePlaylistsAsync(1);
         Check(unverified is { Paired: 1, AwaitingPermission: 1 }, "list of GUID/name still establishes a limited pair");
         Check(api.UnverifiedWriteCalls == 0, "user action only stages permission");
         await service.SyncNowAsync(1);
         await service.SyncNowAsync(1);
-        var permission = await database.ExecuteScalarAsync<int>("SELECT AddPermission FROM FeiNiuPlaylistBinding WHERE LocalId=?", withoutAcl.Id);
-        Check(permission == (int)FeiNiuPlaylistAddPermission.Confirmed && api.UnverifiedWriteCalls == 1,
+        var permission = await database.ExecuteScalarAsync<int>("SELECT AddPermission FROM RemoteSyncPlaylistBinding WHERE LocalId=?", withoutAcl.Id);
+        Check(permission == (int)RemoteSyncPlaylistAddPermission.Confirmed && api.UnverifiedWriteCalls == 1,
             "one actual eligible addition, confirmed by response and readback, earns add-only evidence");
         Check(api.Playlists["name-ordinary"].TrackGuids.ToHashSet().SetEquals(["cloud-loved", "arrived-later"]) &&
             await database.ExecuteScalarAsync<int>("SELECT COUNT(*) FROM PlayListMusic WHERE PlayListId=?", withoutAcl.Id) == 2,
@@ -74,7 +74,7 @@ internal static class SameNameChecks
         api.Playlists.Add("name-no-eligible", new(new("name-no-eligible", noEligible.Name, false, false), []));
         await service.SyncSameNamePlaylistsAsync(1);
         await service.SyncNowAsync(1);
-        Check(api.UnverifiedWriteCalls == 1 && api.Playlists["name-no-eligible"].TrackGuids.Count == 0,
+        Check(api.UnverifiedWriteCalls == 1 && api.Playlists["name-no-eligible"].Entries.Count == 0,
             "no test tracks or permission probes are sent for a playlist with no eligible addition");
         var uncertain = new PlayList { Name = "ordinary uncertain" };
         await database.InsertAsync(uncertain);
@@ -86,11 +86,11 @@ internal static class SameNameChecks
         await service.SyncNowAsync(1);
         await service.SyncSameNamePlaylistsAsync(1);
         await service.SyncNowAsync(1);
-        Check(api.UnverifiedWriteCalls == 2 && api.Playlists["name-uncertain"].TrackGuids.Count == 0,
+        Check(api.UnverifiedWriteCalls == 2 && api.Playlists["name-uncertain"].Entries.Count == 0,
             "unverified outcome is never replayed by poll or pair action");
         Console.WriteLine("PASS FeiNiu same-name playlists: single snapshot, precise names, ACL, ambiguity, initial union and verified add-only fallback");
 
-        void Add(string guid, string title) => api.Playlists.Add(guid, new FeiNiuPlaylistSnapshot(new(guid, title, true, true), []));
+        void Add(string guid, string title) => api.Playlists.Add(guid, new RemotePlaylistSnapshot(new(guid, title, true, true), []));
     }
 
     private static void Check(bool condition, string text)

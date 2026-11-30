@@ -1,17 +1,17 @@
 using SQLite;
 using WinUIMusicPlayer.Model;
 using WinUIMusicPlayer.Services;
-using WinUIMusicPlayer.Services.FeiNiuSync;
+using WinUIMusicPlayer.Services.RemoteSync;
 using WinUIMusicPlayer.Services.RemoteSources;
 
 internal static class PlaybackChecks
 {
-    internal static async Task RunAsync(SQLiteAsyncConnection database, FeiNiuSyncService service)
+    internal static async Task RunAsync(SQLiteAsyncConnection database, RemoteSyncService service)
     {
         const int sourceId = 1;
         var before = service.GetSettings(sourceId);
         const long now = 1_700_000_000_123;
-        FeiNiuPlaybackEvent Play(string id, FeiNiuSyncSettings settings, int musicId = 1, string track = "shared", long enqueuedAt = now) =>
+        RemotePlaybackEvent Play(string id, RemoteSyncSettings settings, int musicId = 1, string track = "shared", long enqueuedAt = now) =>
             new()
             {
                 EventId = id, RunId = "current-process", SourceId = settings.SourceId, AccountKey = settings.AccountKey,
@@ -19,101 +19,101 @@ internal static class PlaybackChecks
                 OccurredAt = now - 2000, EnqueuedAt = enqueuedAt
             };
 
-        Check(!await FeiNiuPlaybackStore.EnqueueAsync(database, Play("disabled", before), default), "disabled playback cannot enqueue");
+        Check(!await RemotePlaybackStore.EnqueueAsync(database, Play("disabled", before), default), "disabled playback cannot enqueue");
         await service.ConfigureAsync(before.SourceId, before.FavoritesEnabled, before.PlaylistsEnabled, true);
         var enabled = service.GetSettings(sourceId);
-        Check(!await FeiNiuPlaybackStore.EnqueueAsync(database, Play("stale-config", before), default), "old configuration cannot enqueue");
-        Check(!await FeiNiuPlaybackStore.EnqueueAsync(database, Play("switched-account", enabled with { AccountKey = "different" }), default),
+        Check(!await RemotePlaybackStore.EnqueueAsync(database, Play("stale-config", before), default), "old configuration cannot enqueue");
+        Check(!await RemotePlaybackStore.EnqueueAsync(database, Play("switched-account", enabled with { AccountKey = "different" }), default),
             "event cannot cross account binding");
         var example = Play("qualified", enabled);
-        Check(await FeiNiuPlaybackStore.EnqueueAsync(database, example, default), "qualified event persisted");
-        Check(!await FeiNiuPlaybackStore.EnqueueAsync(database, example, default), "same occurrence may enqueue only once");
-        Check(await FeiNiuPlaybackStore.EnqueueAsync(database, Play("past-window", enabled, enqueuedAt: now - 45001), default), "test stale event persisted");
-        Check(await FeiNiuPlaybackStore.EnqueueAsync(database, Play("wrong-source", enabled, 2, "not-feiniu", now - 1), default), "test ineligible event persisted");
+        Check(await RemotePlaybackStore.EnqueueAsync(database, example, default), "qualified event persisted");
+        Check(!await RemotePlaybackStore.EnqueueAsync(database, example, default), "same occurrence may enqueue only once");
+        Check(await RemotePlaybackStore.EnqueueAsync(database, Play("past-window", enabled, enqueuedAt: now - 45001), default), "test stale event persisted");
+        Check(await RemotePlaybackStore.EnqueueAsync(database, Play("wrong-source", enabled, 2, "not-feiniu", now - 1), default), "test ineligible event persisted");
 
-        var claimed = await FeiNiuPlaybackStore.ClaimAsync(database, enabled, "current-process", now, default);
+        var claimed = await RemotePlaybackStore.ClaimAsync(database, enabled, "current-process", now, RemoteFixture.FeiNiuCapabilities, default);
         Check(claimed?.EventId == "qualified" && claimed.OccurredAt == now - 2000, "claim retains original playback time and valid same-group GUID");
-        Check(await Delivery("past-window") == FeiNiuPlaybackDelivery.Unsent, "elapsed live report is preserved without delayed upload");
-        Check(await Delivery("wrong-source") == FeiNiuPlaybackDelivery.Unsent, "ordinary WebDAV cannot qualify at dispatch");
+        Check(await Delivery("past-window") == RemotePlaybackDelivery.Unsent, "elapsed live report is preserved without delayed upload");
+        Check(await Delivery("wrong-source") == RemotePlaybackDelivery.Unsent, "ordinary WebDAV cannot qualify at dispatch");
 
-        Check(await FeiNiuPlaybackStore.EnqueueAsync(database, Play("ready-when-exiting", enabled), default), "next queued occurrence persisted");
-        Check(await FeiNiuPlaybackStore.ClaimAsync(database, enabled, "restart", now + 1, default) is null,
+        Check(await RemotePlaybackStore.EnqueueAsync(database, Play("ready-when-exiting", enabled), default), "next queued occurrence persisted");
+        Check(await RemotePlaybackStore.ClaimAsync(database, enabled, "restart", now + 1, RemoteFixture.FeiNiuCapabilities, default) is null,
             "restart never automatically replays ambiguous or historical events");
-        Check(await Delivery("qualified") == FeiNiuPlaybackDelivery.Uncertain, "interrupted send retains uncertain result");
-        Check(await Delivery("ready-when-exiting") == FeiNiuPlaybackDelivery.Unsent, "previous process's queued event stays unsent");
+        Check(await Delivery("qualified") == RemotePlaybackDelivery.Uncertain, "interrupted send retains uncertain result");
+        Check(await Delivery("ready-when-exiting") == RemotePlaybackDelivery.Unsent, "previous process's queued event stays unsent");
 
         var fresh = Play("fresh", enabled);
         fresh.RunId = "restart";
-        Check(await FeiNiuPlaybackStore.EnqueueAsync(database, fresh, default) &&
-            (await FeiNiuPlaybackStore.ClaimAsync(database, enabled, "restart", now + 1, default))?.EventId == "fresh", "post-restart playback may report");
-        await FeiNiuPlaybackStore.FinishAsync(database, fresh.EventId, FeiNiuPlaybackDelivery.Reported);
-        Check(await Delivery("fresh") == FeiNiuPlaybackDelivery.Reported, "acknowledgement durably settles the send");
+        Check(await RemotePlaybackStore.EnqueueAsync(database, fresh, default) &&
+            (await RemotePlaybackStore.ClaimAsync(database, enabled, "restart", now + 1, RemoteFixture.FeiNiuCapabilities, default))?.EventId == "fresh", "post-restart playback may report");
+        await RemotePlaybackStore.FinishAsync(database, fresh.EventId, RemotePlaybackDelivery.Reported);
+        Check(await Delivery("fresh") == RemotePlaybackDelivery.Reported, "acknowledgement durably settles the send");
 
         await service.ConfigureAsync(before.SourceId, false, false, true);
         var playbackOnly = service.GetSettings(sourceId);
         await database.ExecuteAsync("INSERT INTO Music(Id,SongId,SourceId,Title) VALUES(15,1,1,'second FeiNiu version')");
         await database.InsertAsync(new RemoteTrack { MusicId = 15, SourceId = 1, Href = "second-version" });
-        var unresolved = await FeiNiuPlaybackStore.ResolveTargetsAsync(database, [playbackOnly], 0, 1, default);
+        var unresolved = await RemotePlaybackStore.ResolveTargetsAsync(database, [playbackOnly], 0, 1, default);
         Check(unresolved.Targets.Count == 0 && unresolved.ChoiceSourceIds.SequenceEqual([sourceId]),
             "ambiguous local playback publishes a choice for the affected source with only playback enabled");
-        Check(!await FeiNiuPlaybackStore.RecordTargetChoiceAsync(database, playbackOnly, 1, default) &&
-            !await FeiNiuPlaybackStore.RecordTargetChoiceAsync(database, playbackOnly, 11, default),
+        Check(!await RemotePlaybackStore.RecordTargetChoiceAsync(database, playbackOnly, 1, default) &&
+            !await RemotePlaybackStore.RecordTargetChoiceAsync(database, playbackOnly, 11, default),
             "choice is deduplicated and direct eligible remote versions need no choice");
         Check((await service.GetIssuesAsync(sourceId)).Any(issue => issue.Kind == "TrackChoice" && issue.SongId == 1),
             "playback exposes the choice through the shared issue surface");
         await service.ChooseTrackAsync(sourceId, 1, "second-version");
-        Check(await FeiNiuTrackEligibility.ResolveMusicAsync(database, 1, 1, true, default) == "second-version" &&
-            !await FeiNiuPlaybackStore.RecordTargetChoiceAsync(database, playbackOnly, 1, default),
+        Check(await RemoteTrackEligibility.ResolveMusicAsync(database, 1, 1, true, default) == "second-version" &&
+            !await RemotePlaybackStore.RecordTargetChoiceAsync(database, playbackOnly, 1, default),
             "the chosen track resolves a future playback and clears the need for choice");
-        Check(await database.ExecuteScalarAsync<int>("SELECT COUNT(*) FROM FeiNiuPlaybackOutbox WHERE TrackGuid='second-version'") == 0,
+        Check(await database.ExecuteScalarAsync<int>("SELECT COUNT(*) FROM RemoteSyncPlaybackOutbox WHERE TrackGuid='second-version'") == 0,
             "choosing a version never queues the previous ambiguous playback");
 
         var alias = playbackOnly with { SourceId = 31, Revision = 1 };
-        var secondAccount = playbackOnly with { SourceId = 32, Revision = 1, AccountKey = new FeiNiuIdentity("another-server", "other-user").AccountKey };
-        var noVersion = playbackOnly with { SourceId = 33, Revision = 1, AccountKey = new FeiNiuIdentity("another-server", "unrelated-user").AccountKey };
+        var secondAccount = playbackOnly with { SourceId = 32, Revision = 1, AccountKey = new RemoteAccountIdentity(RemoteSourceKind.FeiNiu, "another-server", "other-user").AccountKey };
+        var noVersion = playbackOnly with { SourceId = 33, Revision = 1, AccountKey = new RemoteAccountIdentity(RemoteSourceKind.FeiNiu, "another-server", "unrelated-user").AccountKey };
         await AddRouteAsync(alias, 131, 1, "alias-version");
         await AddRouteAsync(secondAccount, 132, 1, "second-account-version");
         await AddRouteAsync(noVersion, 133, 2, "other-song");
-        FeiNiuSyncSettings[] connections = [secondAccount, playbackOnly, noVersion, alias];
-        var fromAlias = await FeiNiuPlaybackStore.ResolveTargetsAsync(database, connections, 31, 131, default);
+        RemoteSyncSettings[] connections = [secondAccount, playbackOnly, noVersion, alias];
+        var fromAlias = await RemotePlaybackStore.ResolveTargetsAsync(database, connections, 31, 131, default);
         Check(fromAlias.Targets.Select(target => (target.Settings.SourceId, target.TrackGuid)).SequenceEqual([
             (31, "alias-version"), (32, "second-account-version")]),
             "actively played source takes priority among aliases, while other accounts use their own eligible GUID");
-        var fromLocal = await FeiNiuPlaybackStore.ResolveTargetsAsync(database, connections, 0, 1, default);
+        var fromLocal = await RemotePlaybackStore.ResolveTargetsAsync(database, connections, 0, 1, default);
         Check(fromLocal.Targets.Select(target => (target.Settings.SourceId, target.TrackGuid)).SequenceEqual([
             (1, "second-version"), (32, "second-account-version")]),
             "a local play resolves one target for each eligible verified account");
 
         string occurrence = "multi-account-play";
-        var aliasEvent = Play(FeiNiuPlaybackStore.EventKey(occurrence, alias.AccountKey), alias, 131, "alias-version");
-        var distinctEvent = Play(FeiNiuPlaybackStore.EventKey(occurrence, secondAccount.AccountKey), secondAccount, 131, "second-account-version");
-        Check(await FeiNiuPlaybackStore.EnqueueAsync(database, aliasEvent, default) &&
-            !await FeiNiuPlaybackStore.EnqueueAsync(database, Play(aliasEvent.EventId, playbackOnly, 131, "second-version"), default) &&
-            await FeiNiuPlaybackStore.EnqueueAsync(database, distinctEvent, default),
+        var aliasEvent = Play(RemotePlaybackStore.EventKey(occurrence, alias.AccountKey), alias, 131, "alias-version");
+        var distinctEvent = Play(RemotePlaybackStore.EventKey(occurrence, secondAccount.AccountKey), secondAccount, 131, "second-account-version");
+        Check(await RemotePlaybackStore.EnqueueAsync(database, aliasEvent, default) &&
+            !await RemotePlaybackStore.EnqueueAsync(database, Play(aliasEvent.EventId, playbackOnly, 131, "second-version"), default) &&
+            await RemotePlaybackStore.EnqueueAsync(database, distinctEvent, default),
             "one occurrence is durable once per account even when it is offered by more than one connection");
-        Check(await FeiNiuPlaybackStore.ClaimAsync(database, playbackOnly, "current-process", now, default) is null,
+        Check(await RemotePlaybackStore.ClaimAsync(database, playbackOnly, "current-process", now, RemoteFixture.FeiNiuCapabilities, default) is null,
             "alias on the same account cannot claim the chosen connection's event");
-        var distinctClaim = await FeiNiuPlaybackStore.ClaimAsync(database, secondAccount, "current-process", now, default);
+        var distinctClaim = await RemotePlaybackStore.ClaimAsync(database, secondAccount, "current-process", now, RemoteFixture.FeiNiuCapabilities, default);
         Check(distinctClaim is { SourceId: 32, TrackGuid: "second-account-version" }, "other account claims its own GUID and route");
-        await FeiNiuPlaybackStore.FinishAsync(database, distinctEvent.EventId, FeiNiuPlaybackDelivery.Reported);
-        await database.ExecuteAsync("UPDATE FeiNiuSyncSource SET PlaybackEnabled=0,Revision=Revision+1 WHERE SourceId=31");
-        Check(await FeiNiuPlaybackStore.ClaimAsync(database, alias, "current-process", now, default) is null,
+        await RemotePlaybackStore.FinishAsync(database, distinctEvent.EventId, RemotePlaybackDelivery.Reported);
+        await database.ExecuteAsync("UPDATE RemoteSyncSource SET PlaybackEnabled=0,Revision=Revision+1 WHERE SourceId=31");
+        Check(await RemotePlaybackStore.ClaimAsync(database, alias, "current-process", now, RemoteFixture.FeiNiuCapabilities, default) is null,
             "disabled connection cannot claim an event using its old settings");
-        await database.ExecuteAsync("DELETE FROM FeiNiuSyncSource WHERE SourceId BETWEEN 31 AND 33");
+        await database.ExecuteAsync("DELETE FROM RemoteSyncSource WHERE SourceId BETWEEN 31 AND 33");
         await database.ExecuteAsync("DELETE FROM RemoteTrack WHERE SourceId BETWEEN 31 AND 33");
         await database.ExecuteAsync("DELETE FROM Music WHERE SourceId BETWEEN 31 AND 33");
         await database.ExecuteAsync("DELETE FROM WebDavSource WHERE Id BETWEEN 31 AND 33");
         await service.ConfigureAsync(before.SourceId, before.FavoritesEnabled, before.PlaylistsEnabled, before.PlaybackEnabled);
         Console.WriteLine("PASS FeiNiu playback outbox: multi-account targets, aliases, eligibility, account fences, timestamps and crash recovery");
 
-        Task<FeiNiuPlaybackDelivery> Delivery(string id) => database.ExecuteScalarAsync<FeiNiuPlaybackDelivery>(
-            "SELECT Delivery FROM FeiNiuPlaybackOutbox WHERE EventId=?", id);
+        Task<RemotePlaybackDelivery> Delivery(string id) => database.ExecuteScalarAsync<RemotePlaybackDelivery>(
+            "SELECT Delivery FROM RemoteSyncPlaybackOutbox WHERE EventId=?", id);
 
-        async Task AddRouteAsync(FeiNiuSyncSettings settings, int musicId, int songId, string guid)
+        async Task AddRouteAsync(RemoteSyncSettings settings, int musicId, int songId, string guid)
         {
             await database.ExecuteAsync("INSERT INTO WebDavSource(Id,Kind,Enabled) VALUES(?,?,1)", settings.SourceId, RemoteSourceKind.FeiNiu);
             await database.ExecuteAsync("""
-                INSERT INTO FeiNiuSyncSource(SourceId,AccountKey,PlaybackEnabled,Revision) VALUES(?,?,1,?)
+                INSERT INTO RemoteSyncSource(SourceId,AccountKey,PlaybackEnabled,Revision) VALUES(?,?,1,?)
                 """, settings.SourceId, settings.AccountKey, settings.Revision);
             await database.ExecuteAsync("INSERT INTO Music(Id,SongId,SourceId,Title) VALUES(?,?,?,?)", musicId, songId, settings.SourceId, guid);
             await database.InsertAsync(new RemoteTrack { MusicId = musicId, SourceId = settings.SourceId, Href = guid });

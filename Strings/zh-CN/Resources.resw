@@ -1455,9 +1455,6 @@
   <data name="ArtistSplitSymbols.Text" xml:space="preserve">
     <value>艺术家分隔符号</value>
   </data>
-  <data name="ArtistSplitSymbols.Text" xml:space="preserve">
-    <value>艺术家分隔符号</value>
-  </data>
   <data name="ArtistSplitSymbolsDescription.Text" xml:space="preserve">
     <value>艺术家字段中用于分隔多个艺术家的符号（逗号分隔）。例如 ", ; / 、 &amp; feat. :"，修改后立即生效。</value>
   </data>
@@ -3140,241 +3137,265 @@ SHA-256：{5}
   <data name="PlaylistOriginLocal" xml:space="preserve">
     <value>本地创建</value>
   </data>
+  <data name="PlaylistOriginJellyfin" xml:space="preserve">
+    <value>Jellyfin 歌单</value>
+  </data>
+  <data name="PlaylistOriginNavidrome" xml:space="preserve">
+    <value>Navidrome 歌单</value>
+  </data>
   <data name="PlaylistOriginFeiNiu" xml:space="preserve">
     <value>飞牛音乐创建</value>
   </data>
   <data name="PlaylistAccessibleName" xml:space="preserve">
     <value>{0}（{1}）</value>
   </data>
-  <data name="FeiNiuSyncSource" xml:space="preserve">
-    <value>飞牛音乐连接</value>
+  <data name="RemoteSyncSource" xml:space="preserve">
+    <value>媒体服务器连接</value>
   </data>
-  <data name="FeiNiuSyncFavorites" xml:space="preserve">
+  <data name="RemoteSyncFavorites" xml:space="preserve">
     <value>同步收藏</value>
   </data>
-  <data name="FeiNiuSyncPlaylists" xml:space="preserve">
+  <data name="RemoteSyncPlaylists" xml:space="preserve">
     <value>同步歌单</value>
   </data>
-  <data name="FeiNiuSyncPlayback" xml:space="preserve">
+  <data name="RemoteSyncPlayback" xml:space="preserve">
     <value>上报播放</value>
   </data>
-  <data name="FeiNiuSyncNow" xml:space="preserve">
+  <data name="RemoteSyncNow" xml:space="preserve">
     <value>立即同步</value>
   </data>
-  <data name="FeiNiuSyncLoading" xml:space="preserve">
+  <data name="RemoteSyncLoading" xml:space="preserve">
     <value>正在读取设置…</value>
   </data>
-  <data name="FeiNiuSyncNoSources" xml:space="preserve">
-    <value>请在音源管理中添加并启用飞牛音乐音源。</value>
+  <data name="RemoteSyncNoSources" xml:space="preserve">
+    <value>请在音源管理中添加飞牛音乐、Jellyfin 或 Navidrome 连接，即可设置同步。</value>
   </data>
-  <data name="FeiNiuSyncOff" xml:space="preserve">
+  <data name="RemoteSyncOff" xml:space="preserve">
     <value>同步已关闭。</value>
   </data>
-  <data name="FeiNiuSyncBusy" xml:space="preserve">
+  <data name="RemoteSyncBusy" xml:space="preserve">
     <value>正在处理…</value>
   </data>
-  <data name="FeiNiuSyncReady" xml:space="preserve">
+  <data name="RemoteSyncReady" xml:space="preserve">
     <value>同步已开启。</value>
   </data>
-  <data name="FeiNiuSyncLastSuccess" xml:space="preserve">
+  <data name="RemoteSyncLastSuccess" xml:space="preserve">
     <value>上次成功同步 {0}</value>
   </data>
-  <data name="FeiNiuSyncAuthentication" xml:space="preserve">
-    <value>请检查音源保存的飞牛音乐凭据。</value>
+  <data name="RemoteSyncAuthentication" xml:space="preserve">
+    <value>请检查此媒体服务器保存的登录信息。</value>
   </data>
-  <data name="FeiNiuSyncForbidden" xml:space="preserve">
+  <data name="RemoteSyncForbidden" xml:space="preserve">
     <value>当前账号无权完成此操作。</value>
   </data>
-  <data name="FeiNiuSyncAccountChanged" xml:space="preserve">
-    <value>连接当前对应另一个飞牛账号。</value>
+  <data name="RemoteSyncAccountChanged" xml:space="preserve">
+    <value>此连接当前对应另一个账号。</value>
   </data>
-  <data name="FeiNiuSyncConnection" xml:space="preserve">
-    <value>无法连接飞牛音乐。本地改动已保留。</value>
+  <data name="RemoteSyncConnection" xml:space="preserve">
+    <value>无法连接媒体服务器。本地改动已保留。</value>
   </data>
-  <data name="FeiNiuSyncUnknown" xml:space="preserve">
-    <value>飞牛音乐可能已收到请求。请检查待处理项。</value>
+  <data name="RemoteSyncUnknown" xml:space="preserve">
+    <value>服务器可能已收到请求，请检查待处理项。</value>
   </data>
-  <data name="FeiNiuSyncInvalidResponse" xml:space="preserve">
-    <value>飞牛音乐返回的数据不完整或异常。</value>
+  <data name="RemoteSyncInvalidResponse" xml:space="preserve">
+    <value>服务器返回的数据不完整或异常。</value>
   </data>
-  <data name="FeiNiuSyncRejected" xml:space="preserve">
-    <value>飞牛音乐拒绝了请求。</value>
+  <data name="RemoteSyncRejected" xml:space="preserve">
+    <value>服务器拒绝了请求。</value>
   </data>
-  <data name="FeiNiuSyncError" xml:space="preserve">
+  <data name="RemoteSyncError" xml:space="preserve">
     <value>同步操作未能完成。</value>
   </data>
-  <data name="FeiNiuSyncLocalPlaylist" xml:space="preserve">
+  <data name="RemoteSyncLocalPlaylist" xml:space="preserve">
     <value>本机歌单</value>
   </data>
-  <data name="FeiNiuSyncRemotePlaylist" xml:space="preserve">
-    <value>飞牛音乐歌单</value>
+  <data name="RemoteSyncRemotePlaylist" xml:space="preserve">
+    <value>服务端歌单</value>
   </data>
-  <data name="FeiNiuSyncBoundPlaylistName" xml:space="preserve">
+  <data name="RemoteSyncBoundPlaylistName" xml:space="preserve">
     <value>{0}（已配对）</value>
   </data>
-  <data name="FeiNiuSyncReadOnlyPlaylistName" xml:space="preserve">
+  <data name="RemoteSyncReadOnlyPlaylistName" xml:space="preserve">
     <value>{0}（只读）</value>
   </data>
-  <data name="FeiNiuSyncRemotePlaylistPermissionPending" xml:space="preserve">
+  <data name="RemoteSyncRemotePlaylistPermissionPending" xml:space="preserve">
     <value>{0}（编辑权限待确认）</value>
   </data>
-  <data name="FeiNiuSyncPublishPlaylist" xml:space="preserve">
-    <value>发布到飞牛</value>
+  <data name="RemoteSyncPublishPlaylist" xml:space="preserve">
+    <value>发布到服务器</value>
   </data>
-  <data name="FeiNiuSyncImportPlaylist" xml:space="preserve">
+  <data name="RemoteSyncImportPlaylist" xml:space="preserve">
     <value>导入到本机</value>
   </data>
-  <data name="FeiNiuSyncPreviewBinding" xml:space="preserve">
+  <data name="RemoteSyncPreviewBinding" xml:space="preserve">
     <value>预览配对</value>
   </data>
-  <data name="FeiNiuSyncBindingPreview" xml:space="preserve">
-    <value>本机「{0}」&#10;{1}&#10;&#10;飞牛音乐「{2}」&#10;{3}</value>
+  <data name="RemoteSyncBindingPreview" xml:space="preserve">
+    <value>本机「{0}」&#10;{1}&#10;&#10;服务端「{2}」&#10;{3}</value>
   </data>
-  <data name="FeiNiuSyncPreviewPermissionPending" xml:space="preserve">
-    <value>飞牛未确认编辑权限。确认配对后，可能尝试添加符合条件的歌曲。</value>
+  <data name="RemoteSyncPreviewPermissionPending" xml:space="preserve">
+    <value>服务器尚未确认编辑权限。确认配对后，应用可能尝试添加符合条件的歌曲。</value>
   </data>
-  <data name="FeiNiuSyncNoTracks" xml:space="preserve">
+  <data name="RemoteSyncNoTracks" xml:space="preserve">
     <value>无曲目</value>
   </data>
-  <data name="FeiNiuSyncUseCloudName" xml:space="preserve">
-    <value>使用飞牛名称「{0}」</value>
+  <data name="RemoteSyncUseCloudName" xml:space="preserve">
+    <value>使用服务端名称「{0}」</value>
   </data>
-  <data name="FeiNiuSyncBindPlaylist" xml:space="preserve">
+  <data name="RemoteSyncBindPlaylist" xml:space="preserve">
     <value>确认配对</value>
   </data>
-  <data name="FeiNiuSyncDetachPlaylist" xml:space="preserve">
+  <data name="RemoteSyncDetachPlaylist" xml:space="preserve">
     <value>解除配对并保留两份</value>
   </data>
-  <data name="FeiNiuSyncDeleteBoth" xml:space="preserve">
+  <data name="RemoteSyncDeleteBoth" xml:space="preserve">
     <value>删除两端歌单</value>
   </data>
-  <data name="FeiNiuSyncDeleteBothConfirm" xml:space="preserve">
-    <value>从本机和飞牛音乐中删除「{0}」？</value>
+  <data name="RemoteSyncDeleteBothConfirm" xml:space="preserve">
+    <value>从本机和服务器删除「{0}」？</value>
   </data>
-  <data name="FeiNiuSyncIssues" xml:space="preserve">
+  <data name="RemoteSyncIssues" xml:space="preserve">
     <value>同步待处理项</value>
   </data>
-  <data name="FeiNiuSyncIssue" xml:space="preserve">
-    <value>待处理项</value>
+  <data name="RemoteSyncIssueTrack" xml:space="preserve">
+    <value>请在此服务器账号中选择一个曲目版本。</value>
   </data>
-  <data name="FeiNiuSyncIssueTrack" xml:space="preserve">
-    <value>请在此飞牛账号中选择一个版本。</value>
-  </data>
-  <data name="FeiNiuSyncIssuePlaylist" xml:space="preserve">
+  <data name="RemoteSyncIssuePlaylist" xml:space="preserve">
     <value>两端均修改了此歌单。请选择保留哪一端的改动。</value>
   </data>
-  <data name="FeiNiuSyncIssueMissing" xml:space="preserve">
-    <value>飞牛音乐当前未显示此歌单。本地副本仍可使用。</value>
+  <data name="RemoteSyncIssueMissing" xml:space="preserve">
+    <value>服务端列表已无此歌单。本地副本仍可使用。</value>
   </data>
-  <data name="FeiNiuSyncIssueUnknownCreate" xml:space="preserve">
-    <value>飞牛歌单可能已经创建。重试前请先核对飞牛歌单列表。</value>
+  <data name="RemoteSyncIssueUnknownCreate" xml:space="preserve">
+    <value>服务端可能已创建歌单，请先核对歌单列表再重试。</value>
   </data>
-  <data name="FeiNiuSyncIssueUnknownPlayback" xml:space="preserve">
-    <value>飞牛可能已收到这次播放记录，系统会保留待确认状态。</value>
+  <data name="RemoteSyncIssueUnknownPlayback" xml:space="preserve">
+    <value>服务器可能已收到这次播放记录。此条记录将保留待确认状态。</value>
   </data>
-  <data name="FeiNiuSyncIssueGeneric" xml:space="preserve">
+  <data name="RemoteSyncIssueGeneric" xml:space="preserve">
     <value>继续前请核对此操作。</value>
   </data>
-  <data name="FeiNiuSyncKeepLocal" xml:space="preserve">
+  <data name="RemoteSyncKeepLocal" xml:space="preserve">
     <value>保留本地</value>
   </data>
-  <data name="FeiNiuSyncUseRemote" xml:space="preserve">
-    <value>采用飞牛版本</value>
+  <data name="RemoteSyncUseRemote" xml:space="preserve">
+    <value>采用服务端版本</value>
   </data>
-  <data name="FeiNiuSyncRetryIssue" xml:space="preserve">
+  <data name="RemoteSyncRetryIssue" xml:space="preserve">
     <value>重试操作</value>
   </data>
-  <data name="FeiNiuSyncTrackChoice" xml:space="preserve">
-    <value>飞牛曲目版本</value>
+  <data name="RemoteSyncTrackChoice" xml:space="preserve">
+    <value>服务端曲目版本</value>
   </data>
-  <data name="FeiNiuSyncChooseTrack" xml:space="preserve">
+  <data name="RemoteSyncChooseTrack" xml:space="preserve">
     <value>使用此版本</value>
   </data>
-  <data name="FeiNiuSyncUnavailableTrack" xml:space="preserve">
-    <value>飞牛曲目等待入库</value>
+  <data name="RemoteSyncUnavailableTrack" xml:space="preserve">
+    <value>此曲目在本地曲库中暂不可播放。</value>
   </data>
-  <data name="FeiNiuSyncPlaybackCounts" xml:space="preserve">
+  <data name="RemoteSyncPlaybackCounts" xml:space="preserve">
     <value>播放上报 · 待发送 {0} · 待确认 {1} · 未发送 {2}</value>
   </data>
-  <data name="FeiNiuSyncPendingPlaylistName" xml:space="preserve">
+  <data name="RemoteSyncPendingPlaylistName" xml:space="preserve">
     <value>{0}（创建待确认）</value>
   </data>
-  <data name="FeiNiuSyncSameName" xml:space="preserve">
+  <data name="RemoteSyncSameName" xml:space="preserve">
     <value>同名歌单</value>
   </data>
-  <data name="FeiNiuSyncSameNameAction" xml:space="preserve">
+  <data name="RemoteSyncSameNameAction" xml:space="preserve">
     <value>同步同名歌单</value>
   </data>
-  <data name="FeiNiuSyncSameNameHelp" xml:space="preserve">
+  <data name="RemoteSyncSameNameHelp" xml:space="preserve">
     <value>自动配对两端各有一份的同名歌单，并按已确认的权限同步。</value>
   </data>
-  <data name="FeiNiuSyncSameNameResult" xml:space="preserve">
+  <data name="RemoteSyncSameNameResult" xml:space="preserve">
     <value>已配对 {0} 份，已有配对 {1} 份，待选择 {2} 组，已跳过 {3} 组。</value>
   </data>
-  <data name="FeiNiuSyncSameNameEmpty" xml:space="preserve">
+  <data name="RemoteSyncSameNameEmpty" xml:space="preserve">
     <value>没有可配对的同名歌单。</value>
   </data>
-  <data name="FeiNiuSyncOtherPlaylists" xml:space="preserve">
+  <data name="RemoteSyncOtherPlaylists" xml:space="preserve">
     <value>管理其他歌单</value>
   </data>
-  <data name="FeiNiuSyncOtherPlaylistsHelp" xml:space="preserve">
+  <data name="RemoteSyncOtherPlaylistsHelp" xml:space="preserve">
     <value>导入、发布或手动选择两端的歌单。</value>
   </data>
-  <data name="FeiNiuSyncIssueSameName" xml:space="preserve">
+  <data name="RemoteSyncIssueSameName" xml:space="preserve">
     <value>两端存在多个同名歌单。请选择要配对的两份。</value>
   </data>
-  <data name="FeiNiuSyncIssuesEmpty" xml:space="preserve">
+  <data name="RemoteSyncIssuesEmpty" xml:space="preserve">
     <value>没有待处理项。</value>
   </data>
-  <data name="FeiNiuSyncIssuesCount" xml:space="preserve">
+  <data name="RemoteSyncIssuesCount" xml:space="preserve">
     <value>{0} 项待处理</value>
   </data>
-  <data name="FeiNiuSyncChoosePlaylists" xml:space="preserve">
+  <data name="RemoteSyncChoosePlaylists" xml:space="preserve">
     <value>选择歌单</value>
   </data>
-  <data name="FeiNiuSyncReviewIssue" xml:space="preserve">
+  <data name="RemoteSyncReviewIssue" xml:space="preserve">
     <value>查看冲突</value>
   </data>
-  <data name="FeiNiuSyncNoTrackChoices" xml:space="preserve">
-    <value>当前没有可用的飞牛曲目版本。</value>
+  <data name="RemoteSyncNoTrackChoices" xml:space="preserve">
+    <value>当前没有可用的服务端曲目版本。</value>
   </data>
-  <data name="FeiNiuSyncStatusHeading" xml:space="preserve">
+  <data name="RemoteSyncStatusHeading" xml:space="preserve">
     <value>同步状态</value>
   </data>
-  <data name="FeiNiuSyncSetFailed" xml:space="preserve">
+  <data name="RemoteSyncSetFailed" xml:space="preserve">
     <value>无法保存同步设置。</value>
   </data>
-  <data name="FeiNiuSyncPlaylistSection" xml:space="preserve">
+  <data name="RemoteSyncPlaylistSection" xml:space="preserve">
     <value>歌单同步</value>
   </data>
-  <data name="FeiNiuSyncPlaylistDisabled" xml:space="preserve">
+  <data name="RemoteSyncPlaylistDisabled" xml:space="preserve">
     <value>开启同步歌单后可配对。</value>
   </data>
-  <data name="FeiNiuSyncIssueDelete" xml:space="preserve">
-    <value>飞牛未确认是否已删除此歌单。</value>
+  <data name="RemoteSyncIssueDelete" xml:space="preserve">
+    <value>服务器尚未确认是否已删除此歌单。</value>
   </data>
-  <data name="FeiNiuSyncIssueFavorite" xml:space="preserve">
-    <value>飞牛未确认这次收藏变更。</value>
+  <data name="RemoteSyncIssueFavorite" xml:space="preserve">
+    <value>服务器尚未确认此次收藏变更。</value>
   </data>
-  <data name="FeiNiuSyncPendingCount" xml:space="preserve">
+  <data name="RemoteSyncPendingCount" xml:space="preserve">
     <value>{0} 项待发送</value>
   </data>
-  <data name="FeiNiuSyncChooseTrackAction" xml:space="preserve">
-    <value>选择飞牛版本</value>
+  <data name="RemoteSyncChooseTrackAction" xml:space="preserve">
+    <value>选择服务端版本</value>
   </data>
-  <data name="FeiNiuSyncSameNameAwaitingPermission" xml:space="preserve">
+  <data name="RemoteSyncSameNameAwaitingPermission" xml:space="preserve">
     <value>其中 {0} 份等待确认编辑权限。</value>
   </data>
-  <data name="FeiNiuSyncIssueVerification" xml:space="preserve">
-    <value>飞牛未确认完整编辑权限，可继续同步已验证的内容。</value>
+  <data name="RemoteSyncIssueVerification" xml:space="preserve">
+    <value>服务器尚未确认完整编辑权限，已验证的改动仍可同步。</value>
   </data>
   <data name="SettingsSectionSync.Text" xml:space="preserve">
     <value>同步</value>
   </data>
-  <data name="FeiNiuSyncNoLocalPlaylists" xml:space="preserve">
+  <data name="RemoteSyncNoLocalPlaylists" xml:space="preserve">
     <value>没有可选的本机歌单</value>
   </data>
-  <data name="FeiNiuSyncNoRemotePlaylists" xml:space="preserve">
-    <value>没有可选的飞牛音乐歌单</value>
+  <data name="RemoteSyncNoRemotePlaylists" xml:space="preserve">
+    <value>没有可选的服务端歌单</value>
+  </data>
+  <data name="RemoteSyncHeading" xml:space="preserve">
+    <value>媒体服务同步</value>
+  </data>
+  <data name="RemoteSyncConnectionLabel" xml:space="preserve">
+    <value>{0} · {1}</value>
+  </data>
+  <data name="RemoteSyncDisabledConnectionLabel" xml:space="preserve">
+    <value>{0} · {1}（已停用）</value>
+  </data>
+  <data name="RemoteSyncConnectionDisabled" xml:space="preserve">
+    <value>此连接已在音源管理中停用。</value>
+  </data>
+  <data name="RemoteSyncConflictCount" xml:space="preserve">
+    <value>冲突（{0}）</value>
+  </data>
+  <data name="RemoteSyncLastFmNotice" xml:space="preserve">
+    <value>如果 Navidrome 服务端也向 Last.fm 上报播放，同一次播放可能会被重复记录。</value>
+  </data>
+  <data name="RemoteSyncSharedPlaylistName" xml:space="preserve">
+    <value>{0}（共享，可编辑）</value>
   </data>
 </root>

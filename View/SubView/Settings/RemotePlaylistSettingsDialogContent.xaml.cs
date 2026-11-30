@@ -5,12 +5,12 @@ using WinUIMusicPlayer.ViewModel.Pages;
 
 namespace WinUIMusicPlayer.View.SubView.Settings;
 
-public sealed partial class FeiNiuPlaylistSettingsDialogContent : UserControl
+public sealed partial class RemotePlaylistSettingsDialogContent : UserControl
 {
-    public FeiNiuSyncViewModel ViewModel { get; }
+    public RemoteSyncViewModel ViewModel { get; }
     internal event EventHandler? DeleteRequested;
 
-    public FeiNiuPlaylistSettingsDialogContent(FeiNiuSyncViewModel viewModel)
+    public RemotePlaylistSettingsDialogContent(RemoteSyncViewModel viewModel)
     {
         ViewModel = viewModel;
         InitializeComponent();

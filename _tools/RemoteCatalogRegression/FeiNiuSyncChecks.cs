@@ -4,7 +4,7 @@ using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using BassPlayerIpc.Shared;
-using WinUIMusicPlayer.Services.FeiNiuSync;
+using WinUIMusicPlayer.Services.RemoteSync;
 using WinUIMusicPlayer.Services.RemoteSources;
 using static Program;
 
@@ -14,16 +14,16 @@ internal static class FeiNiuSyncChecks
     {
         var handler = new MusicHandler();
         using var http = new RemoteMediaHttp(handler);
-        var api = new FeiNiuProvider(http);
+        IRemoteSyncProvider api = new FeiNiuProvider(http);
         var session = await api.AuthenticateAsync(new("http://music-fixture.invalid/music/"), "listener", "fixture-secret", token);
         var identity = await api.ReadSyncIdentityAsync(session, token);
-        Check(identity.ServerGuid == "server" && identity.UserGuid == "listener-id", "FeiNiu server and account identities");
+        Check(identity.ServerGuid == "server" && identity.UserGuid == "listener-id" && identity.AccountKey == "feiniu:6:serverlistener-id", "FeiNiu server and account identities");
         var favorites = await api.ReadFavoritesAsync(session, token, identity.AccountKey);
         Check(favorites.Count == 101 && favorites.Contains("track-100") && handler.FavoriteGets == 4,
             "FeiNiu favorites complete their pages and verify stability before publication");
         handler.FavoriteGets = 0;
         handler.SplitPages = true;
-        await RejectAsync(() => api.ReadFavoritesAsync(session, token, identity.AccountKey), FeiNiuSyncFailure.InvalidResponse);
+        await RejectAsync(() => api.ReadFavoritesAsync(session, token, identity.AccountKey), RemoteSyncFailure.InvalidResponse);
         handler.SplitPages = false;
 
         var playlists = await api.ReadPlaylistsAsync(session, token, identity.AccountKey);
@@ -35,59 +35,57 @@ internal static class FeiNiuSyncChecks
         Check(foreign.Playlist is { Owned: false, CanEdit: false, WriteDenied: true },
             "FeiNiu playlist detail carries explicit permission denial to the sync engine");
 
-        await RejectAsync(() => api.DeletePlaylistAsync(session, identity.AccountKey, "foreign", token, true), FeiNiuSyncFailure.Forbidden);
-        await RejectAsync(() => api.DeletePlaylistAsync(session, identity.AccountKey, "unknown", token, false), FeiNiuSyncFailure.Forbidden);
-        await RejectAsync(() => api.SetPlaylistTrackAsync(session, identity.AccountKey, "foreign", "track-4", true, token, false,
-            allowUnverifiedAdd: true), FeiNiuSyncFailure.Forbidden);
-        await RejectAsync(() => api.SetPlaylistTrackAsync(session, identity.AccountKey, "unknown", "track-4", false, token, false,
-            allowUnverifiedAdd: true), FeiNiuSyncFailure.Forbidden);
-        await RejectAsync(() => api.SetPlaylistTrackAsync(session, identity.AccountKey, "unknown", "track-4", true, token, false),
-            FeiNiuSyncFailure.Forbidden);
+        await RejectAsync(() => api.DeletePlaylistAsync(session, identity.AccountKey, "foreign", token, true), RemoteSyncFailure.Forbidden);
+        await RejectAsync(() => api.DeletePlaylistAsync(session, identity.AccountKey, "unknown", token, false), RemoteSyncFailure.Forbidden);
+        await RejectAsync(() => api.SetPlaylistTrackAsync(session, identity.AccountKey, "foreign", new("track-4", true, AllowUnverifiedAdd: true), token), RemoteSyncFailure.Forbidden);
+        await RejectAsync(() => api.SetPlaylistTrackAsync(session, identity.AccountKey, "unknown", new("track-4", false, AllowUnverifiedAdd: true), token), RemoteSyncFailure.Forbidden);
+        await RejectAsync(() => api.SetPlaylistTrackAsync(session, identity.AccountKey, "unknown", new("track-4", true), token),
+            RemoteSyncFailure.Forbidden);
         Check(handler.Writes == 0 && handler.Logins == 1, "FeiNiu ACL failure sends no mutation or refresh");
         Check(await api.CreatePlaylistAsync(session, identity.AccountKey, "通勤", token) == "new-playlist", "FeiNiu playlist creation returns exact remote GUID");
         await api.RenamePlaylistAsync(session, identity.AccountKey, "owned", "更名", token, false);
-        await api.SetPlaylistTrackAsync(session, identity.AccountKey, "unknown", "track-4", true, token, false, allowUnverifiedAdd: true);
+        await api.SetPlaylistTrackAsync(session, identity.AccountKey, "unknown", new("track-4", true, AllowUnverifiedAdd: true), token);
         await api.DeletePlaylistAsync(session, identity.AccountKey, "owned", token, false);
         await api.SetFavoriteAsync(session, identity.AccountKey, "track-4", true, token);
-        await api.ReportPlaybackAsync(session, identity.AccountKey, "track-9", 1_700_000_000_123, token);
+        await api.ReportPlaybackAsync(session, identity.AccountKey, new("track-9", 1_700_000_000_123), token);
         var history = await api.ReadPlayHistoryAsync(session, token, identity.AccountKey);
         Check(history is [{ TrackGuid: "track-9", LastPlayedAt: 1_700_000_000_123 }], "FeiNiu recent history parses remote timestamp and track id");
         Check(handler.Writes == 7, "FeiNiu successful mutations use expected endpoints");
 
         handler.RejectBusiness = true;
-        await RejectAsync(() => api.ReportPlaybackAsync(session, identity.AccountKey, "track-9", 1_700_000_000_123, token), FeiNiuSyncFailure.Rejected);
+        await RejectAsync(() => api.ReportPlaybackAsync(session, identity.AccountKey, new("track-9", 1_700_000_000_123), token), RemoteSyncFailure.Rejected);
         handler.RejectBusiness = false;
 
         handler.WriteFailure = HttpStatusCode.Forbidden;
-        await RejectAsync(() => api.SetFavoriteAsync(session, identity.AccountKey, "track-4", false, token), FeiNiuSyncFailure.Forbidden);
+        await RejectAsync(() => api.SetFavoriteAsync(session, identity.AccountKey, "track-4", false, token), RemoteSyncFailure.Forbidden);
         Check(handler.Logins == 1, "FeiNiu 403 never retries authentication");
         handler.WriteFailure = HttpStatusCode.ServiceUnavailable;
         int failedSend = handler.Writes;
-        await RejectAsync(() => api.ReportPlaybackAsync(session, identity.AccountKey, "track-9", 1_700_000_000_123, token),
-            FeiNiuSyncFailure.UnknownWriteOutcome);
+        await RejectAsync(() => api.ReportPlaybackAsync(session, identity.AccountKey, new("track-9", 1_700_000_000_123), token),
+            RemoteSyncFailure.UnknownWriteOutcome);
         Check(handler.Writes == failedSend + 1, "FeiNiu uncertain writes are never replayed");
         handler.WriteFailure = null;
 
         handler.RejectNextWriteAuthentication = true;
         int refreshAttempt = handler.Writes;
-        await api.ReportPlaybackAsync(session, identity.AccountKey, "track-9", 1_700_000_000_123, token);
+        await api.ReportPlaybackAsync(session, identity.AccountKey, new("track-9", 1_700_000_000_123), token);
         Check(handler.Logins == 2 && handler.Writes == refreshAttempt + 2,
             "FeiNiu explicit authentication rejection refreshes once and rechecks the same account");
         handler.TokenExpired = true;
         handler.UserAfterLogin = "other-user";
         int writes = handler.Writes;
-        await RejectAsync(() => api.ReadFavoritesAsync(session, token, identity.AccountKey), FeiNiuSyncFailure.AccountChanged);
-        await RejectAsync(() => api.SetFavoriteAsync(session, identity.AccountKey, "track-4", true, token), FeiNiuSyncFailure.AccountChanged);
+        await RejectAsync(() => api.ReadFavoritesAsync(session, token, identity.AccountKey), RemoteSyncFailure.AccountChanged);
+        await RejectAsync(() => api.SetFavoriteAsync(session, identity.AccountKey, "track-4", true, token), RemoteSyncFailure.AccountChanged);
         Check(handler.Logins == 3 && handler.Writes == writes, "FeiNiu refresh verifies account before importing or writing");
         Console.WriteLine("PASS FeiNiu verified account, signed wire shapes, paging, ACL, refresh, and ambiguous write handling");
 
         CheckContinuousProgress();
     }
 
-    private static async Task RejectAsync(Func<Task> action, FeiNiuSyncFailure expected)
+    private static async Task RejectAsync(Func<Task> action, RemoteSyncFailure expected)
     {
         try { await action(); }
-        catch (FeiNiuSyncException failure)
+        catch (RemoteSyncException failure)
         {
             Check(failure.Failure == expected, $"FeiNiu expected {expected}, got {failure.Failure}");
             return;
@@ -99,7 +97,7 @@ internal static class FeiNiuSyncChecks
     {
         long tick = Stopwatch.Frequency / 4;
         var snapshot = new ProgressSnapshot(1, -1, 0, 5000, tick, true, PlaybackId: 1);
-        var observed = new FeiNiuPlaybackProgress(snapshot);
+        var observed = new RemotePlaybackProgress(snapshot);
         Check(!observed.Advance(snapshot), "FeiNiu repeated progress has no rendered interval");
         snapshot = snapshot with { CurrentMs = 3000, SeekId = 1, Timestamp = 2 * tick };
         Check(!observed.Advance(snapshot), "FeiNiu seek doesn't count as play");

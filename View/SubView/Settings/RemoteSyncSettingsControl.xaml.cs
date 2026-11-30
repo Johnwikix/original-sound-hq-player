@@ -12,7 +12,7 @@ using WinUIMusicPlayer.ViewModel.Pages;
 
 namespace WinUIMusicPlayer.View.SubView.Settings;
 
-public sealed partial class FeiNiuSyncSettingsControl : UserControl
+public sealed partial class RemoteSyncSettingsControl : UserControl
 {
     private const double DialogWidth = 480;
     private const double DialogSides = 32;
@@ -20,11 +20,11 @@ public sealed partial class FeiNiuSyncSettingsControl : UserControl
     private bool _dialogOpen;
     private long _viewSession;
     private ContentDialog? _activeDialog;
-    public FeiNiuSyncViewModel ViewModel { get; }
+    public RemoteSyncViewModel ViewModel { get; }
 
-    public FeiNiuSyncSettingsControl()
+    public RemoteSyncSettingsControl()
     {
-        ViewModel = App.Services.GetRequiredService<FeiNiuSyncViewModel>();
+        ViewModel = App.Services.GetRequiredService<RemoteSyncViewModel>();
         InitializeComponent();
     }
 
@@ -41,13 +41,13 @@ public sealed partial class FeiNiuSyncSettingsControl : UserControl
 
     private async void OnIssueAction(object sender, RoutedEventArgs args)
     {
-        if (sender is not Button { Tag: FeiNiuSyncIssueRow row }) return;
+        if (sender is not Button { Tag: RemoteSyncIssueRow row }) return;
         switch (row.Issue.Kind)
         {
             case "SameName": await OpenDialogAsync(session => ShowPlaylistsAsync(session, row)); break;
             case "TrackChoice": await OpenDialogAsync(session => ShowTrackChoicesAsync(session, row)); break;
             case "Unavailable":
-            case "Verification": await ViewModel.ResolveIssueAsync(row, FeiNiuIssueResolution.KeepLocal); break;
+            case "Verification": await ViewModel.ResolveIssueAsync(row, RemoteIssueResolution.KeepLocal); break;
             default: await OpenDialogAsync(session => ReviewIssueAsync(session, row)); break;
         }
     }
@@ -70,15 +70,15 @@ public sealed partial class FeiNiuSyncSettingsControl : UserControl
         finally { _activeDialog = null; }
     }
 
-    private async Task ShowPlaylistsAsync(long session, FeiNiuSyncIssueRow? row = null)
+    private async Task ShowPlaylistsAsync(long session, RemoteSyncIssueRow? row = null)
     {
         if (!await ViewModel.PreparePlaylistManagerAsync(row)) return;
         try
         {
             if (!IsCurrent(session) || XamlRoot is not { } root) return;
-            var content = new FeiNiuPlaylistSettingsDialogContent(ViewModel);
-            var dialog = NewDialog(root, Text(row is null ? "FeiNiuSyncOtherPlaylists" : "FeiNiuSyncChoosePlaylists"), content);
-            FeiNiuPlaylistDeleteTarget? deleteTarget = null;
+            var content = new RemotePlaylistSettingsDialogContent(ViewModel);
+            var dialog = NewDialog(root, Text(row is null ? "RemoteSyncOtherPlaylists" : "RemoteSyncChoosePlaylists"), content);
+            RemotePlaylistDeleteTarget? deleteTarget = null;
             content.DeleteRequested += (_, _) =>
             {
                 deleteTarget = ViewModel.GetDeleteTarget();
@@ -90,8 +90,8 @@ public sealed partial class FeiNiuSyncSettingsControl : UserControl
                 await ShowOwnedDialogAsync(session, dialog, root);
                 if (!IsCurrent(session) || deleteTarget is not { } target || target != ViewModel.GetDeleteTarget()) return;
 
-                string label = Text("FeiNiuSyncDeleteBoth");
-                var confirmation = NewDialog(root, label, string.Format(Text("FeiNiuSyncDeleteBothConfirm"), target.LocalName));
+                string label = Text("RemoteSyncDeleteBoth");
+                var confirmation = NewDialog(root, label, string.Format(Text("RemoteSyncDeleteBothConfirm"), target.LocalName));
                 confirmation.PrimaryButtonText = label;
                 if (await ShowOwnedDialogAsync(session, confirmation, root) == ContentDialogResult.Primary
                     && IsCurrent(session) && await ViewModel.DeleteBothAsync(target))
@@ -101,7 +101,7 @@ public sealed partial class FeiNiuSyncSettingsControl : UserControl
         finally { ViewModel.ClosePlaylistManager(); }
     }
 
-    private async Task ShowTrackChoicesAsync(long session, FeiNiuSyncIssueRow row)
+    private async Task ShowTrackChoicesAsync(long session, RemoteSyncIssueRow row)
     {
         var tracks = await ViewModel.GetTrackChoicesAsync(row);
         if (tracks is null || !IsCurrent(session) || XamlRoot is not { } root) return;
@@ -121,12 +121,12 @@ public sealed partial class FeiNiuSyncSettingsControl : UserControl
             ToolTipService.SetToolTip(text, label);
             picker.Items.Add(text);
         }
-        var dialog = NewDialog(root, row.Title, tracks.Count == 0 ? Text("FeiNiuSyncNoTrackChoices") : picker);
+        var dialog = NewDialog(root, row.Title, tracks.Count == 0 ? Text("RemoteSyncNoTrackChoices") : picker);
         if (tracks.Count > 0)
         {
-            AutomationProperties.SetName(picker, Text("FeiNiuSyncTrackChoice"));
-            AutomationProperties.SetAutomationId(picker, "FeiNiuSyncTrackChoice");
-            dialog.PrimaryButtonText = Text("FeiNiuSyncChooseTrack");
+            AutomationProperties.SetName(picker, Text("RemoteSyncTrackChoice"));
+            AutomationProperties.SetAutomationId(picker, "RemoteSyncTrackChoice");
+            dialog.PrimaryButtonText = Text("RemoteSyncChooseTrack");
             picker.SelectedIndex = 0;
             dialog.IsPrimaryButtonEnabled = true;
             picker.SelectionChanged += (_, _) => dialog.IsPrimaryButtonEnabled = picker.SelectedIndex >= 0;
@@ -136,13 +136,13 @@ public sealed partial class FeiNiuSyncSettingsControl : UserControl
             await ViewModel.ChooseTrackAsync(row, tracks[picker.SelectedIndex]);
     }
 
-    private async Task ReviewIssueAsync(long session, FeiNiuSyncIssueRow row)
+    private async Task ReviewIssueAsync(long session, RemoteSyncIssueRow row)
     {
         if (XamlRoot is not { } root) return;
         var layout = new StackPanel { Spacing = 8 };
         layout.Children.Add(new TextBlock { Text = row.Description, TextWrapping = TextWrapping.Wrap });
         var dialog = NewDialog(root, row.Title, layout);
-        FeiNiuIssueResolution? resolution = null;
+        RemoteIssueResolution? resolution = null;
         bool findPlaylist = false;
 
         void AddAction(string label, Action choose)
@@ -157,10 +157,10 @@ public sealed partial class FeiNiuSyncSettingsControl : UserControl
         }
 
         var issue = row.Issue;
-        if (issue.Kind == "Create") AddAction("FeiNiuSyncChoosePlaylists", () => findPlaylist = true);
-        if (issue.CanKeepLocal) AddAction("FeiNiuSyncKeepLocal", () => resolution = FeiNiuIssueResolution.KeepLocal);
-        if (issue.CanUseRemote) AddAction("FeiNiuSyncUseRemote", () => resolution = FeiNiuIssueResolution.UseRemote);
-        if (issue.CanRetry) AddAction("FeiNiuSyncRetryIssue", () => resolution = FeiNiuIssueResolution.Retry);
+        if (issue.Kind == "Create") AddAction("RemoteSyncChoosePlaylists", () => findPlaylist = true);
+        if (issue.CanKeepLocal) AddAction("RemoteSyncKeepLocal", () => resolution = RemoteIssueResolution.KeepLocal);
+        if (issue.CanUseRemote) AddAction("RemoteSyncUseRemote", () => resolution = RemoteIssueResolution.UseRemote);
+        if (issue.CanRetry) AddAction("RemoteSyncRetryIssue", () => resolution = RemoteIssueResolution.Retry);
 
         await ShowOwnedDialogAsync(session, dialog, root);
         if (!IsCurrent(session)) return;

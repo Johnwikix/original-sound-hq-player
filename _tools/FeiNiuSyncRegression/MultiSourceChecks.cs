@@ -25,7 +25,7 @@ internal static class MultiSourceChecks
                     LibraryRevision INTEGER,LastSuccessUnixMs INTEGER)
                 """);
             previous.Execute("INSERT INTO FeiNiuSyncConfiguration VALUES(1,5,?,0,1,0,7,12,123)",
-                new FeiNiuIdentity("legacy", "same").AccountKey);
+                "6:legacysame");
         }
         string? backup = null;
         var database = await LibraryDatabaseMigration.OpenAsync(directory, directory, initialize, file => backup = file);
@@ -34,11 +34,11 @@ internal static class MultiSourceChecks
             Check(backup is not null, "v10 backup was created");
             using (var original = new SQLiteConnection(backup!, SQLiteOpenFlags.ReadOnly))
                 Check(original.ExecuteScalar<int>("PRAGMA user_version") == 10, "v10 backup opens independently");
-            var rows = await FeiNiuSyncStore.ReadSourcesAsync(database);
+            var rows = await RemoteSyncStore.ReadSourcesAsync(database);
             Check(rows.Select(row => row.SourceId).SequenceEqual([1, 2, 3, 5]), "only FeiNiu sources get rows");
             Check(rows.Take(3).All(row => row.FavoritesEnabled && row.PlaylistsEnabled && row.PlaybackEnabled),
                 "previously unconfigured sources opt in to all capabilities");
-            Check(rows[^1].ToSettings() == new FeiNiuSyncSettings(5, new FeiNiuIdentity("legacy", "same").AccountKey, false, true, false, 7, DataScopeId: 5),
+            Check(rows[^1].ToSettings() == new RemoteSyncSettings(5, new RemoteAccountIdentity(RemoteSourceKind.FeiNiu, "legacy", "same").AccountKey, false, true, false, 7, DataScopeId: 5),
                 "explicit existing choices, identity and revision survive migration");
 
             await database.ExecuteAsync("INSERT INTO Song(Id,Title,IsFavorite) VALUES(1,'shared',0)");
@@ -47,11 +47,11 @@ internal static class MultiSourceChecks
             await database.InsertAsync(new RemoteTrack { MusicId = 12, SourceId = 2, Href = "b" });
             var api = new MultiRemote();
             api.A.Favorites.Add("a");
-            api.A.Playlists.Add("a-existing", new(new("a-existing", "A existing", true, true), ["a"]));
+            api.A.Playlists.Add("a-existing", new(new("a-existing", "A existing", true, true), [new("a")]));
 
             var library = new WebDavLibraryService();
             var databaseService = new MusicDatabaseService(database);
-            var worker = new FeiNiuSyncService(databaseService, library, api, NullLogger<FeiNiuSyncService>.Instance);
+            var worker = new RemoteSyncService(databaseService, library, api, NullLogger<RemoteSyncService>.Instance);
             await worker.StartAsync();
             try
             {
@@ -72,7 +72,7 @@ internal static class MultiSourceChecks
                 api.B.Playlists.Add("b-existing", new(new("b-existing", "B existing", true, true), []));
                 await worker.BindPlaylistAsync(2, imported.Id, "b-existing", "B existing");
                 await worker.SyncNowAsync(2);
-                Check(api.B.Playlists["b-existing"].TrackGuids.Count == 0, "foreign imported member never pushes even in a paired playlist");
+                Check(api.B.Playlists["b-existing"].Entries.Count == 0, "foreign imported member never pushes even in a paired playlist");
 
                 var authored = new PlayList { Name = "authored across accounts" };
                 await database.InsertAsync(authored);
@@ -80,8 +80,8 @@ internal static class MultiSourceChecks
                 api.B.Playlists.Add("b-same", new(new("b-same", authored.Name, true, true), []));
                 var twoBindings = await Task.WhenAll(worker.SyncSameNamePlaylistsAsync(1), worker.SyncSameNamePlaylistsAsync(2));
                 Check(twoBindings.All(result => result.Paired == 1), "different accounts each pair the same local authored playlist");
-                var linked = await database.QueryAsync<FeiNiuPlaylistBinding>(
-                    "SELECT * FROM FeiNiuPlaylistBinding WHERE LocalId=? ORDER BY RemoteGuid", authored.Id);
+                var linked = await database.QueryAsync<RemoteSyncPlaylistBinding>(
+                    "SELECT * FROM RemoteSyncPlaylistBinding WHERE LocalId=? ORDER BY RemoteGuid", authored.Id);
                 Check(linked.Select(binding => binding.RemoteGuid).SequenceEqual(["a-same", "b-same"]) &&
                     linked.Select(binding => binding.AccountKey).Distinct().Count() == 2, "each cloud GUID is recorded in its verified account scope");
 
@@ -108,7 +108,7 @@ internal static class MultiSourceChecks
             }
             finally { await worker.StopAsync(); }
 
-            var restarted = new FeiNiuSyncService(databaseService, library, api, NullLogger<FeiNiuSyncService>.Instance);
+            var restarted = new RemoteSyncService(databaseService, library, api, NullLogger<RemoteSyncService>.Instance);
             int aliasId = 0;
             await restarted.StartAsync();
             try
@@ -130,13 +130,13 @@ internal static class MultiSourceChecks
                 await database.RunInTransactionAsync(db =>
                 {
                     db.Insert(duplicatedRoute);
-                    FeiNiuSyncStore.RecordPlaylistInsert(db, duplicatedRoute);
+                    RemoteSyncStore.RecordPlaylistInsert(db, duplicatedRoute);
                 });
                 int createCalls = api.A.CreateCalls;
                 await Task.WhenAll(restarted.SyncNowAsync(1), restarted.SyncNowAsync(newSource.Id));
                 Check(api.A.CreateCalls == createCalls + 1 &&
-                    await database.ExecuteScalarAsync<int>("SELECT COUNT(*) FROM FeiNiuPlaylistBinding WHERE LocalId=? AND AccountKey=?",
-                        duplicatedRoute.Id, FeiNiuSyncStore.Scope(seeded)) == 1, "aliases cannot duplicate playlist creation or bindings");
+                    await database.ExecuteScalarAsync<int>("SELECT COUNT(*) FROM RemoteSyncPlaylistBinding WHERE LocalId=? AND AccountKey=?",
+                        duplicatedRoute.Id, RemoteSyncStore.Scope(seeded)) == 1, "aliases cannot duplicate playlist creation or bindings");
                 await restarted.ConfigureAsync(1, false, false, false);
                 await EditAsync(database, loved: true);
                 await restarted.SyncNowAsync(newSource.Id);
@@ -144,7 +144,7 @@ internal static class MultiSourceChecks
             }
             finally { await restarted.StopAsync(); }
 
-            var aliasReview = new FeiNiuSyncService(databaseService, library, api, NullLogger<FeiNiuSyncService>.Instance);
+            var aliasReview = new RemoteSyncService(databaseService, library, api, NullLogger<RemoteSyncService>.Instance);
             try
             {
                 await aliasReview.ConfigureAsync(1, true, false, false);
@@ -158,7 +158,7 @@ internal static class MultiSourceChecks
         Console.WriteLine("PASS FeiNiu multiple sources: v10 preference migration, independent startup, cross-account reception, local propagation and persisted opt-out");
     }
 
-    private static async Task VerifyAliasCommandGateAsync(FeiNiuSyncService service, int aliasId, RemoteFixture api)
+    private static async Task VerifyAliasCommandGateAsync(RemoteSyncService service, int aliasId, RemoteFixture api)
     {
         var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -187,7 +187,7 @@ internal static class MultiSourceChecks
         await service.ChooseTrackAsync(aliasId, 1, "a");
     }
 
-    private static async Task VerifyAliasFavoriteOriginAsync(SQLiteAsyncConnection database, FeiNiuSyncService service,
+    private static async Task VerifyAliasFavoriteOriginAsync(SQLiteAsyncConnection database, RemoteSyncService service,
         int aliasId, MultiRemote api)
     {
         await database.RunInTransactionAsync(db =>
@@ -204,7 +204,7 @@ internal static class MultiSourceChecks
         api.B.Favorites.Add("peer-transfer");
         await service.SyncNowAsync(1);
         await service.SyncNowAsync(2);
-        Check(await database.ExecuteScalarAsync<int>("SELECT COUNT(*) FROM FeiNiuFavoriteOrigin WHERE MusicId=101") == 1,
+        Check(await database.ExecuteScalarAsync<int>("SELECT COUNT(*) FROM RemoteSyncFavoriteOrigin WHERE MusicId=101") == 1,
             "the originating alias stores the remote heart on its own version");
         api.A.Favorites.Remove("alias-transfer");
         await service.SyncNowAsync(aliasId);
@@ -216,7 +216,7 @@ internal static class MultiSourceChecks
             "last remote favorite clears the heart across a change of aliases");
     }
 
-    private static async Task VerifyPlaybackWakeAsync(FeiNiuSyncService worker, MusicDatabaseService database,
+    private static async Task VerifyPlaybackWakeAsync(RemoteSyncService worker, MusicDatabaseService database,
         RemoteFixture target, RemoteFixture other)
     {
         await WaitUntilAsync(() => !worker.GetStatus(1).IsBusy && !worker.GetStatus(2).IsBusy);
@@ -226,7 +226,7 @@ internal static class MultiSourceChecks
         int otherPlaylists = other.PlaylistListReads;
         var fullCompleted = worker.GetStatus(1).LastSuccessUtc;
         var delivered = new TaskCompletionSource<int>(TaskCreationOptions.RunContinuationsAsynchronously);
-        Task RecordDrain(FeiNiuSyncSettings settings, WebDavSource _, FeiNiuIdentity __, CancellationToken ___)
+        Task RecordDrain(RemoteSyncSettings settings, WebDavSource _, RemoteAccountIdentity __, CancellationToken ___)
         {
             delivered.TrySetResult(settings.SourceId);
             return Task.CompletedTask;
@@ -253,7 +253,7 @@ internal static class MultiSourceChecks
     {
         db.Execute("UPDATE Song SET IsFavorite=? WHERE Id=1", loved);
         db.Execute("UPDATE Music SET IsFavorite=? WHERE SongId=1", loved);
-        FeiNiuSyncStore.RecordFavoriteEdit(db, 1, loved);
+        RemoteSyncStore.RecordFavoriteEdit(db, 1, loved);
     });
 
     private static async Task WaitUntilAsync(Func<bool> condition)
@@ -267,7 +267,7 @@ internal static class MultiSourceChecks
         if (!condition) throw new InvalidOperationException(text);
     }
 
-    private sealed class MultiRemote : IFeiNiuSyncApi
+    private sealed class MultiRemote : IRemoteSyncApi
     {
         private readonly System.Collections.Concurrent.ConcurrentDictionary<int, RemoteFixture> _sources = new();
 
@@ -276,9 +276,11 @@ internal static class MultiSourceChecks
         internal TaskCompletionSource BlockedStarted { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
         private RemoteFixture For(int sourceId) => _sources.GetOrAdd(sourceId == 6 ? 1 : sourceId,
-            id => new() { Identity = id == 5 ? new("legacy", "same") : new("server", "account-" + id) });
+            id => new() { Identity = id == 5 ? new(RemoteSourceKind.FeiNiu, "legacy", "same") : new(RemoteSourceKind.FeiNiu, "server", "account-" + id) });
 
-        public async Task<FeiNiuIdentity> GetIdentityAsync(WebDavSource source, CancellationToken token)
+        public RemoteSyncCapabilities? GetCapabilities(RemoteSourceKind kind) => A.GetCapabilities(kind);
+
+        public async Task<RemoteAccountIdentity> GetIdentityAsync(WebDavSource source, CancellationToken token)
         {
             if (source.Id == 3)
             {
@@ -292,22 +294,21 @@ internal static class MultiSourceChecks
             For(source.Id).GetFavoritesAsync(source, token, account);
         public Task SetFavoriteAsync(WebDavSource source, string account, string guid, bool favorite, CancellationToken token) =>
             For(source.Id).SetFavoriteAsync(source, account, guid, favorite, token);
-        public Task<IReadOnlyList<FeiNiuPlaylist>> GetPlaylistsAsync(WebDavSource source, CancellationToken token, string? account = null) =>
+        public Task<IReadOnlyList<RemotePlaylist>> GetPlaylistsAsync(WebDavSource source, CancellationToken token, string? account = null) =>
             For(source.Id).GetPlaylistsAsync(source, token, account);
-        public Task<FeiNiuPlaylistSnapshot> GetPlaylistAsync(WebDavSource source, string guid, CancellationToken token, string? account = null) =>
+        public Task<RemotePlaylistSnapshot> GetPlaylistAsync(WebDavSource source, string guid, CancellationToken token, string? account = null) =>
             For(source.Id).GetPlaylistAsync(source, guid, token, account);
         public Task<string> CreatePlaylistAsync(WebDavSource source, string account, string name, CancellationToken token) =>
             For(source.Id).CreatePlaylistAsync(source, account, name, token);
         public Task RenamePlaylistAsync(WebDavSource source, string account, string guid, string name, CancellationToken token, bool proof = false) =>
             For(source.Id).RenamePlaylistAsync(source, account, guid, name, token, proof);
-        public Task SetPlaylistTrackAsync(WebDavSource source, string account, string playlist, string guid, bool included, CancellationToken token,
-            bool proof = false, bool allowUnverifiedAdd = false) =>
-            For(source.Id).SetPlaylistTrackAsync(source, account, playlist, guid, included, token, proof, allowUnverifiedAdd);
+        public Task SetPlaylistTrackAsync(WebDavSource source, string account, string playlist, RemotePlaylistTrackMutation mutation, CancellationToken token) =>
+            For(source.Id).SetPlaylistTrackAsync(source, account, playlist, mutation, token);
         public Task DeletePlaylistAsync(WebDavSource source, string account, string guid, CancellationToken token, bool proof = false) =>
             For(source.Id).DeletePlaylistAsync(source, account, guid, token, proof);
-        public Task<IReadOnlyList<FeiNiuPlayHistoryEntry>> GetPlayHistoryAsync(WebDavSource source, CancellationToken token, string? account = null) =>
+        public Task<IReadOnlyList<RemotePlayHistoryEntry>> GetPlayHistoryAsync(WebDavSource source, CancellationToken token, string? account = null) =>
             For(source.Id).GetPlayHistoryAsync(source, token, account);
-        public Task ReportPlaybackAsync(WebDavSource source, string account, string guid, long occurredAt, CancellationToken token) =>
-            For(source.Id).ReportPlaybackAsync(source, account, guid, occurredAt, token);
+        public Task ReportPlaybackAsync(WebDavSource source, string account, RemotePlaybackReport report, CancellationToken token) =>
+            For(source.Id).ReportPlaybackAsync(source, account, report, token);
     }
 }

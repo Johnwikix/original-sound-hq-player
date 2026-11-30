@@ -7,20 +7,20 @@ using System.Threading.Tasks;
 using Microsoft.Extensions.Logging;
 using SQLite;
 using WinUIMusicPlayer.Model;
-using WinUIMusicPlayer.Services.FeiNiuSync;
+using WinUIMusicPlayer.Services.RemoteSync;
 using WinUIMusicPlayer.Services.RemoteSources;
 
 namespace WinUIMusicPlayer.Services;
 
-public sealed record FeiNiuSyncPreview(int LocalFavorites, int RemoteFavorites, int LocalPlaylists, int RemotePlaylists);
+public sealed record RemoteSyncPreview(int LocalFavorites, int RemoteFavorites, int LocalPlaylists, int RemotePlaylists);
 
-public sealed partial class FeiNiuSyncService
+public sealed partial class RemoteSyncService
 {
     private const long FullSyncIntervalMilliseconds = 120_000;
     private readonly MusicDatabaseService _database;
     private readonly WebDavLibraryService _library;
-    private readonly IFeiNiuSyncApi _api;
-    private readonly ILogger<FeiNiuSyncService> _logger;
+    private readonly IRemoteSyncApi _api;
+    private readonly ILogger<RemoteSyncService> _logger;
     private readonly ConcurrentDictionary<int, SourceWorker> _workers = new();
     private readonly ConcurrentDictionary<string, SemaphoreSlim> _accountGates = new(StringComparer.Ordinal);
     private readonly SemaphoreSlim _sourceChanges = new(0, 1);
@@ -30,8 +30,8 @@ public sealed partial class FeiNiuSyncService
     private Task? _sourceLoop;
     private bool _started;
 
-    internal FeiNiuSyncService(MusicDatabaseService database, WebDavLibraryService library,
-        IFeiNiuSyncApi api, ILogger<FeiNiuSyncService> logger)
+    internal RemoteSyncService(MusicDatabaseService database, WebDavLibraryService library,
+        IRemoteSyncApi api, ILogger<RemoteSyncService> logger)
     {
         _database = database;
         _library = library;
@@ -39,21 +39,21 @@ public sealed partial class FeiNiuSyncService
         _logger = logger;
     }
 
-    public IReadOnlyList<FeiNiuSyncSettings> Connections => _workers.Values.Where(worker => worker.Enabled)
+    public IReadOnlyList<RemoteSyncSettings> Connections => _workers.Values.Where(worker => worker.Enabled)
         .Select(worker => worker.Settings).OrderBy(settings => settings.SourceId).ToArray();
 
-    public FeiNiuSyncSettings GetSettings(int sourceId) =>
+    public RemoteSyncSettings GetSettings(int sourceId) =>
         _workers.TryGetValue(sourceId, out var worker) ? worker.Settings : new(SourceId: sourceId);
 
-    internal bool IsPlaybackRouteCurrent(FeiNiuSyncSettings previous) =>
+    internal bool IsPlaybackRouteCurrent(RemoteSyncSettings previous) =>
         _workers.TryGetValue(previous.SourceId, out var worker) && worker.Enabled &&
         worker.Settings is { PlaybackEnabled: true } current && current.Revision == previous.Revision && current.AccountKey == previous.AccountKey;
 
-    public FeiNiuSyncStatus GetStatus(int sourceId) =>
+    public RemoteSyncStatus GetStatus(int sourceId) =>
         _workers.TryGetValue(sourceId, out var worker) ? worker.Status : new(SourceId: sourceId);
 
-    public event Action<FeiNiuSyncStatus>? Changed;
-    internal event Func<FeiNiuSyncSettings, WebDavSource, FeiNiuIdentity, CancellationToken, Task>? PlaybackDrain;
+    public event Action<RemoteSyncStatus>? Changed;
+    internal event Func<RemoteSyncSettings, WebDavSource, RemoteAccountIdentity, CancellationToken, Task>? PlaybackDrain;
 
     private SQLiteAsyncConnection Db => _database.GetDbConnection();
 
@@ -64,7 +64,7 @@ public sealed partial class FeiNiuSyncService
         {
             if (_started || _stop.IsCancellationRequested) return;
             _started = true;
-            _database.FeiNiuDataChanged += RequestSync;
+            _database.RemoteSyncDataChanged += RequestSync;
             _library.SourcesChanged += OnSourcesChanged;
             _sourceLoop = Task.Run(WatchSourcesAsync);
         }
@@ -76,7 +76,7 @@ public sealed partial class FeiNiuSyncService
         Task? sourceLoop;
         lock (_lifecycle)
         {
-            _database.FeiNiuDataChanged -= RequestSync;
+            _database.RemoteSyncDataChanged -= RequestSync;
             _library.SourcesChanged -= OnSourcesChanged;
             _stop.Cancel();
             sourceLoop = _sourceLoop;
@@ -142,7 +142,7 @@ public sealed partial class FeiNiuSyncService
                 }
                 catch (Exception error) when (error is not OperationCanceledException)
                 {
-                    _logger.LogWarning("FeiNiu sources refresh failed ({ErrorType})", error.GetType().Name);
+                    _logger.LogWarning("Remote sync sources refresh failed ({ErrorType})", error.GetType().Name);
                 }
             }
         }
@@ -154,8 +154,9 @@ public sealed partial class FeiNiuSyncService
         await _sourceReadGate.WaitAsync(token).ConfigureAwait(false);
         try
         {
-            await Db.RunInTransactionAsync(FeiNiuSyncStore.EnsureSources).ConfigureAwait(false);
-            var rows = await FeiNiuSyncStore.ReadSourcesAsync(Db).ConfigureAwait(false);
+            await Db.RunInTransactionAsync(RemoteSyncStore.EnsureSources).ConfigureAwait(false);
+            var rows = await RemoteSyncStore.ReadSourcesAsync(Db).ConfigureAwait(false);
+            rows.RemoveAll(row => _api.GetCapabilities(row.SourceKind) is null);
             token.ThrowIfCancellationRequested();
             var live = rows.Select(row => row.SourceId).ToHashSet();
             lock (_lifecycle)
@@ -189,13 +190,13 @@ public sealed partial class FeiNiuSyncService
         finally { _sourceReadGate.Release(); }
     }
 
-    public async Task<IReadOnlyList<FeiNiuSyncSettings>> GetSettingsForSourcesAsync(CancellationToken token = default)
+    public async Task<IReadOnlyList<RemoteSyncSettings>> GetSettingsForSourcesAsync(CancellationToken token = default)
     {
         await _database.WhenInitialized.WaitAsync(token).ConfigureAwait(false);
         using var linked = CancellationTokenSource.CreateLinkedTokenSource(_stop.Token, token);
         await RefreshSourcesAsync(linked.Token).ConfigureAwait(false);
-        var sources = await FeiNiuSyncStore.ReadSourcesAsync(Db).ConfigureAwait(false);
-        return sources.Select(row => row.ToSettings()).ToArray();
+        var sources = await RemoteSyncStore.ReadSourcesAsync(Db).ConfigureAwait(false);
+        return sources.Where(row => _api.GetCapabilities(row.SourceKind) is not null).Select(row => row.ToSettings()).ToArray();
     }
 
     public async Task ConfigureAsync(int sourceId, bool favoritesEnabled, bool playlistsEnabled, bool playbackEnabled,
@@ -211,10 +212,10 @@ public sealed partial class FeiNiuSyncService
         {
             token.ThrowIfCancellationRequested();
             await Db.ExecuteAsync("""
-                UPDATE FeiNiuSyncSource SET FavoritesEnabled=?,PlaylistsEnabled=?,PlaybackEnabled=?,Revision=Revision+1
+                UPDATE RemoteSyncSource SET FavoritesEnabled=?,PlaylistsEnabled=?,PlaybackEnabled=?,Revision=Revision+1
                 WHERE SourceId=? AND (FavoritesEnabled<>? OR PlaylistsEnabled<>? OR PlaybackEnabled<>?)
                 """, favoritesEnabled, playlistsEnabled, playbackEnabled, sourceId, favoritesEnabled, playlistsEnabled, playbackEnabled).ConfigureAwait(false);
-            worker.Settings = await FeiNiuSyncStore.ReadSettingsAsync(Db, sourceId).ConfigureAwait(false);
+            worker.Settings = await RemoteSyncStore.ReadSettingsAsync(Db, sourceId).ConfigureAwait(false);
             Publish(worker, worker.Status with { Problem = null });
         }
         finally { worker.Gate.Release(); }
@@ -233,7 +234,7 @@ public sealed partial class FeiNiuSyncService
         if (!_workers.TryGetValue(sourceId, out var worker))
         {
             await RefreshSourcesAsync(token).ConfigureAwait(false);
-            if (!_workers.TryGetValue(sourceId, out worker)) throw new FeiNiuSyncException(FeiNiuSyncFailure.NotFound);
+            if (!_workers.TryGetValue(sourceId, out worker)) throw new RemoteSyncException(RemoteSyncFailure.NotFound);
         }
         return worker;
     }
@@ -278,34 +279,34 @@ public sealed partial class FeiNiuSyncService
             var accountGate = GetAccountGate(settings.AccountKey);
             await accountGate.WaitAsync(token).ConfigureAwait(false);
             acquiredAccountGate = accountGate;
-            run = new(settings, source, FeiNiuSyncStore.Scope(settings), token);
-            FeiNiuSyncException? featureError = null;
+            run = new(settings, source, Capabilities(source.Kind), RemoteSyncStore.Scope(settings), token);
+            RemoteSyncException? featureError = null;
             if (settings.PlaybackEnabled && PlaybackDrain is { } drain)
             {
                 try { await drain(settings, source, identity, token).ConfigureAwait(false); }
-                catch (FeiNiuSyncException error) when (error.Failure != FeiNiuSyncFailure.AccountChanged) { featureError = error; }
+                catch (RemoteSyncException error) when (error.Failure != RemoteSyncFailure.AccountChanged) { featureError = error; }
             }
             if (fullSync && settings.FavoritesEnabled)
             {
                 try { await SyncFavoritesAsync(run).ConfigureAwait(false); }
-                catch (FeiNiuSyncException error) when (error.Failure != FeiNiuSyncFailure.AccountChanged) { featureError ??= error; }
+                catch (RemoteSyncException error) when (error.Failure != RemoteSyncFailure.AccountChanged) { featureError ??= error; }
             }
             if (fullSync && settings.PlaylistsEnabled) await SyncPlaylistsAsync(run).ConfigureAwait(false);
             if (featureError is not null) throw featureError;
             if (!fullSync) return;
             var completed = DateTimeOffset.UtcNow;
-            await InTransactionAsync(run, db => db.Execute("UPDATE FeiNiuSyncSource SET LastSuccessUnixMs=? WHERE SourceId=?",
+            await InTransactionAsync(run, db => db.Execute("UPDATE RemoteSyncSource SET LastSuccessUnixMs=? WHERE SourceId=?",
                 completed.ToUnixTimeMilliseconds(), source.Id)).ConfigureAwait(false);
             Publish(worker, worker.Status with { LastSuccessUtc = completed.UtcDateTime });
         }
         catch (OperationCanceledException) { }
-        catch (FeiNiuSyncException error)
+        catch (RemoteSyncException error)
         {
             Publish(worker, worker.Status with { Problem = error.Failure.ToString() });
         }
         catch (Exception error)
         {
-            _logger.LogWarning("FeiNiu synchronization failed ({ErrorType})", error.GetType().Name);
+            _logger.LogWarning("Remote synchronization failed ({ErrorType})", error.GetType().Name);
             Publish(worker, worker.Status with { Problem = "Storage" });
         }
         finally
@@ -318,28 +319,28 @@ public sealed partial class FeiNiuSyncService
                     worker.NeedsPublication |= run.NeedsPublication;
                     if (worker.NeedsPublication && !_stop.IsCancellationRequested)
                     {
-                        await _database.PublishFeiNiuChangesAsync(token).ConfigureAwait(false);
+                        await _database.PublishRemoteSyncChangesAsync(token).ConfigureAwait(false);
                         if (!token.IsCancellationRequested) worker.NeedsPublication = false;
                     }
                     int pending = await Db.ExecuteScalarAsync<int>(
-                        "SELECT COUNT(*) FROM FeiNiuSyncOperation WHERE AccountKey=? AND Conflict=0", run.Scope).ConfigureAwait(false);
+                        "SELECT COUNT(*) FROM RemoteSyncOperation WHERE AccountKey=? AND Conflict=0", run.Scope).ConfigureAwait(false);
                     int conflicts = await Db.ExecuteScalarAsync<int>(
-                        "SELECT COUNT(*) FROM FeiNiuSyncOperation WHERE AccountKey=? AND Conflict=1", run.Scope).ConfigureAwait(false);
+                        "SELECT COUNT(*) FROM RemoteSyncOperation WHERE AccountKey=? AND Conflict=1", run.Scope).ConfigureAwait(false);
                     int sourceId = run.Settings.SourceId;
                     string account = run.Settings.AccountKey;
                     Publish(worker, worker.Status with
                     {
                         Pending = pending, Conflicts = conflicts,
-                        PlaybackPending = await CountPlaybackAsync(sourceId, account, FeiNiuPlaybackDelivery.Ready, FeiNiuPlaybackDelivery.Sending).ConfigureAwait(false),
-                        PlaybackUncertain = await CountPlaybackAsync(sourceId, account, FeiNiuPlaybackDelivery.Uncertain, FeiNiuPlaybackDelivery.Uncertain).ConfigureAwait(false),
-                        PlaybackUnsent = await CountPlaybackAsync(sourceId, account, FeiNiuPlaybackDelivery.Unsent, FeiNiuPlaybackDelivery.Unsent).ConfigureAwait(false)
+                        PlaybackPending = await CountPlaybackAsync(sourceId, account, RemotePlaybackDelivery.Ready, RemotePlaybackDelivery.Sending).ConfigureAwait(false),
+                        PlaybackUncertain = await CountPlaybackAsync(sourceId, account, RemotePlaybackDelivery.Uncertain, RemotePlaybackDelivery.Uncertain).ConfigureAwait(false),
+                        PlaybackUnsent = await CountPlaybackAsync(sourceId, account, RemotePlaybackDelivery.Unsent, RemotePlaybackDelivery.Unsent).ConfigureAwait(false)
                     });
                 }
             }
             catch (OperationCanceledException) { }
             catch (Exception error)
             {
-                _logger.LogWarning("FeiNiu synchronization publication failed ({ErrorType})", error.GetType().Name);
+                _logger.LogWarning("Remote synchronization publication failed ({ErrorType})", error.GetType().Name);
             }
             Publish(worker, worker.Status with { IsBusy = false });
             lock (_lifecycle) worker.ActiveRun = null;
@@ -349,9 +350,10 @@ public sealed partial class FeiNiuSyncService
 
     private SemaphoreSlim GetAccountGate(string identity) => _accountGates.GetOrAdd(identity, static _ => new(1, 1));
 
-    private async Task<FeiNiuSyncSettings> VerifyOrEnrollAsync(SourceWorker worker, WebDavSource source,
-        FeiNiuIdentity identity, CancellationToken token)
+    private async Task<RemoteSyncSettings> VerifyOrEnrollAsync(SourceWorker worker, WebDavSource source,
+        RemoteAccountIdentity identity, CancellationToken token)
     {
+        if (identity.Kind != source.Kind) throw new RemoteSyncException(RemoteSyncFailure.AccountChanged);
         var settings = worker.Settings;
         if (settings.AccountKey.Length == 0)
         {
@@ -359,40 +361,43 @@ public sealed partial class FeiNiuSyncService
             await Db.RunInTransactionAsync(db =>
             {
                 token.ThrowIfCancellationRequested();
-                FeiNiuSyncStore.RequireCurrent(db, settings, source.ConfigurationRevision);
-                db.Execute("INSERT OR IGNORE INTO FeiNiuSyncScope(AccountKey,SourceId) VALUES(?,?)", identity.AccountKey, source.Id);
-                db.Execute("UPDATE FeiNiuSyncSource SET AccountKey=?,Revision=Revision+1 WHERE SourceId=?", identity.AccountKey, source.Id);
+                RemoteSyncStore.RequireCurrent(db, settings, source.ConfigurationRevision, source.Kind);
+                db.Execute("INSERT OR IGNORE INTO RemoteSyncScope(AccountKey,SourceId) VALUES(?,?)", identity.AccountKey, source.Id);
+                db.Execute("UPDATE RemoteSyncSource SET AccountKey=?,Revision=Revision+1 WHERE SourceId=?", identity.AccountKey, source.Id);
             }).ConfigureAwait(false);
-            worker.Settings = settings = await FeiNiuSyncStore.ReadSettingsAsync(Db, source.Id).ConfigureAwait(false);
+            worker.Settings = settings = await RemoteSyncStore.ReadSettingsAsync(Db, source.Id).ConfigureAwait(false);
             Publish(worker, worker.Status);
         }
         if (!string.Equals(settings.AccountKey, identity.AccountKey, StringComparison.Ordinal))
-            throw new FeiNiuSyncException(FeiNiuSyncFailure.AccountChanged);
+            throw new RemoteSyncException(RemoteSyncFailure.AccountChanged);
         return settings;
     }
 
-    private Task<int> CountPlaybackAsync(int sourceId, string account, FeiNiuPlaybackDelivery minimum, FeiNiuPlaybackDelivery maximum) =>
-        Db.ExecuteScalarAsync<int>("SELECT COUNT(*) FROM FeiNiuPlaybackOutbox WHERE SourceId=? AND AccountKey=? AND Delivery BETWEEN ? AND ?",
+    private Task<int> CountPlaybackAsync(int sourceId, string account, RemotePlaybackDelivery minimum, RemotePlaybackDelivery maximum) =>
+        Db.ExecuteScalarAsync<int>("SELECT COUNT(*) FROM RemoteSyncPlaybackOutbox WHERE SourceId=? AND AccountKey=? AND Delivery BETWEEN ? AND ?",
             sourceId, account, minimum, maximum);
 
     private async Task<WebDavSource> GetSourceAsync(int sourceId)
     {
-        if (await _database.GetRemoteSourceAsync(sourceId).ConfigureAwait(false) is not { Enabled: true, Kind: RemoteSourceKind.FeiNiu } source)
-            throw new FeiNiuSyncException(FeiNiuSyncFailure.NotFound);
+        if (await _database.GetRemoteSourceAsync(sourceId).ConfigureAwait(false) is not { Enabled: true } source || _api.GetCapabilities(source.Kind) is null)
+            throw new RemoteSyncException(RemoteSyncFailure.NotFound);
         return source;
     }
 
-    private void Publish(SourceWorker worker, FeiNiuSyncStatus status)
+    private RemoteSyncCapabilities Capabilities(RemoteSourceKind kind) =>
+        _api.GetCapabilities(kind) ?? throw new RemoteSyncException(RemoteSyncFailure.Rejected);
+
+    private void Publish(SourceWorker worker, RemoteSyncStatus status)
     {
         worker.Status = status;
         try { Changed?.Invoke(status); }
-        catch (Exception error) { _logger.LogWarning("FeiNiu status publication failed ({ErrorType})", error.GetType().Name); }
+        catch (Exception error) { _logger.LogWarning("Remote sync status publication failed ({ErrorType})", error.GetType().Name); }
     }
 
     private sealed class SourceWorker(int sourceId)
     {
-        public volatile FeiNiuSyncSettings Settings = new(SourceId: sourceId);
-        public volatile FeiNiuSyncStatus Status = new(SourceId: sourceId);
+        public volatile RemoteSyncSettings Settings = new(SourceId: sourceId);
+        public volatile RemoteSyncStatus Status = new(SourceId: sourceId);
         public volatile bool Enabled;
         public volatile bool Removed;
         public int SourceRevision;
@@ -409,7 +414,7 @@ public sealed partial class FeiNiuSyncService
     private Task InTransactionAsync(SyncRun run, Action<SQLiteConnection> change) => Db.RunInTransactionAsync(db =>
     {
         run.Token.ThrowIfCancellationRequested();
-        FeiNiuSyncStore.RequireCurrent(db, run.Settings, run.Source.ConfigurationRevision);
+        RemoteSyncStore.RequireCurrent(db, run.Settings, run.Source.ConfigurationRevision, run.Source.Kind);
         change(db);
     });
 
@@ -417,7 +422,7 @@ public sealed partial class FeiNiuSyncService
         await InTransactionAsync(run, db =>
         {
             db.Execute("""
-                INSERT INTO FeiNiuSyncOperation(AccountKey,Kind,LocalId,ItemKey,Title,Conflict)
+                INSERT INTO RemoteSyncOperation(AccountKey,Kind,LocalId,ItemKey,Title,Conflict)
                 VALUES(?,?,?,?,?,1)
                 ON CONFLICT(AccountKey,Kind,LocalId,ItemKey) DO UPDATE SET Conflict=1,Resolution=0
                 """, run.Scope, kind, localId, key, title);
@@ -437,7 +442,7 @@ public sealed partial class FeiNiuSyncService
                 now - operation.AttemptedAt is >= 0 and < 5000) return;
             prepare?.Invoke(db);
             db.Execute("""
-                INSERT INTO FeiNiuSyncOperation(AccountKey,Kind,LocalId,ItemKey,Title,Expected,Desired,Attempted,AttemptedAt)
+                INSERT INTO RemoteSyncOperation(AccountKey,Kind,LocalId,ItemKey,Title,Expected,Desired,Attempted,AttemptedAt)
                 VALUES(?,?,?,?,?,?,?,1,?)
                 ON CONFLICT(AccountKey,Kind,LocalId,ItemKey) DO UPDATE SET Title=excluded.Title,Expected=excluded.Expected,
                     Desired=excluded.Desired,Attempted=1,AttemptedAt=excluded.AttemptedAt,Conflict=0,Resolution=0,RequestAcknowledged=0
@@ -447,23 +452,23 @@ public sealed partial class FeiNiuSyncService
         return ready;
     }
 
-    private static FeiNiuSyncOperation? ReadOperation(SQLiteConnection db, string scope, string kind, int localId, string key) =>
-        db.FindWithQuery<FeiNiuSyncOperation>(
-            "SELECT * FROM FeiNiuSyncOperation WHERE AccountKey=? AND Kind=? AND LocalId=? AND ItemKey=?",
+    private static RemoteSyncOperation? ReadOperation(SQLiteConnection db, string scope, string kind, int localId, string key) =>
+        db.FindWithQuery<RemoteSyncOperation>(
+            "SELECT * FROM RemoteSyncOperation WHERE AccountKey=? AND Kind=? AND LocalId=? AND ItemKey=?",
             scope, kind, localId, key);
 
     private static void DeleteOperation(SQLiteConnection db, string scope, string kind, int localId, string key) =>
-        db.Execute("DELETE FROM FeiNiuSyncOperation WHERE AccountKey=? AND Kind=? AND LocalId=? AND ItemKey=?",
+        db.Execute("DELETE FROM RemoteSyncOperation WHERE AccountKey=? AND Kind=? AND LocalId=? AND ItemKey=?",
             scope, kind, localId, key);
 
-    public async Task<IReadOnlyList<FeiNiuSyncIssue>> GetIssuesAsync(int sourceId, CancellationToken token = default)
+    public async Task<IReadOnlyList<RemoteSyncIssue>> GetIssuesAsync(int sourceId, CancellationToken token = default)
     {
         var settings = (await GetWorkerAsync(sourceId, token).ConfigureAwait(false)).Settings;
         if (settings.AccountKey.Length == 0) return [];
-        var rows = await Db.QueryAsync<FeiNiuSyncOperation>(
-            "SELECT * FROM FeiNiuSyncOperation WHERE AccountKey=? AND Conflict=1 ORDER BY Id", FeiNiuSyncStore.Scope(settings))
+        var rows = await Db.QueryAsync<RemoteSyncOperation>(
+            "SELECT * FROM RemoteSyncOperation WHERE AccountKey=? AND Conflict=1 ORDER BY Id", RemoteSyncStore.Scope(settings))
             .ConfigureAwait(false);
-        return rows.Select(row => new FeiNiuSyncIssue(row.Id, row.Kind, row.Title,
+        return rows.Select(row => new RemoteSyncIssue(row.Id, row.Kind, row.Title,
             row.Kind is "Rename" or "Member" or "Create" or "Delete" or "Unavailable" or "Verification",
             row.Kind is "Rename" or "Member",
             row.Kind is "Create" or "Delete" or "Favorite" or "Member",
@@ -472,49 +477,49 @@ public sealed partial class FeiNiuSyncService
             row.Kind is "Create" or "Delete" or "Unavailable" or "Verification" ? row.ItemKey : null)).ToArray();
     }
 
-    public Task ResolveIssueAsync(int sourceId, long id, FeiNiuIssueResolution resolution, CancellationToken token = default) =>
+    public Task ResolveIssueAsync(int sourceId, long id, RemoteIssueResolution resolution, CancellationToken token = default) =>
         ChangeAccountStateAsync(sourceId, run => InTransactionAsync(run, db =>
         {
-            var row = db.FindWithQuery<FeiNiuSyncOperation>(
-                "SELECT * FROM FeiNiuSyncOperation WHERE AccountKey=? AND Id=? AND Conflict=1", run.Scope, id);
+            var row = db.FindWithQuery<RemoteSyncOperation>(
+                "SELECT * FROM RemoteSyncOperation WHERE AccountKey=? AND Id=? AND Conflict=1", run.Scope, id);
             if (row is null) return;
-            if (resolution == FeiNiuIssueResolution.KeepLocal && row.Kind is "Unavailable" or "Create" or "Delete" or "Verification")
+            if (resolution == RemoteIssueResolution.KeepLocal && row.Kind is "Unavailable" or "Create" or "Delete" or "Verification")
             {
-                db.Execute("UPDATE FeiNiuPlaylistBinding SET Detached=1,DeleteRequested=0 WHERE AccountKey=? AND LocalId=?",
+                db.Execute("UPDATE RemoteSyncPlaylistBinding SET Detached=1,DeleteRequested=0 WHERE AccountKey=? AND LocalId=?",
                     run.Scope, row.LocalId);
-                db.Execute("DELETE FROM FeiNiuSyncOperation WHERE AccountKey=? AND LocalId=? AND Kind NOT IN ('TrackChoice','Favorite')",
+                db.Execute("DELETE FROM RemoteSyncOperation WHERE AccountKey=? AND LocalId=? AND Kind NOT IN ('TrackChoice','Favorite')",
                     run.Scope, row.LocalId);
             }
-            else if (row.Kind is "Rename" or "Member" && resolution is FeiNiuIssueResolution.KeepLocal or FeiNiuIssueResolution.UseRemote ||
-                row.Kind is "Create" or "Delete" or "Favorite" or "Member" && resolution == FeiNiuIssueResolution.Retry)
+            else if (row.Kind is "Rename" or "Member" && resolution is RemoteIssueResolution.KeepLocal or RemoteIssueResolution.UseRemote ||
+                row.Kind is "Create" or "Delete" or "Favorite" or "Member" && resolution == RemoteIssueResolution.Retry)
             {
-                db.Execute("UPDATE FeiNiuSyncOperation SET Conflict=0,Resolution=?,Attempted=0 WHERE Id=?", resolution, row.Id);
+                db.Execute("UPDATE RemoteSyncOperation SET Conflict=0,Resolution=?,Attempted=0 WHERE Id=?", resolution, row.Id);
             }
         }), requireIdentity: false, requirePlaylists: false, token);
 
-    public async Task<IReadOnlyList<FeiNiuTrackChoice>> GetTrackChoicesAsync(int sourceId, int songId, CancellationToken token = default)
+    public async Task<IReadOnlyList<RemoteTrackChoice>> GetTrackChoicesAsync(int sourceId, int songId, CancellationToken token = default)
     {
         var worker = await GetWorkerAsync(sourceId, token).ConfigureAwait(false);
-        var tracks = await FeiNiuTrackEligibility.ReadSongAsync(Db, worker.Settings.SourceId, songId).ConfigureAwait(false);
-        return tracks.Select(track => new FeiNiuTrackChoice(track.TrackGuid, track.Title)).ToArray();
+        var tracks = await RemoteTrackEligibility.ReadSongAsync(Db, worker.Settings.SourceId, songId).ConfigureAwait(false);
+        return tracks.Select(track => new RemoteTrackChoice(track.TrackGuid, track.Title)).ToArray();
     }
 
     public Task ChooseTrackAsync(int sourceId, int songId, string guid, CancellationToken token = default) =>
         ChangeAccountStateAsync(sourceId, run => InTransactionAsync(run, db =>
         {
-            if (songId <= 0 || !FeiNiuTrackEligibility.IsEligible(db, run.Source.Id, guid, songId))
+            if (songId <= 0 || !RemoteTrackEligibility.IsEligible(db, run.Source.Id, guid, songId))
                 throw new ArgumentException(nameof(guid));
             db.Execute("""
-                INSERT INTO FeiNiuTrackSelection(AccountKey,SongId,TrackGuid) VALUES(?,?,?)
+                INSERT INTO RemoteSyncTrackSelection(AccountKey,SongId,TrackGuid) VALUES(?,?,?)
                 ON CONFLICT(AccountKey,SongId) DO UPDATE SET TrackGuid=excluded.TrackGuid
                 """, run.Scope, songId, guid);
-            db.Execute("DELETE FROM FeiNiuFavoritePair WHERE AccountKey=? AND SongId=? AND TrackGuid<>?", run.Scope, songId, guid);
-            db.Execute("DELETE FROM FeiNiuSyncOperation WHERE AccountKey=? AND Kind IN ('TrackChoice','Favorite') AND LocalId=?",
+            db.Execute("DELETE FROM RemoteSyncFavoritePair WHERE AccountKey=? AND SongId=? AND TrackGuid<>?", run.Scope, songId, guid);
+            db.Execute("DELETE FROM RemoteSyncOperation WHERE AccountKey=? AND Kind IN ('TrackChoice','Favorite') AND LocalId=?",
                 run.Scope, songId);
-            FeiNiuSyncStore.AdvanceRevision(db);
+            RemoteSyncStore.AdvanceRevision(db);
         }), requireIdentity: false, requirePlaylists: false, token);
 
-    private sealed record SyncRun(FeiNiuSyncSettings Settings, WebDavSource Source, string Scope, CancellationToken Token)
+    private sealed record SyncRun(RemoteSyncSettings Settings, WebDavSource Source, RemoteSyncCapabilities Capabilities, string Scope, CancellationToken Token)
     {
         public bool NeedsPublication { get; set; }
     }

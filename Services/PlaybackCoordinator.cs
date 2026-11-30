@@ -40,6 +40,8 @@ public sealed partial class PlaybackCoordinator(AppViewModel state, BassPlayerCo
     private bool _intentExact, _intentMayAdvance, _versionConfirmed;
     private long _versionDeadline;
     /// <summary>Committed selection and its starting position, including audio already consumed during a handoff.</summary>
+    internal event Action? PlaybackSelecting;
+    internal event Action<BassPlayerIpc.Shared.PlaybackEnded>? LocalPlaybackEnded;
     public event Action<Music, long, CancellationToken>? TrackStarted;
     /// <summary>UI-thread notification after the engine confirms this playback occurrence.</summary>
     public event Action<Music, BassPlayerIpc.Shared.ProgressSnapshot>? PlaybackConfirmed;
@@ -79,6 +81,7 @@ public sealed partial class PlaybackCoordinator(AppViewModel state, BassPlayerCo
             || ended.PlaybackId != _activeLocalPlaybackId || ended.Epoch <= _lastEndedEpoch
             || (ipc.TryGetProgressSnapshot(out var latest) && latest.Epoch > ended.Epoch)) return false;
         _lastEndedEpoch = ended.Epoch;
+        LocalPlaybackEnded?.Invoke(ended);
         return true;
     }
 
@@ -453,6 +456,7 @@ public sealed partial class PlaybackCoordinator(AppViewModel state, BassPlayerCo
         bool mayAdvance = _intentMayAdvance;
         long previousEpoch = 0;
         long localPlaybackId = 0;
+        PlaybackSelecting?.Invoke();
         long remoteGeneration = music.IsRemote ? remote.BeginSelection(music, resumeInterrupted) : 0;
         _playingGeneration = remoteGeneration;
         _playingVersion = _selectionVersion;
@@ -568,6 +572,8 @@ public sealed partial class PlaybackCoordinator(AppViewModel state, BassPlayerCo
         remote.PlaybackStarted -= OnRemotePlaybackStarted;
         state.State.Playback.PendingSelection = null;
         SelectionChanged = null;
+        PlaybackSelecting = null;
+        LocalPlaybackEnded = null;
         TrackStarted = null;
         PlaybackConfirmed = null;
     }

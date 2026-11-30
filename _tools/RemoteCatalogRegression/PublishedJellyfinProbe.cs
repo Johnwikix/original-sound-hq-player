@@ -44,6 +44,21 @@ try
     phase = "ProbeAsync";
     ((Task)providerType.GetMethod(phase, flags)!.Invoke(provider, new[] { session, CancellationToken.None })!).GetAwaiter().GetResult();
     Log("PASS Jellyfin authenticated catalog probe.");
+    phase = "ReadSyncIdentityAsync";
+    var identity = SyncResult(providerType, provider, phase, session, CancellationToken.None);
+    string key = (string)identity!.GetType().GetProperty("AccountKey")!.GetValue(identity)!;
+    if (!key.StartsWith("jellyfin:32:", StringComparison.Ordinal)) throw new InvalidOperationException("Unexpected sync identity.");
+    phase = "ReadFavoritesAsync";
+    SyncResult(providerType, provider, phase, session, CancellationToken.None, key);
+    Log("PASS Jellyfin source-generated sync identity and favorite reads.");
+    if (!live)
+    {
+        phase = "CreatePlaylistAsync";
+        var playlist = (string)SyncResult(providerType, provider, phase, session, key, "Fixture playlist", CancellationToken.None)!;
+        phase = "RenamePlaylistAsync";
+        SyncResult(providerType, provider, phase, session, key, playlist, "Fixture renamed", CancellationToken.None, false);
+        Log("PASS Jellyfin source-generated create, playlist permission and rename payloads.");
+    }
     return 0;
 }
 catch (Exception ex)
@@ -54,6 +69,13 @@ catch (Exception ex)
     // Diagnostic fixture values are synthetic. Live exceptions can contain private endpoint information.
     if (!live) Log(ex.ToString());
     return 1;
+}
+
+object? SyncResult(Type type, object provider, string method, params object?[] parameters)
+{
+    var task = (Task)type.GetMethod(method, BindingFlags.Public | BindingFlags.Instance)!.Invoke(provider, parameters)!;
+    task.GetAwaiter().GetResult();
+    return task.GetType().GetProperty("Result")?.GetValue(task);
 }
 
 void RequireLocal(string name, string location)
@@ -76,6 +98,8 @@ static string NativeModulePath(string name)
 
 sealed class FixtureHandler : HttpMessageHandler
 {
+    private const string User = "7ccd2c55aad1492aac251be1379a1d13";
+    private const string Playlist = "0123456789abcdef0123456789abcdef";
     protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
     {
         string path = request.RequestUri!.AbsolutePath;
@@ -90,9 +114,27 @@ sealed class FixtureHandler : HttpMessageHandler
                 throw new InvalidOperationException("Unexpected Jellyfin login body.");
             return Reply("{\"User\":{\"Id\":\"7ccd2c55aad1492aac251be1379a1d13\"},\"AccessToken\":\"fixture-token\"}");
         }
-        if (path != "/Items" || request.Method != HttpMethod.Get)
-            throw new InvalidOperationException("Unexpected Jellyfin request.");
-        return Reply("{\"Items\":[],\"TotalRecordCount\":0}");
+        if (path == "/System/Info/Public" || path == "/Users/Me")
+            return Reply("{\"Id\":\"" + User + "\"}");
+        if (path == "/Items" && request.Method == HttpMethod.Get)
+            return Reply("{\"Items\":[],\"TotalRecordCount\":0}");
+        if (path == "/Items/" + Playlist && request.Method == HttpMethod.Get)
+            return Reply("{\"Id\":\"" + Playlist + "\",\"Type\":\"Playlist\",\"Name\":\"Fixture playlist\",\"CanDelete\":true}");
+        if (path == "/Playlists/" + Playlist && request.Method == HttpMethod.Get)
+            return Reply("{\"OpenAccess\":false,\"Shares\":[]}");
+        if (request.Method == HttpMethod.Post && (path == "/Playlists" || path == "/Playlists/" + Playlist))
+        {
+            using var body = JsonDocument.Parse(request.Content!.ReadAsStringAsync(cancellationToken).GetAwaiter().GetResult());
+            var data = body.RootElement;
+            if (path == "/Playlists" && data.GetProperty("Name").GetString() == "Fixture playlist" &&
+                data.GetProperty("UserId").GetString() == User && data.GetProperty("MediaType").GetString() == "Audio" &&
+                data.GetProperty("Ids").GetArrayLength() == 0)
+                return Reply("{\"Id\":\"" + Playlist + "\"}");
+            if (path == "/Playlists/" + Playlist && data.EnumerateObject().Count() == 1 &&
+                data.GetProperty("Name").GetString() == "Fixture renamed")
+                return Task.FromResult(new HttpResponseMessage(HttpStatusCode.NoContent));
+        }
+        throw new InvalidOperationException("Unexpected Jellyfin request.");
     }
 
     private static Task<HttpResponseMessage> Reply(string json) => Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
