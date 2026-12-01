@@ -2548,6 +2548,15 @@ SHA-256：{5}
   <data name="LastFmHistoryResult" xml:space="preserve"><value>已入队 {0} 条；其中按导入当天 {5} 条；已有 {1} 条；超过 14 天未导入 {2} 条；不达标或缺少信息 {3} 条；暂缓 {4} 条（其中旧版映射不明、待核对 {6} 条）。</value></data>
   <data name="LastFmIncludeOlderHistory" xml:space="preserve"><value>允许按导入当天补报更早历史</value></data>
   <data name="LastFmIncludeOlderHistoryHelp" xml:space="preserve"><value>默认关闭。开启后，超过 14 天的记录会计入 Last.fm 导入当天的统计，本地原始播放时间保持不变；此选项仅对手动补报生效。</value></data>
+  <data name="ApplicationLanguage" xml:space="preserve">
+    <value>程序语言</value>
+  </data>
+  <data name="ApplicationLanguageRestart" xml:space="preserve">
+    <value>更改语言后，重启程序生效。</value>
+  </data>
+  <data name="SystemLanguage" xml:space="preserve">
+    <value>系统语言</value>
+  </data>
   <data name="ApplicationFont" xml:space="preserve">
     <value>程序字体</value>
   </data>

@@ -3,6 +3,7 @@ using Microsoft.UI.Xaml;
 using System;
 using System.Collections.Generic;
 using WinUIMusicPlayer.Model;
+using WinUIMusicPlayer.Services;
 using WinUIMusicPlayer.Utils;
 
 namespace WinUIMusicPlayer.ViewModel
@@ -39,6 +40,20 @@ namespace WinUIMusicPlayer.ViewModel
                     OnPropertyChanged(nameof(FourthLyricsSourceIndex));
                 }
             };
+        }
+
+        public IReadOnlyList<string> ApplicationLanguageOptions { get; } =
+            ApplicationLanguagePreference.CreateDisplayNames(ToolUtils.GetString("SystemLanguage"));
+
+        public int ApplicationLanguageIndex
+        {
+            get => ApplicationLanguagePreference.ReadIndex();
+            set
+            {
+                if ((uint)value >= ApplicationLanguageOptions.Count || value == ApplicationLanguageIndex) return;
+                ApplicationLanguagePreference.SaveIndex(value);
+                OnPropertyChanged();
+            }
         }
 
         private static readonly string[] LyricsFormats = ["krc", "qrc", "lrc", "ttml"];

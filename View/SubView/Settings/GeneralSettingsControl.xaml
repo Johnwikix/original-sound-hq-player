@@ -240,6 +240,16 @@
 
                 <TextBlock x:Uid="Appearance" Style="{StaticResource SettingsSectionHeaderTextBlockStyle}" />
 
+                <controls:SettingsCard
+                    Header="{x:Bind tool:ToolUtils.GetString('ApplicationLanguage')}"
+                    Description="{x:Bind tool:ToolUtils.GetString('ApplicationLanguageRestart')}">
+                    <ComboBox
+                        Width="300"
+                        AutomationProperties.Name="{x:Bind tool:ToolUtils.GetString('ApplicationLanguage')}"
+                        ItemsSource="{x:Bind ViewModel.ApplicationLanguageOptions}"
+                        SelectedIndex="{x:Bind ViewModel.ApplicationLanguageIndex, Mode=TwoWay}" />
+                </controls:SettingsCard>
+
                 <controls:SettingsCard Header="{x:Bind tool:ToolUtils.GetString('ApplicationFont')}">
                     <ComboBox
                         x:Name="ApplicationFontComboBox"
