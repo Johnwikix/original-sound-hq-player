@@ -50,6 +50,7 @@ public sealed class PreferencesState : ObservableObject
     public EffectComboBoxItem Win2dTextEffectType { get => Appearance.Win2dTextEffectType; set => Appearance.Win2dTextEffectType = value; }
     public bool IsFolderWatchEnabled { get => General.IsFolderWatchEnabled; set => General.IsFolderWatchEnabled = value; }
     public bool IsMusicInfoVisible { get => Appearance.IsMusicInfoVisible; set => Appearance.IsMusicInfoVisible = value; }
+    public bool ShowAudioQualityBadges { get => Appearance.ShowAudioQualityBadges; set => Appearance.ShowAudioQualityBadges = value; }
     public AnimatedWin2dControls.Impressionist.PaletteAlgorithm PaletteAlgorithm { get => Appearance.PaletteAlgorithm; set => Appearance.PaletteAlgorithm = value; }
     public AnimatedWin2dControls.BackgroundShaderMode BackgroundShader { get => Appearance.BackgroundShader; set => Appearance.BackgroundShader = value; }
     public int CoverSize { get => Appearance.CoverSize; set => Appearance.CoverSize = value; }

@@ -16,7 +16,7 @@
     xmlns:lyrics="using:AnimatedWin2dControls.Controls.AnimatedLyricsLineControl"
     xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
     xmlns:model="using:WinUIMusicPlayer.Model"
-    xmlns:tool="using:WinUIMusicPlayer.Utils"
+    xmlns:trackControls="using:WinUIMusicPlayer.View.Controls"
     xmlns:tools="using:WinUIMusicPlayer.Utils"
     xmlns:uc="using:WinUIMusicPlayer.Controls"
     mc:Ignorable="d">
@@ -101,44 +101,33 @@
                             AutomationProperties.HelpText="{x:Bind tools:BindUtils.MusicToInfo(ViewModel.AppViewModel.DisplayedPlaybackMusic), Mode=OneWay}"
                             FontFamily="{x:Bind ViewModel.AppViewModel.ApplicationFontFamily.FontFamily, Mode=OneWay}"
                             Loaded="AnimatedPlayingDetailTextBlock_Loaded"
-                            SizeChanged="AnimatedPlayingDetailTextBlock_SizeChanged"
                             Document="{x:Bind tools:BindUtils.MusicToAnimatedDocument(ViewModel.AppViewModel.DisplayedPlaybackMusic, ViewModel.TitleFontSize, ViewModel.ArtistAlbumFontSize), Mode=OneWay}"
                             IsHoverScrollEnabled="True"
                             TextAlignment="{x:Bind ViewModel.AppViewModel.EffectivePlayingDetailAlignment, Mode=OneWay}"
                             TextTrimming="CharacterEllipsis"
                             TextWrapping="NoWrap" />
                     </Grid>
-                    <StackPanel
+                    <Grid
                         x:Name="PlayingDetailInfoPanel"
                         Grid.Row="1"
                         Margin="0,0,0,5"
                         HorizontalAlignment="{x:Bind tools:BindUtils.TextAlignmentToHorizontalAlignmentConverter(ViewModel.AppViewModel.EffectivePlayingDetailAlignment), Mode=OneWay}"
                         VerticalAlignment="Center"
-                        Orientation="Horizontal"
+                        ColumnDefinitions="*,Auto"
                         Visibility="{x:Bind tools:BindUtils.BoolToVisibilityConverter(ViewModel.AppViewModel.IsMusicInfoVisible), Mode=OneWay}">
                         <TextBlock
                             x:Name="PlayingDetailMusicInfoTextBlock"
                             Margin="0,0,10,0"
                             VerticalAlignment="Center"
                             FontSize="{x:Bind ViewModel.InfoFontSize, Mode=OneWay}"
-                            Text="{x:Bind ViewModel.AppViewModel.MusicInfo, Mode=OneWay}" />
-                        <Border
-                            x:Name="PlayingDetailHRImage"
-                            Padding="4,0,4,0"
-                            HorizontalAlignment="Center"
-                            VerticalAlignment="Center"
-                            Background="#F7C8AC"
-                            CornerRadius="2"
-                            Visibility="{x:Bind tool:BindUtils.GetHrMusicVisibility(ViewModel.AppViewModel.DisplayedPlaybackMusic.SampleRate, ViewModel.AppViewModel.DisplayedPlaybackMusic.BitDepth), Mode=OneWay}">
-                            <TextBlock
-                                HorizontalAlignment="Center"
-                                VerticalAlignment="Center"
-                                FontSize="{x:Bind tool:BindUtils.GetHrMusicFontSize(ViewModel.InfoFontSize), Mode=OneWay}"
-                                FontWeight="Bold"
-                                Foreground="#F98555"
-                                Text="HQ" />
-                        </Border>
-                    </StackPanel>
+                            Text="{x:Bind ViewModel.AppViewModel.SourceMusicInfo, Mode=OneWay}"
+                            TextTrimming="CharacterEllipsis" />
+                        <trackControls:TrackBadges
+                            Grid.Column="1"
+                            BadgePadding="4,0,4,0"
+                            FontSize="{x:Bind tools:BindUtils.GetHrMusicFontSize(ViewModel.InfoFontSize), Mode=OneWay}"
+                            Music="{x:Bind ViewModel.AppViewModel.DisplayedPlaybackMusic, Mode=OneWay}" />
+                    </Grid>
                 </Grid>
             </Grid>
         </Grid>

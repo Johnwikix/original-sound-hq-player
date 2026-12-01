@@ -175,6 +175,13 @@ internal sealed unsafe class RawAudioClient
         ((delegate* unmanaged[Stdcall]<IntPtr, int, WAVEFORMATEX*, WAVEFORMATEX**, int>)_vtbl[7])(
             _self, WasapiTypes.ShareModeExclusive, format, null);
 
+    public WAVEFORMATEX* GetMixFormat()
+    {
+        var fn = (delegate* unmanaged[Stdcall]<IntPtr, WAVEFORMATEX**, int>)_vtbl[8];
+        WAVEFORMATEX* format = null;
+        return fn(_self, &format) == 0 ? format : null;
+    }
+
     public int GetBufferSize(out uint frames)
     {
         fixed (uint* p = &frames)
@@ -476,6 +483,24 @@ internal sealed class WasapiDeviceList
         if (getId(device, &pId) != 0 || pId == IntPtr.Zero) return null;
         try { return Marshal.PtrToStringUni(pId); }
         finally { Win32.CoTaskMemFree(pId); }
+    }
+
+    public static unsafe string? GetFriendlyNameRaw(IntPtr device)
+    {
+        void** deviceVtable = *(void***)device;
+        var open = (delegate* unmanaged[Stdcall]<IntPtr, uint, IntPtr*, int>)deviceVtable[4];
+        IntPtr store = IntPtr.Zero;
+        if (open(device, 0, &store) != 0 || store == IntPtr.Zero) return null;
+        try
+        {
+            void** storeVtable = *(void***)store;
+            var get = (delegate* unmanaged[Stdcall]<IntPtr, PropertyKey*, PropVariant*, int>)storeVtable[5];
+            var key = WasapiTypes.PkeyDeviceFriendlyName;
+            PropVariant value = default;
+            try { return get(store, &key, &value) == 0 ? value.AsString() : null; }
+            finally { Win32.PropVariantClear((IntPtr)(&value)); }
+        }
+        finally { Marshal.Release(store); }
     }
 
     /// <summary>

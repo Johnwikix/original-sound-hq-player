@@ -4,6 +4,7 @@ using Microsoft.Extensions.Logging;
 using System;
 using System.Buffers;
 using System.Buffers.Binary;
+using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Threading;
 using System.Threading.Tasks;
@@ -48,8 +49,9 @@ namespace WinUIMusicPlayer.Services
             return snapshot;
         }
 
-        private readonly Dictionary<int, string> _wasapiEndpoints = new();
-        private readonly Dictionary<int, string> _asioEndpoints = new();
+        private readonly SemaphoreSlim _deviceEnumerationGate = new(1, 1);
+        private readonly ConcurrentDictionary<int, string> _wasapiEndpoints = new();
+        private readonly ConcurrentDictionary<int, string> _asioEndpoints = new();
         public string? GetAsioEndpointId(int id) => _asioEndpoints.GetValueOrDefault(id);
         /// <summary>获取本次枚举中设备索引对应的稳定端点 ID。</summary>
         public string? GetWasapiEndpointId(int id) => _wasapiEndpoints.GetValueOrDefault(id);
@@ -144,10 +146,13 @@ namespace WinUIMusicPlayer.Services
 
         private void OnTransportFault(Exception exception)
         {
-            if (Volatile.Read(ref _disposed) != 0 || Interlocked.Exchange(ref _faulted, 1) != 0) return;
-            Volatile.Write(ref _connected, 0);
-            Volatile.Write(ref _dspSnapshot, null);
-            Volatile.Write(ref _fftSnapshot, null);
+            lock (_lifecycleGate)
+            {
+                if (_disposed != 0 || Interlocked.Exchange(ref _faulted, 1) != 0) return;
+                Volatile.Write(ref _connected, 0);
+                Volatile.Write(ref _dspSnapshot, null);
+                Volatile.Write(ref _fftSnapshot, null);
+            }
             _logger.LogError(exception, "Audio pipe disconnected; exiting.");
             NotifyDspStateChanged();
             QueueShutdown();
@@ -196,9 +201,13 @@ namespace WinUIMusicPlayer.Services
 
         private void OnDspState(DspStateSnapshot snapshot)
         {
-            if (Volatile.Read(ref _disposed) != 0 || Volatile.Read(ref _faulted) != 0 || snapshot.Revision <= (CurrentDspState?.Revision ?? 0)) return;
-            var previous = CurrentDspState?.State;
-            Volatile.Write(ref _dspSnapshot, snapshot);
+            DspState? previous;
+            lock (_lifecycleGate)
+            {
+                if (_disposed != 0 || _faulted != 0 || snapshot.Revision <= (CurrentDspState?.Revision ?? 0)) return;
+                previous = CurrentDspState?.State;
+                Volatile.Write(ref _dspSnapshot, snapshot);
+            }
             try
             {
                 SynchronizeCorrectionOutput(previous, snapshot.State);
@@ -495,7 +504,7 @@ namespace WinUIMusicPlayer.Services
             {
                 var (type, length) = await SendWithResponseAsync(CommandId.GetDspState,
                     ReadOnlyMemory<byte>.Empty, buffer, timeoutMs: 1000);
-                return type == MessageTypeId.DspState && length == DspProtocol.StateSize
+                return type == MessageTypeId.DspState && DspProtocol.IsStateSize(length)
                     ? DspProtocol.ReadState(buffer.AsSpan(0, length)) : null;
             }
             finally { ArrayPool<byte>.Shared.Return(buffer); }
@@ -719,57 +728,75 @@ namespace WinUIMusicPlayer.Services
 
         // ──────────────── Device enumeration ────────────────
 
-        private async Task<List<(int id, string name)>> GetDevicesPaged(CommandId commandId, MessageTypeId expectedResponse)
+        private async Task<List<(int id, string name, string endpoint)>> GetDevicesPaged(
+            CommandId commandId, MessageTypeId expectedResponse, bool requireComplete)
         {
-            var result = new List<(int, string)>();
-            byte page = 0;
-            var respBuf = ArrayPool<byte>.Shared.Rent(IpcConstants.MaxResponseSize);
+            // Page zero replaces the worker's enumeration cache. Keep paged queries together
+            // when a selector and the device correction dialog open at the same time.
+            await _deviceEnumerationGate.WaitAsync();
             try
             {
-                while (true)
+                var result = new List<(int id, string name, string endpoint)>();
+                byte page = 0;
+                byte totalExpectedPages = 0;
+                var respBuf = ArrayPool<byte>.Shared.Rent(IpcConstants.MaxDeviceResponseSize);
+                try
                 {
-                    var reqBuf = ArrayPool<byte>.Shared.Rent(BinarySerializer.GetDevicesRequestSize);
-                    try
+                    byte[] request = new byte[BinarySerializer.GetDevicesRequestSize];
+                    while (true)
                     {
-                        var req = new GetDevicesRequest { Page = page };
-                        BinarySerializer.WriteGetDevicesRequest(reqBuf, req);
-                        var (resType, respLen) = await SendWithResponseAsync(commandId,
-                            new ReadOnlyMemory<byte>(reqBuf, 0, BinarySerializer.GetDevicesRequestSize),
-                            respBuf, timeoutMs: 5000);
-                        if (resType != expectedResponse) break;
+                        BinarySerializer.WriteGetDevicesRequest(request, new GetDevicesRequest { Page = page });
+                        var (resType, respLen) = await SendWithResponseAsync(commandId, request, respBuf, timeoutMs: 5000);
+                        if (resType != expectedResponse)
+                        {
+                            if (requireComplete) throw new InvalidOperationException($"Device enumeration {commandId} failed on page {page}.");
+                            break;
+                        }
 
                         var resp = respBuf.AsSpan(0, respLen);
                         var (rPage, totalPages, count) = BinarySerializer.ReadDeviceListPageHeader(resp);
+                        if (page == 0) totalExpectedPages = totalPages;
+                        if (requireComplete && (rPage != page || totalPages <= page || totalExpectedPages != totalPages))
+                            throw new InvalidOperationException($"Invalid device enumeration page for {commandId}.");
                         int off = BinarySerializer.DeviceListPageHeaderSize;
                         for (int i = 0; i < count; i++)
                         {
                             var (id, name, bytesRead) = BinarySerializer.ReadDeviceEntry(resp[off..]);
-                            if (bytesRead <= 0) break;
-                            result.Add((id, name));
-                            off += bytesRead;
-                            if (expectedResponse is MessageTypeId.WasapiDevices or MessageTypeId.AsioDevices)
+                            if (bytesRead <= 0)
                             {
-                                var (_, endpoint, identityBytes) = BinarySerializer.ReadDeviceEntry(resp[off..]);
-                                if (identityBytes <= 0) throw new InvalidOperationException("Missing endpoint identity");
-                                (expectedResponse == MessageTypeId.WasapiDevices ? _wasapiEndpoints : _asioEndpoints)[id] = endpoint;
-                                off += identityBytes;
+                                if (requireComplete) throw new InvalidOperationException($"Incomplete device entry for {commandId}.");
+                                break;
                             }
+                            off += bytesRead;
+                            var (endpointIndex, endpoint, identityBytes) = BinarySerializer.ReadDeviceEntry(resp[off..]);
+                            if (identityBytes <= 0 || (requireComplete && endpointIndex != id))
+                                throw new InvalidOperationException("Missing endpoint identity");
+                            result.Add((id, name, endpoint));
+                            off += identityBytes;
                         }
                         page++;
                         if (page >= totalPages) break;
                     }
-                    finally { ArrayPool<byte>.Shared.Return(reqBuf); }
                 }
+                finally { ArrayPool<byte>.Shared.Return(respBuf); }
+                var endpoints = commandId == CommandId.GetAsioDevices ? _asioEndpoints : _wasapiEndpoints;
+                foreach (var (id, _, endpoint) in result) endpoints[id] = endpoint;
+                return result;
             }
-            finally { ArrayPool<byte>.Shared.Return(respBuf); }
-            return result;
+            finally { _deviceEnumerationGate.Release(); }
         }
 
-        public Task<List<(int id, string name)>> GetWasapiDevices()
-            => GetDevicesPaged(CommandId.GetWasapiDevices, MessageTypeId.WasapiDevices);
+        internal Task<List<(int id, string name, string endpoint)>> GetOutputDeviceOptionsAsync(bool asio) =>
+            asio ? GetDevicesPaged(CommandId.GetAsioDevices, MessageTypeId.AsioDevices, requireComplete: true)
+                 : GetDevicesPaged(CommandId.GetWasapiDevices, MessageTypeId.WasapiDevices, requireComplete: true);
 
-        public Task<List<(int id, string name)>> GetAsioDevices()
-            => GetDevicesPaged(CommandId.GetAsioDevices, MessageTypeId.AsioDevices);
+        public async Task<List<(int id, string name)>> GetWasapiDevices() =>
+            (await GetDevicesPaged(CommandId.GetWasapiDevices, MessageTypeId.WasapiDevices, requireComplete: false))
+                .ConvertAll(static device => (device.id, device.name));
+
+        public async Task<List<(int id, string name)>> GetAsioDevices() =>
+            (await GetDevicesPaged(CommandId.GetAsioDevices, MessageTypeId.AsioDevices, requireComplete: false))
+                .ConvertAll(static device => (device.id, device.name));
 
         public void Dispose()
         {
@@ -778,6 +805,7 @@ namespace WinUIMusicPlayer.Services
             {
                 if (Interlocked.Exchange(ref _disposed, 1) != 0) return;
                 Volatile.Write(ref _connected, 0);
+                Volatile.Write(ref _dspSnapshot, null);
                 _connectionStop.Cancel();
                 initialization = _initializationTask;
             }

@@ -3468,4 +3468,67 @@ Server: {1}</value>
   <data name="RemoteSyncPendingPublishHelp" xml:space="preserve">
     <value>Prüfe die ausstehende Übertragung unter den Synchronisierungsproblemen oder verknüpfe die Playlist mit einer vorhandenen Server-Playlist.</value>
   </data>
+  <data name="OutputDeviceLabel" xml:space="preserve">
+    <value>Ausgabegerät</value>
+  </data>
+  <data name="OutputActualStatus" xml:space="preserve">
+    <value>Tatsächliche Ausgabe: {0}</value>
+  </data>
+  <data name="OutputWaiting" xml:space="preserve">
+    <value>Warten auf Wiedergabe</value>
+  </data>
+  <data name="OutputDeviceNameUnavailable" xml:space="preserve">
+    <value>Gerätename nicht verfügbar</value>
+  </data>
+  <data name="OutputFormatUnavailable" xml:space="preserve">
+    <value>Format nicht verfügbar</value>
+  </data>
+  <data name="OutputWasapiExclusive" xml:space="preserve">
+    <value>WASAPI exklusiv</value>
+  </data>
+  <data name="OutputMixFormat" xml:space="preserve">
+    <value>Mischformat {0}</value>
+  </data>
+  <data name="OutputSubmittedFormat" xml:space="preserve">
+    <value>Stream {0}</value>
+  </data>
+  <data name="OutputCarrier" xml:space="preserve">
+    <value>Träger {0}</value>
+  </data>
+  <data name="OutputBitDepth" xml:space="preserve">
+    <value>{0} Bit</value>
+  </data>
+  <data name="OutputFloatBitDepth" xml:space="preserve">
+    <value>{0} Bit Gleitkomma</value>
+  </data>
+  <data name="OutputContainerBitDepth" xml:space="preserve">
+    <value>{0} im {1}-Bit-Container</value>
+  </data>
+  <data name="OutputChannels" xml:space="preserve">
+    <value>{0} Kanäle</value>
+  </data>
+  <data name="ShowAudioQualityBadges" xml:space="preserve">
+    <value>Audioqualitätsabzeichen</value>
+  </data>
+  <data name="AudioQualityBadgeCd" xml:space="preserve">
+    <value>CD-Qualität</value>
+  </data>
+  <data name="AudioQualityBadgeHq" xml:space="preserve">
+    <value>Hochauflösendes Audio</value>
+  </data>
+  <data name="AudioQualityBadgeDsd" xml:space="preserve">
+    <value>DSD-Audio</value>
+  </data>
+  <data name="AudioQualityBadgePcm" xml:space="preserve">
+    <value>Verlustfreies Audio mit {0} Bit / {1} kHz</value>
+  </data>
+  <data name="OutputDisconnectedDevice" xml:space="preserve">
+    <value>{0} (getrennt)</value>
+  </data>
+  <data name="TaskbarShowMainWindow" xml:space="preserve">
+    <value>Hauptfenster anzeigen</value>
+  </data>
+  <data name="TaskbarPlaybackControls" xml:space="preserve">
+    <value>Wiedergabesteuerung</value>
+  </data>
 </root>

@@ -95,8 +95,7 @@ public sealed class CoverPresentationService(AppState state, ApplicationTasks ta
                 prepareArtwork = false;
                 if (_usesDefaultPalette) _ = RefreshDefaultPaletteAsync(token);
             }
-            state.Presentation.MusicInfo = music is null ? ""
-                : $"{music.Extension} {music.SampleRate}Hz {music.BitDepth}bit {music.BitRate}kbps";
+            state.Presentation.SourceMusicInfo = music is null ? "" : SourceAudioFormat.Describe(music);
         }
         var nextPreview = !publishMedia && music is not null ? new CoverPreview(music) : null;
         _coverPreview = nextPreview;
@@ -320,6 +319,12 @@ public sealed class CoverPresentationService(AppState state, ApplicationTasks ta
     private void DisplayCoverChanged(object? sender, PropertyChangedEventArgs args)
     {
         if (_disposed || sender is not Music music || !ReferenceEquals(music, _displayMusic)) return;
+        if (args.PropertyName is nameof(Music.Extension) or nameof(Music.CodecId) or nameof(Music.EncodingKind)
+            or nameof(Music.BitRate) or nameof(Music.SampleRate) or nameof(Music.BitDepth))
+        {
+            state.Presentation.SourceMusicInfo = SourceAudioFormat.Describe(music);
+            return;
+        }
         if (args.PropertyName is not (nameof(Music.CoverSourceStamp) or nameof(Music.CoverOverridePath)) &&
             (args.PropertyName != nameof(Music.ImageHash) || !music.IsRemote)) return;
         _artworkMusic = null;

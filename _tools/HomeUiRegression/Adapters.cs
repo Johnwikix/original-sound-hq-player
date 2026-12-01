@@ -252,6 +252,7 @@ namespace WinUIMusicPlayer.ViewModel
         public bool IsInitialized => State.Lifecycle.IsReady;
         public bool CanPublishState => State.Lifecycle.Phase != Services.AppPhase.Stopping;
         public bool CanStartPlayback => IsInitialized && IsPlaybackEngineReady;
+        public bool ShowAudioQualityBadges { get; set => SetProperty(ref field, value); } = true;
         public Music? CurrentPlayingMusic
         {
             get => field;

@@ -7,6 +7,7 @@ using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Input;
 using Microsoft.UI.Xaml.Media;
 using Microsoft.UI.Xaml.Media.Media3D;
+using SceneTitle = AnimatedWin2dControls.Controls.AnimatedTextBlock.AnimatedTextBlock;
 
 namespace WinUIMusicPlayer.View;
 
@@ -26,7 +27,7 @@ public sealed partial class PlayingDetailPage
     private bool _trackingSpatialLayout;
     private bool _trackingSpatialPointer;
     private FrameworkElement? _spatialTitleAnchor;
-    private FrameworkElement? _spatialTitleContent;
+    private SceneTitle? _spatialTitleContent;
     private Matrix3DProjection? _spatialCoverProjection;
     private Matrix3DProjection? _spatialTitleProjection;
     private bool _spatialCoverProjected;

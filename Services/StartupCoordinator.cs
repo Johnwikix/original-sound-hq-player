@@ -88,6 +88,7 @@ namespace WinUIMusicPlayer.Services
             MusicDatabaseService.LoadWindowState();
             App.MainWindow = App.Services.GetRequiredService<MainWindow>();
             App.Services.GetRequiredService<PlaybackProgressService>().Attach(ipcService, App.MainWindow.DispatcherQueue);
+            devices.Attach(ipcService, App.MainWindow.DispatcherQueue);
             shutdown.RegisterCleanup(App.MainWindow.Dispose);
             shutdown.RegisterCleanup(appViewModel.StopAsync);
             var remoteLibrary = App.Services.GetRequiredService<WebDavLibraryService>();

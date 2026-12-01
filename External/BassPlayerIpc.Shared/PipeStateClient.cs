@@ -77,7 +77,7 @@ public sealed class PipeStateClient : IDisposable, IAsyncDisposable
                         else ApplyProgress(progress);
                         break;
                     case PipeFrameKind.DspState:
-                        if (frame.Id <= 0 || frame.Payload.Length != DspProtocol.StateSize) throw new InvalidDataException("Invalid DSP snapshot.");
+                        if (frame.Id <= 0 || !DspProtocol.IsStateSize(frame.Payload.Length)) throw new InvalidDataException("Invalid DSP snapshot.");
                         if (frame.Id <= (CurrentDspState?.Revision ?? 0)) break;
                         var dsp = new DspStateSnapshot(frame.Id, DspProtocol.ReadState(frame.Payload.Span));
                         Volatile.Write(ref _dsp, dsp);

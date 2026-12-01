@@ -1,3 +1,5 @@
+using BassPlayerIpc.Shared;
+
 namespace AudioPlayer.Playback;
 
 /// <summary>渲染源种类：PCM（含 DSD→PCM）/ DoP 位流 / 原生 DSD 位流。</summary>
@@ -54,6 +56,8 @@ internal interface IAudioOutput : IDisposable
 
     /// <summary>输出所在端点 ID（MMDevice ID 字符串；ASIO/无法取得为 null）。用于匹配端点通知。</summary>
     string? DeviceId => null;
+
+    ConfirmedAudioOutput? ConfirmedOutput => null;
 
     /// <summary>是否跟随系统默认设备（DirectSound / 默认设备的 WASAPI 共享）：默认设备变更时应换端点。</summary>
     bool FollowsDefaultDevice => false;

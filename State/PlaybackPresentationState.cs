@@ -9,7 +9,7 @@ namespace WinUIMusicPlayer.State;
 public sealed class PlaybackPresentationState : ObservableObject
 {
     public List<LyricLine> UILyrics { get; set => SetProperty(ref field, value); } = [];
-    public string MusicInfo { get; set => SetProperty(ref field, value); }
+    public string SourceMusicInfo { get; set => SetProperty(ref field, value); } = "";
     public string LyricPageBackgroundHash { get; set => SetProperty(ref field, value); } = "";
     public (PaletteResult? Palette, ArtworkPixelData? Artwork) LyricPageBackdrop { get; set => SetProperty(ref field, value); }
     public int LastLyricIndex { get; set; } = -1;

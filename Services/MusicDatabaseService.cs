@@ -1277,6 +1277,7 @@ namespace WinUIMusicPlayer.Services
                 AppViewModel.PlayingDetailAlignment = settings.PlayingDetailAlignment;
                 AppViewModel.UsePlayingDetailAlignmentInPortrait = settings.UsePlayingDetailAlignmentInPortrait;
                 AppViewModel.IsMusicInfoVisible = settings.IsMusicInfoVisible;
+                AppViewModel.ShowAudioQualityBadges = settings.ShowAudioQualityBadges;
                 LoadSettingsToAppViewModel();
                 if ((_audioSettingsMigrated && settings.HasLegacyAudioPreferences())
                     || (_correctionsMigrated && settings.DeviceCorrections != null))
@@ -1301,7 +1302,7 @@ namespace WinUIMusicPlayer.Services
                 AppViewModel.IsColorPickerVisible = true;
             }
             AppViewModel.Version = $"{Windows.ApplicationModel.Package.Current.Id.Version.Major}.{Windows.ApplicationModel.Package.Current.Id.Version.Minor}.{Windows.ApplicationModel.Package.Current.Id.Version.Build}.{Windows.ApplicationModel.Package.Current.Id.Version.Revision}";
-            _ = AppViewModel.GetWasapiDeviceAsync();
+            _ = AppViewModel.GetWasapiDeviceAsync(restoreSavedDevice: true);
         }
 
         private Task? _lastSettingsWrite;

@@ -4,6 +4,7 @@
     xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
     xmlns:behaviors="using:WinUIMusicPlayer.Behaviors"
+    xmlns:trackControls="using:WinUIMusicPlayer.View.Controls"
     xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
     xmlns:localControls="using:WinUIMusicPlayer.Controls"
     xmlns:interactivity="using:Microsoft.Xaml.Interactivity"
@@ -238,32 +239,20 @@
                             </Button>
                             <Grid
                                 Grid.Row="3"
+                                HorizontalAlignment="Left"
                                 VerticalAlignment="Bottom"
-                                ColumnDefinitions="Auto,Auto,Auto,*">
+                                ColumnDefinitions="*,Auto,Auto">
                                 <TextBlock
                                     x:Name="MusicInfoTextBlock"
                                     Grid.Column="0"
                                     Margin="12,0,10,0"
                                     FontSize="10"
-                                    Text="{x:Bind ViewModel.AppViewModel.MusicInfo, Mode=OneWay}"
+                                    Text="{x:Bind ViewModel.AppViewModel.SourceMusicInfo, Mode=OneWay}"
                                     TextTrimming="CharacterEllipsis" />
-                                <Border
-                                    x:Name="HRImage"
+                                <trackControls:TrackBadges
                                     Grid.Column="1"
-                                    Padding="4,0,4,1"
-                                    HorizontalAlignment="Center"
-                                    VerticalAlignment="Center"
-                                    Background="#F7C8AC"
-                                    CornerRadius="2"
-                                    Visibility="{x:Bind tools:BindUtils.GetHrMusicVisibility(ViewModel.AppViewModel.DisplayedPlaybackMusic.SampleRate, ViewModel.AppViewModel.DisplayedPlaybackMusic.BitDepth), Mode=OneWay}">
-                                    <TextBlock
-                                        HorizontalAlignment="Center"
-                                        VerticalAlignment="Center"
-                                        FontSize="8"
-                                        FontWeight="Bold"
-                                        Foreground="#F98555"
-                                        Text="HQ" />
-                                </Border>
+                                    FontSize="8"
+                                    Music="{x:Bind ViewModel.AppViewModel.DisplayedPlaybackMusic, Mode=OneWay}" />
                                 <FontIcon
                                     x:Name="RemoteSourceIcon"
                                     Grid.Column="2"

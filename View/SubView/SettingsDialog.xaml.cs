@@ -37,10 +37,7 @@ namespace WinUIMusicPlayer.View.SubView
             this.Hide();
         }
 
-        public void LoadOutputDevices()
-        {
-            VM.IsRealDevceChange = false;
-            _ = VM.GetWasapiDeviceAsync();
-        }
+        private async void OnOpened(ContentDialog sender, ContentDialogOpenedEventArgs args) =>
+            await OutputDevicePicker.RefreshDevicesAsync();
     }
 }

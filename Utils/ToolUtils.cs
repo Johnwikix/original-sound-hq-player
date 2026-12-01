@@ -1012,7 +1012,7 @@ namespace WinUIMusicPlayer.Utils
                 if (!string.IsNullOrWhiteSpace(track.Artist)) artist = track.Artist;
                 if (!string.IsNullOrWhiteSpace(track.Album)) album = track.Album;
                 int sampleRate = (int)track.SampleRate;
-                int bitDepth = track.BitDepth <= 0 ? await GetBitDepth(file) : track.BitDepth;
+                int bitDepth = IsDsdExtension(file.Path) ? 1 : track.BitDepth <= 0 ? await GetBitDepth(file) : track.BitDepth;
                 int bitRate = track.Bitrate == 0 ? await GetBitRate(file) : track.Bitrate;
                 int year = track.Year ?? 0;
                 duration = TimeSpan.FromMilliseconds(track.DurationMs);
@@ -1117,7 +1117,7 @@ namespace WinUIMusicPlayer.Utils
 
         private static async Task<int> GetBitDepth(StorageFile file)
         {
-            var bitDepth = 16;
+            var bitDepth = 0;
             try
             {
                 var audioProps = await file.Properties.RetrievePropertiesAsync(SampleSizeProps);
@@ -1130,7 +1130,6 @@ namespace WinUIMusicPlayer.Utils
             }
             catch (Exception ex)
             {
-                bitDepth = 16;
                 _logger.LogError(ex, $"GetBitDepth 获取音频位深度失败: {ex.Message}");
             }
             return bitDepth;

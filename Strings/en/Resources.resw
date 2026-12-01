@@ -3468,4 +3468,67 @@ Server: {1}</value>
   <data name="RemoteSyncPendingPublishHelp" xml:space="preserve">
     <value>Check the sync issues for this pending upload, or pair it with a playlist that already exists on the server.</value>
   </data>
+  <data name="OutputDeviceLabel" xml:space="preserve">
+    <value>Output device</value>
+  </data>
+  <data name="OutputActualStatus" xml:space="preserve">
+    <value>Actual output: {0}</value>
+  </data>
+  <data name="OutputWaiting" xml:space="preserve">
+    <value>Waiting for playback</value>
+  </data>
+  <data name="OutputDeviceNameUnavailable" xml:space="preserve">
+    <value>Device name unavailable</value>
+  </data>
+  <data name="OutputFormatUnavailable" xml:space="preserve">
+    <value>Format unavailable</value>
+  </data>
+  <data name="OutputWasapiExclusive" xml:space="preserve">
+    <value>WASAPI Exclusive</value>
+  </data>
+  <data name="OutputMixFormat" xml:space="preserve">
+    <value>Mix {0}</value>
+  </data>
+  <data name="OutputSubmittedFormat" xml:space="preserve">
+    <value>Submitted {0}</value>
+  </data>
+  <data name="OutputCarrier" xml:space="preserve">
+    <value>Carrier {0}</value>
+  </data>
+  <data name="OutputBitDepth" xml:space="preserve">
+    <value>{0} bit</value>
+  </data>
+  <data name="OutputFloatBitDepth" xml:space="preserve">
+    <value>{0}-bit float</value>
+  </data>
+  <data name="OutputContainerBitDepth" xml:space="preserve">
+    <value>{0} in a {1}-bit container</value>
+  </data>
+  <data name="OutputChannels" xml:space="preserve">
+    <value>{0} ch</value>
+  </data>
+  <data name="ShowAudioQualityBadges" xml:space="preserve">
+    <value>Audio quality badges</value>
+  </data>
+  <data name="AudioQualityBadgeCd" xml:space="preserve">
+    <value>CD quality</value>
+  </data>
+  <data name="AudioQualityBadgeHq" xml:space="preserve">
+    <value>High-resolution audio</value>
+  </data>
+  <data name="AudioQualityBadgeDsd" xml:space="preserve">
+    <value>DSD audio</value>
+  </data>
+  <data name="AudioQualityBadgePcm" xml:space="preserve">
+    <value>{0}-bit / {1} kHz lossless audio</value>
+  </data>
+  <data name="OutputDisconnectedDevice" xml:space="preserve">
+    <value>{0} (disconnected)</value>
+  </data>
+  <data name="TaskbarShowMainWindow" xml:space="preserve">
+    <value>Show main window</value>
+  </data>
+  <data name="TaskbarPlaybackControls" xml:space="preserve">
+    <value>Playback controls</value>
+  </data>
 </root>

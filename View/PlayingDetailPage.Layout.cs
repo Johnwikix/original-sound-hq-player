@@ -57,6 +57,20 @@ public sealed partial class PlayingDetailPage
         ApplyAspectRatioLayout(portrait, topHeight);
     }
 
+    private void UpdateHdrTitleRegion()
+    {
+        if (_sceneCoverCanvas is not { IsLoaded: true } canvas
+            || _spatialTitleAnchor is not { IsLoaded: true } anchor
+            || _spatialTitleContent is not { IsLoaded: true } title)
+            return;
+
+        var bounds = title.ActualWidth > 0 && title.ActualHeight > 0
+            ? anchor.TransformToVisual(canvas).TransformBounds(
+                new Windows.Foundation.Rect(0, 0, title.ActualWidth, title.ActualHeight))
+            : default;
+        canvas.SetHdrTitle(title, bounds);
+    }
+
     private void UpdateStandaloneLyricsRegion()
     {
         if (LyricsView is not { } lyrics || LyricsRegionHost.ActualWidth <= 0 || LyricsRegionHost.ActualHeight <= 0)

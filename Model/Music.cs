@@ -17,9 +17,9 @@ namespace WinUIMusicPlayer.Model
         /// <summary>获取或设置标签并发修订。</summary>
         public long MetadataRevision { get; set; }
         /// <summary>获取或设置实际编码标识；未知时为空。</summary>
-        public string CodecId { get; set; } = "";
+        public string CodecId { get; set => SetProperty(ref field, value); } = "";
         /// <summary>获取或设置编码类别：0 未知、1 无损、2 有损。</summary>
-        public int EncodingKind { get; set; }
+        public int EncodingKind { get; set => SetProperty(ref field, value); }
         /// <summary>标题取自文件名时为 true，旧库没有记录来源时为空。</summary>
         public bool? TitleFromFileName { get; set; }
         /// <summary>获取或设置确认缺失状态；保留用户资料。</summary>

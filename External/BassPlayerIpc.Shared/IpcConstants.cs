@@ -16,7 +16,8 @@ public static class IpcConstants
     public static readonly string ClientAliveMutexName = "WinUIMusicPlayer_SingleInstanceMutex" + Scope;
 
     public const int MaxRequestSize = 2048;
-    public const int MaxResponseSize = 512;
+    public const int MaxResponseSize = 1024;
+    public const int MaxDeviceResponseSize = 512;
     public const int MaxNotificationSize = 512;
     // FFT snapshots are coalesced state, not reliable notifications. Keep their
     // limit separate so the existing notification contract remains unchanged.

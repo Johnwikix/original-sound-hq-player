@@ -1,3 +1,27 @@
+## 2026-12-01 恢复音质徽标与播放信息布局
+
+- `TrackBadges`、`MainPage`、`MusicListRowControl` 恢复原有暖橙色、字号和留白。音质徽标最多三个字符，`16b` 等标签的完整规格可悬停查看，也可由屏幕阅读器读出。
+- `DesktopLyricsWindow` 将「显示主窗口」移至任务栏歌词悬停媒体区最左侧。有曲目时悬停或键盘聚焦可展开，无曲目时直接显示媒体区。
+- `PlayingDetailPage` 为着色器背景下的音源规格保留独立行，避免与标题等信息重叠。播放详情与底部播放栏统一音源规格格式和音质徽标。
+- `SettingsDialog` 的输出设备区域只保留设备选择，任务栏 DAC 弹层继续显示实际输出。
+
+## 2026-12-01 任务栏歌词支持显示主窗口
+
+- `DesktopLyricsWindow` 在媒体控件和歌词之间添加「显示主窗口」按钮，复用托盘恢复前台的命令，任务栏歌词锁定或无曲目时也可使用。
+
+## 2026-12-01 优化音质徽标与任务栏音频输出弹层
+
+- `DesktopLyricsWindow` 将音频输出弹层固定为 320 DIP，设备名和实际输出状态可换行，弹层高度随内容调整。
+- `TrackBadges` 使用实底高对比样式并垂直居中标签。在 CD、HQ、DSD 之外，已确认的无损 PCM 按源位深和采样率显示 `16/48` 等标识。
+- `GeneralSettingsControl` 和曲库扫描移除歌词类型标识、对应开关及额外的文件标签读取。自动逐字继续按歌词内容处理。
+
+## 2026-12-01 音频来源、输出与音质徽标
+
+- `MainPage`、`SourceAudioFormat` 在底部播放栏简写文件音源，码率按 kbps、Mbps、Gbps 自动进位。列表与播放栏显示 CD、HQ、DSD 徽标。
+- `GeneralSettingsControl` 在外观设置中提供音质徽标开关。
+- `OutputDeviceService`、`AudioPlayer` 将输出路径、设备和当前实际输出格式显示于音频输出设置。
+- `DesktopLyricsWindow` 在任务栏桌面歌词控制区显示 DAC 入口，可查看当前输出状态。
+
 ## 2026-12-01 常规设置支持选择程序语言
 
 - `GeneralSettingsControl`、`SettingsViewModel`、`Strings` 在「外观」的「程序字体」上方新增「程序语言」，默认选中「系统语言」，也可指定七种界面语言之一，重启后生效。
@@ -883,7 +907,7 @@
 
 ## 2026-11-06 移除无效发布配置并补齐随包许可证全文
 - `WinUIMusicPlayer.csproj`：删除 `<PublishProfile>win-$(Platform).pubxml</PublishProfile>` 并补充原因注释。仓库 `.gitignore` 忽略 `*.pubxml`、csproj 哈希输入注释亦说明 pubxml 不经命令行使用，主工程发布走 MSIX 单项目打包与 `dotnet publish -o`；该属性只持续产生 NETSDK1198 警告且无实际作用。
-- `WinUIMusicPlayer.csproj`：随包分发 `LICENSE`（AGPL-3.0 全文）、`Libraries/FFmpeg/x64/LICENSE.txt`（LGPL-2.1 全文）与 `BUILD_INFO.txt`（源码版本、构建脚本与许可标识），统一 `Link` 到 `Licenses\` 并同时设置 `CopyToOutputDirectory` 与 `CopyToPublishDirectory`，与既有 WavPack/DevWinUI 许可项写法一致；未分发含本地绝对路径的 `BUILD.md`。
+- `WinUIMusicPlayer.csproj`：随包分发 `LICENSE`（AGPL-3.0 全文）、`Libraries/FFmpeg/x64/LICENSE.txt`（LGPL-2.1 全文）与 `BUILD_INFO.txt`（源码版本、构建脚本与许可标识），统一 `Link` 到 `Licenses` 并同时设置 `CopyToOutputDirectory` 与 `CopyToPublishDirectory`，与既有 WavPack/DevWinUI 许可项写法一致；未分发含本地绝对路径的 `BUILD.md`。
 - 兼容性：新增项仅影响输出/发布包内容，不改变构建行为；`PublishProfile` 移除后仍可通过命令行 `-p:PublishProfile=` 显式指定本地 pubxml。
 - 验证：按用户要求未执行构建、回归或 MSIX 打包验证；改动为 csproj 声明级，未触碰源码、Legal 文案与 Player 产物。
 
@@ -2122,7 +2146,7 @@
 
 ## 2026-09-25 协议同意记录迁至文档目录
 
-- `Services/AgreementAcceptanceStore.cs`：`agreement.json` 从本地应用数据目录（MSIX 下被虚拟化重定向，部分用户环境无法读写）迁至 `Documents\OriginalSoundPlayer\Agreement\`，与数据库/设置同根；不回退读取旧位置，升级后存量用户需重新确认一次协议。
+- `Services/AgreementAcceptanceStore.cs`：`agreement.json` 从本地应用数据目录（MSIX 下被虚拟化重定向，部分用户环境无法读写）迁至 `Documents\OriginalSoundPlayer\Agreement`，与数据库/设置同根；不回退读取旧位置，升级后存量用户需重新确认一次协议。
 - `Legal/legal.zh-CN.json`、`Legal/legal.en.json`：隐私文档中的存储位置声明同步更新。
 
 ## 2026-09-25 WebDAV 扫描无可见变更不再整库重建；本地来源行图标对齐
@@ -2245,7 +2269,7 @@
 
 ## 2026-09-22 卷积曲线预设改存用户文档目录
 
-- `Services/CurvePresetService.cs`：`ConvolutionCurves.json` 由 MSIX LocalState 改存 `Documents\OriginalSoundPlayer\Settings\`（与 Settings.json、AudioCorrections.json 同目录），卸载重装/重新部署不再丢失预设；Documents 不可用时回退 LocalState。不做旧位置迁移。
+- `Services/CurvePresetService.cs`：`ConvolutionCurves.json` 由 MSIX LocalState 改存 `Documents\OriginalSoundPlayer\Settings`（与 Settings.json、AudioCorrections.json 同目录），卸载重装/重新部署不再丢失预设；Documents 不可用时回退 LocalState。不做旧位置迁移。
 - `External/AudioPlayer/DSP.md`：同步预设存储位置说明。
 
 ## 2026-09-22 WebDAV 大 DSF 的内存、定位、位流与封面修复

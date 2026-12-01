@@ -1,6 +1,7 @@
 <?xml version="1.0" encoding="utf-8" ?>
 <UserControl
     x:Class="WinUIMusicPlayer.View.Controls.MusicListRowControl"
+    xmlns:local="using:WinUIMusicPlayer.View.Controls"
     xmlns:tools="using:WinUIMusicPlayer.Utils"
     xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
@@ -17,7 +18,7 @@
             <ColumnDefinition Width="3*" />
             <ColumnDefinition Width="{x:Bind TrackColumnWidth(ShowTrackNumbers), Mode=OneWay}" />
             <ColumnDefinition Width="{x:Bind TrackColumnWidth(ShowTrackNumbers), Mode=OneWay}" />
-            <ColumnDefinition Width="0.5*" />
+            <ColumnDefinition Width="0.5*" MinWidth="32" />
             <ColumnDefinition Width="70" />
             <ColumnDefinition Width="Auto" />
             <ColumnDefinition Width="50" />
@@ -139,22 +140,10 @@
             VerticalAlignment="Center"
             Visibility="{x:Bind tools:BindUtils.BoolToVisibilityConverter(ShowTrackNumbers), Mode=OneWay}"
             Text="{x:Bind Music.TrackNumber, Mode=OneWay}" />
-        <Border
+        <local:TrackBadges
             Grid.Column="7"
-            Padding="4,0,4,1"
             HorizontalAlignment="Center"
-            VerticalAlignment="Center"
-            Background="#F7C8AC"
-            CornerRadius="2"
-            Visibility="{x:Bind tools:BindUtils.GetHrMusicVisibility(Music.SampleRate, Music.BitDepth), Mode=OneWay}">
-            <TextBlock
-                HorizontalAlignment="Center"
-                VerticalAlignment="Center"
-                FontSize="9"
-                FontWeight="Bold"
-                Foreground="#F98555"
-                Text="HQ" />
-        </Border>
+            Music="{x:Bind Music, Mode=OneWay}" />
         <TextBlock
             Grid.Column="8"
             Margin="5"

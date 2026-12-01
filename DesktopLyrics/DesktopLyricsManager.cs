@@ -43,7 +43,7 @@ namespace WinUIMusicPlayer.DesktopLyrics
         {
             if (_window is not null) return;
             _window = new DesktopLyricsWindow(ViewModel.Mode);
-            _host = CreateHost(ViewModel.Mode);
+            _host = CreateHost(ViewModel.Mode, _window);
             if (_host is IDesktopLyricsBoundsHost taskbarHost)
                 _window.AttachTaskbarHost(taskbarHost);
             // 必须先显示再应用锁定：对未激活的窗口做 GWL_STYLE 切 Popup / 加 WS_EX_LAYERED
@@ -53,7 +53,7 @@ namespace WinUIMusicPlayer.DesktopLyrics
             _host!.Attach(WinRT.Interop.WindowNative.GetWindowHandle(_window), _window.DispatcherQueue);
         }
 
-        private static IDesktopLyricsHost CreateHost(DesktopLyricsMode mode)
+        private static IDesktopLyricsHost CreateHost(DesktopLyricsMode mode, DesktopLyricsWindow window)
         {
             if (mode == DesktopLyricsMode.Taskbar)
             {
@@ -61,7 +61,8 @@ namespace WinUIMusicPlayer.DesktopLyrics
                 return new TaskbarDesktopLyricsHost(
                     ViewModel.BoundsState,
                     () => ViewModel.IsLocked,
-                    () => appViewModel.DesktopLyricsTaskbarLyricsWidth);
+                    () => appViewModel.DesktopLyricsTaskbarLyricsWidth,
+                    window.DismissTaskbarOutputFlyout);
             }
 
             return new FloatingDesktopLyricsHost();

@@ -1,5 +1,6 @@
 using System.Runtime.InteropServices;
 using AudioPlayer.Playback;
+using BassPlayerIpc.Shared;
 
 namespace AudioPlayer.Interop;
 
@@ -46,6 +47,8 @@ internal sealed unsafe class WasapiOutput : IAudioOutput, IDisposable
     private int _pipelineFrames;
     private uint _channels;
     private int _endpointKind; // 端点格式类别
+    private OutputStreamFormat _streamFormat;
+    private OutputStreamFormat _mixFormat;
     private volatile IRenderSource _source = null!; // 换曲复用会被引擎线程原子替换；渲染块每次只认一份快照
     private double[] _pcmScratch = [];
     private uint[] _dopScratch = [];
@@ -55,6 +58,8 @@ internal sealed unsafe class WasapiOutput : IAudioOutput, IDisposable
     public int LatencyMs { get; private set; }
 
     public string? DeviceId { get; private set; }
+
+    public ConfirmedAudioOutput? ConfirmedOutput { get; private set; }
 
     public bool FollowsDefaultDevice { get; private set; }
 
@@ -173,7 +178,20 @@ internal sealed unsafe class WasapiOutput : IAudioOutput, IDisposable
             for (int i = 0; i < 75; i++)
             {
                 Thread.Sleep(20);
-                if (Volatile.Read(ref _renderCycles) >= 2) { LastError = 0; return true; }
+                if (Volatile.Read(ref _renderCycles) >= 2)
+                {
+                    var transport = source.Kind switch
+                    {
+                        RenderKind.Pcm => OutputTransport.Pcm,
+                        RenderKind.Dop => OutputTransport.Dop,
+                        RenderKind.Eac3 => OutputTransport.Eac3,
+                        _ => OutputTransport.None
+                    };
+                    ConfirmedOutput = new(WasapiDeviceList.GetFriendlyNameRaw(_devicePtr), transport,
+                        _streamFormat, _mixFormat, source.Kind == RenderKind.Dop ? source.SampleRate * 16 : 0, _pushMode);
+                    LastError = 0;
+                    return true;
+                }
             }
             Console.WriteLine("[wasapi] 起播后无渲染周期（驱动未消费该格式）→ 按失败处理");
             return false;
@@ -252,6 +270,13 @@ internal sealed unsafe class WasapiOutput : IAudioOutput, IDisposable
             if (gbr0 != 0) { Console.WriteLine($"[wasapi] GetBufferSize hr=0x{gbr0:X8}"); return false; }
             _endpointKind = FormatKind.Float32;
             _channels = (uint)source.Channels;
+            _streamFormat = ReadFormat(&direct.Format);
+            var mixFormat = _client.GetMixFormat();
+            if (mixFormat != null)
+            {
+                try { _mixFormat = ReadFormat(mixFormat); }
+                finally { Win32.CoTaskMemFree((IntPtr)mixFormat); }
+            }
             Console.WriteLine($"[wasapi] shared autoconvert rate={source.SampleRate} ch={source.Channels} buffer={_bufferFrames}");
             return true;
         }
@@ -260,10 +285,8 @@ internal sealed unsafe class WasapiOutput : IAudioOutput, IDisposable
 
         // ② 回退：端点混音格式精确初始化（只接受混音格式的虚拟声卡）。源格式与混音不一致时
         //    无法直接用（会变速变声），告知引擎按混音格式重建会话后重试
-        void** vtbl = *(void***)_clientPtr;
-        var getMix = (delegate* unmanaged[Stdcall]<IntPtr, WAVEFORMATEX**, int>)vtbl[8];
-        WAVEFORMATEX* mix = null;
-        if (getMix(_clientPtr, &mix) != 0 || mix == null)
+        WAVEFORMATEX* mix = _client!.GetMixFormat();
+        if (mix == null)
         {
             Console.WriteLine("[wasapi] GetMixFormat failed");
             return false;
@@ -301,6 +324,7 @@ internal sealed unsafe class WasapiOutput : IAudioOutput, IDisposable
                 _ => FormatKind.Pcm32,
             };
         _channels = mix->nChannels;
+        _streamFormat = _mixFormat = ReadFormat(mix);
         int mix2Rate = (int)mix->nSamplesPerSec;
         Win32.CoTaskMemFree((IntPtr)mix);
 
@@ -312,6 +336,30 @@ internal sealed unsafe class WasapiOutput : IAudioOutput, IDisposable
         }
         Console.WriteLine($"[wasapi] shared mix-initialized rate={_source.SampleRate} endpoint-rate={mix2Rate} buffer={_bufferFrames} kind={_endpointKind} ch={_channels}");
         return true;
+    }
+
+    private static OutputStreamFormat ReadFormat(WAVEFORMATEX* format)
+    {
+        ReadSampleEncoding(format, out var encoding, out ushort validBits);
+        return new((int)format->nSamplesPerSec, format->nChannels,
+            (byte)Math.Min(validBits, byte.MaxValue), (byte)Math.Min(format->wBitsPerSample, byte.MaxValue), encoding);
+    }
+
+    private static void ReadSampleEncoding(WAVEFORMATEX* format, out OutputSampleEncoding encoding, out ushort validBits)
+    {
+        validBits = format->wBitsPerSample;
+        encoding = format->wFormatTag switch
+        {
+            WaveFormatTags.WAVE_FORMAT_PCM => OutputSampleEncoding.Integer,
+            WaveFormatTags.WAVE_FORMAT_IEEE_FLOAT => OutputSampleEncoding.Float,
+            _ => OutputSampleEncoding.Unknown
+        };
+        if (format->wFormatTag != WaveFormatTags.WAVE_FORMAT_EXTENSIBLE || format->cbSize < 22) return;
+        var extensible = (WAVEFORMATEXTENSIBLE*)format;
+        encoding = extensible->SubFormat == SubFormats.Pcm ? OutputSampleEncoding.Integer
+            : extensible->SubFormat == SubFormats.IeeeFloat ? OutputSampleEncoding.Float : OutputSampleEncoding.Unknown;
+        validBits = encoding == OutputSampleEncoding.Unknown || extensible->wValidBitsPerSample > validBits
+            ? (ushort)0 : extensible->wValidBitsPerSample;
     }
 
     /// <summary>共享模式：直接用原生 GetMixFormat 指针初始化（驱动持有期间指针有效）。</summary>
@@ -356,6 +404,7 @@ internal sealed unsafe class WasapiOutput : IAudioOutput, IDisposable
             {
                 _endpointKind = kind;
                 _channels = (uint)source.Channels;
+                _streamFormat = ReadFormat(&format.Format);
                 Console.WriteLine($"[wasapi] exclusive format={kind} rate={source.SampleRate} buffer={_bufferFrames}");
                 return true;
             }
@@ -382,6 +431,7 @@ internal sealed unsafe class WasapiOutput : IAudioOutput, IDisposable
             {
                 _endpointKind = FormatKind.Pcm16; // 仅用于载波存储；FillEndpoint 跳过 PCM 转换。
                 _channels = 2;
+                _streamFormat = ReadFormat(&format.FormatExt.Format);
                 Console.WriteLine($"[wasapi] experimental E-AC-3 HDMI passthrough Atmos={source.IsAtmos} buffer={_bufferFrames}");
                 return true;
             }

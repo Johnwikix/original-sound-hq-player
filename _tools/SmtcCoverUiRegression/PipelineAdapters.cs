@@ -21,6 +21,8 @@ namespace WinUIMusicPlayer.Model
         public string Author => "artist";
         public string Album => "album";
         public string Extension => ".flac";
+        public string CodecId => "FLAC";
+        public int EncodingKind => 1;
         public bool IsRemote { get; init; }
         public int SampleRate => 44100;
         public int BitDepth => 16;
@@ -108,7 +110,7 @@ namespace WinUIMusicPlayer.State
             current = value;
             PropertyChanged?.Invoke(this, new(property));
         }
-        public string MusicInfo { get; set; } = "";
+        public string SourceMusicInfo { get; set => Publish(ref field, value); } = "";
     }
 }
 namespace WinUIMusicPlayer.Services

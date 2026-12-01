@@ -3468,4 +3468,67 @@ SHA-256: {5}
   <data name="RemoteSyncPendingPublishHelp" xml:space="preserve">
     <value>Проверьте ожидающую загрузку в списке проблем синхронизации или свяжите плейлист с уже существующим на сервере.</value>
   </data>
+  <data name="OutputDeviceLabel" xml:space="preserve">
+    <value>Устройство вывода</value>
+  </data>
+  <data name="OutputActualStatus" xml:space="preserve">
+    <value>Фактический вывод: {0}</value>
+  </data>
+  <data name="OutputWaiting" xml:space="preserve">
+    <value>Ожидание воспроизведения</value>
+  </data>
+  <data name="OutputDeviceNameUnavailable" xml:space="preserve">
+    <value>Имя устройства недоступно</value>
+  </data>
+  <data name="OutputFormatUnavailable" xml:space="preserve">
+    <value>Формат недоступен</value>
+  </data>
+  <data name="OutputWasapiExclusive" xml:space="preserve">
+    <value>Монопольный WASAPI</value>
+  </data>
+  <data name="OutputMixFormat" xml:space="preserve">
+    <value>Микшер {0}</value>
+  </data>
+  <data name="OutputSubmittedFormat" xml:space="preserve">
+    <value>Поток {0}</value>
+  </data>
+  <data name="OutputCarrier" xml:space="preserve">
+    <value>Несущая {0}</value>
+  </data>
+  <data name="OutputBitDepth" xml:space="preserve">
+    <value>{0} бит</value>
+  </data>
+  <data name="OutputFloatBitDepth" xml:space="preserve">
+    <value>{0} бит с плавающей запятой</value>
+  </data>
+  <data name="OutputContainerBitDepth" xml:space="preserve">
+    <value>{0} в контейнере {1} бит</value>
+  </data>
+  <data name="OutputChannels" xml:space="preserve">
+    <value>{0} кан.</value>
+  </data>
+  <data name="ShowAudioQualityBadges" xml:space="preserve">
+    <value>Значки качества звука</value>
+  </data>
+  <data name="AudioQualityBadgeCd" xml:space="preserve">
+    <value>Качество CD</value>
+  </data>
+  <data name="AudioQualityBadgeHq" xml:space="preserve">
+    <value>Аудио высокого разрешения</value>
+  </data>
+  <data name="AudioQualityBadgeDsd" xml:space="preserve">
+    <value>Аудио DSD</value>
+  </data>
+  <data name="AudioQualityBadgePcm" xml:space="preserve">
+    <value>Аудио без потерь: {0} бит / {1} кГц</value>
+  </data>
+  <data name="OutputDisconnectedDevice" xml:space="preserve">
+    <value>{0} (отключено)</value>
+  </data>
+  <data name="TaskbarShowMainWindow" xml:space="preserve">
+    <value>Показать главное окно</value>
+  </data>
+  <data name="TaskbarPlaybackControls" xml:space="preserve">
+    <value>Управление воспроизведением</value>
+  </data>
 </root>

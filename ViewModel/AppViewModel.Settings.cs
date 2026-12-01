@@ -29,7 +29,6 @@ namespace WinUIMusicPlayer.ViewModel
 {
     public partial class AppViewModel
     {
-        public bool IsRealDevceChange { get => State.Output.IsRealDeviceChange; set => State.Output.IsRealDeviceChange = value; }
         public WinUIMusicPlayer.State.PlaybackSpectrumPreferencesState PlaybackSpectrum => State.Preferences.Appearance.PlaybackSpectrum;
         public bool EnableLightWave { get => State.Preferences.EnableLightWave; set => State.Preferences.EnableLightWave = value; }
         public AnimatedWin2dControls.Impressionist.PaletteAlgorithm PaletteAlgorithm { get => State.Preferences.PaletteAlgorithm; set => State.Preferences.PaletteAlgorithm = value; }
@@ -82,8 +81,17 @@ namespace WinUIMusicPlayer.ViewModel
 
         public string DefaultPlayListComboBoxTag { get => State.Preferences.DefaultPlayListComboBoxTag; set => State.Preferences.DefaultPlayListComboBoxTag = value; }
 
-        public ObservableCollection<BassOutputDevice> BassOutputDevices { get => State.Output.BassOutputDevices; set => State.Output.BassOutputDevices = value; }
-        public BassOutputDevice SelectedDevice { get => State.Output.SelectedDevice; set => State.Output.SelectedDevice = value; }
+        public ObservableCollection<BassOutputDevice> BassOutputDevices => State.Output.BassOutputDevices;
+        public BassOutputDevice SelectedDevice
+        {
+            get => State.Output.SelectedDevice;
+            set
+            {
+                if (!State.Output.IsApplyingDeviceLists && value is { IsAvailable: true } && BassOutputDevices.Contains(value))
+                    State.Output.SelectedDevice = value;
+            }
+        }
+        public string ActualOutputText => State.Output.ActualOutputText;
 
         public string BackdropType { get => State.Preferences.BackdropType; set => State.Preferences.BackdropType = value; }
 
@@ -208,6 +216,7 @@ namespace WinUIMusicPlayer.ViewModel
                 : PlayingDetailAlignment;
 
         public bool IsMusicInfoVisible { get => State.Preferences.IsMusicInfoVisible; set => State.Preferences.IsMusicInfoVisible = value; }
+        public bool ShowAudioQualityBadges { get => State.Preferences.ShowAudioQualityBadges; set => State.Preferences.ShowAudioQualityBadges = value; }
 
         public bool IsGlobalFontSizeEnabled { get => State.Preferences.IsGlobalFontSizeEnabled; set => State.Preferences.IsGlobalFontSizeEnabled = value; }
 
@@ -345,7 +354,8 @@ namespace WinUIMusicPlayer.ViewModel
 
         ];
 
-        public Task GetWasapiDeviceAsync() => App.Services.GetRequiredService<OutputDeviceService>().RefreshAsync();
+        public Task GetWasapiDeviceAsync(bool restoreSavedDevice = false) =>
+            App.Services.GetRequiredService<OutputDeviceService>().RefreshAsync(restoreSavedDevice);
 
         public IRelayCommand<string> BackdropTypeChangedCommand => App.Services.GetRequiredService<SettingsActions>().BackdropTypeChangedCommand;
         public IRelayCommand<string> ThemeTypeChangedCommand => App.Services.GetRequiredService<SettingsActions>().ThemeTypeChangedCommand;
