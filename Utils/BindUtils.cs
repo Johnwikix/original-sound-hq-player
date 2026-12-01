@@ -40,7 +40,7 @@ namespace WinUIMusicPlayer.Utils
         public static Visibility EmptyCollectionVisibility(int count) => count == 0 ? Visibility.Visible : Visibility.Collapsed;
 
         public static double GetHrMusicFontSize(double baseFontSize)
-            => baseFontSize * 0.7;
+            => double.IsFinite(baseFontSize) ? Math.Max(1, baseFontSize * 0.7 - 1) : 1;
 
         /// <summary>底栏封面边长：基准 80 × 系统文本缩放因子（文本放大时封面同步撑大）。</summary>
         public static double GetAlbumCoverSize(double textScaleFactor)

@@ -1,3 +1,9 @@
+## 2026-12-01 缩小音质徽标并修复 WAV 位深显示
+
+- `TrackBadges`、`MainPage`、`BindUtils` 将曲目列表、底部播放栏和播放详情的音质徽标字号各缩小 1 DIP。
+- `SourceAudioFormat` 在 CD、HQ、DSD 之外优先简写三字符内的整数采样率，例如 16 位 / 48 kHz 无损 FLAC 显示 `48k`。其余沿用位深短标。
+- `WaveSourceFormat`、`ToolUtils`、`MusicDatabaseService.WaveMetadata` 根据 WAV 文件头读取编码和有效位深。播放缺少明确编码信息的旧本地曲目时补读源文件。
+
 ## 2026-12-01 恢复音质徽标与播放信息布局
 
 - `TrackBadges`、`MainPage`、`MusicListRowControl` 恢复原有暖橙色、字号和留白。音质徽标最多三个字符，`16b` 等标签的完整规格可悬停查看，也可由屏幕阅读器读出。

@@ -251,7 +251,7 @@
                                     TextTrimming="CharacterEllipsis" />
                                 <trackControls:TrackBadges
                                     Grid.Column="1"
-                                    FontSize="8"
+                                    FontSize="7"
                                     Music="{x:Bind ViewModel.AppViewModel.DisplayedPlaybackMusic, Mode=OneWay}" />
                                 <FontIcon
                                     x:Name="RemoteSourceIcon"

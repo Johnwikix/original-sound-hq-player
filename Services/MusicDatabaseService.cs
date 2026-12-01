@@ -60,10 +60,14 @@ namespace WinUIMusicPlayer.Services
 
         private readonly WinUIMusicPlayer.Services.Lyrics.LyricsParser _lyricsParser;
 
-        public MusicDatabaseService(ILogger<MusicDatabaseService> logger, WinUIMusicPlayer.Services.Lyrics.LyricsParser lyricsParser)
+        private readonly ApplicationTasks _applicationTasks;
+
+        public MusicDatabaseService(ILogger<MusicDatabaseService> logger, WinUIMusicPlayer.Services.Lyrics.LyricsParser lyricsParser,
+            ApplicationTasks applicationTasks)
         {
             _logger = logger;
             _lyricsParser = lyricsParser;
+            _applicationTasks = applicationTasks;
         }
 
         public async Task<LyricsDocument> GetLyricsDocumentAsync(Music music, CancellationToken token = default)

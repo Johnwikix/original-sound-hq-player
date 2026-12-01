@@ -58,6 +58,8 @@ internal static class SourceAudioFormat
         if (sampleRate <= 0 || bitDepth <= 0 || !IsLossless(format, codec, encodingKind)) return "";
         if (sampleRate >= 48000 && bitDepth >= 24) return "HQ";
         if (sampleRate == 44100 && bitDepth == 16 && channels == 2) return "CD";
+        if (sampleRate % 1000 == 0 && sampleRate <= 99000)
+            return string.Create(CultureInfo.InvariantCulture, $"{sampleRate / 1000}k");
         return bitDepth < 100 ? string.Create(CultureInfo.InvariantCulture, $"{bitDepth}b") : "PCM";
     }
 
@@ -88,6 +90,8 @@ internal static class SourceAudioFormat
 
     private static bool IsLossless(ReadOnlySpan<char> extension, ReadOnlySpan<char> codec, int encodingKind)
     {
+        // Older WAV metadata can label any RIFF codec as lossless and store the container width.
+        if (WaveSourceFormat.IsWave(extension)) return WaveSourceFormat.IsLinearPcm(codec);
         if (encodingKind != 0) return encodingKind == 1;
         // Legacy rows can lack a codec. File types like WAV, AIFF and M4A can carry lossy audio.
         return codec.StartsWith("PCM_", StringComparison.OrdinalIgnoreCase)

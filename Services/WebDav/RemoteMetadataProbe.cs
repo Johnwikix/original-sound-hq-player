@@ -48,6 +48,8 @@ public static unsafe class RemoteMetadataProbe
     {
         // FLAC 的 libavformat 路径会读出完整内嵌封面；ATL.Track 的图片是按需加载的。
         if (extension.Equals(".flac", StringComparison.OrdinalIgnoreCase)) return ReadFlacMetadata(input, token);
+        bool isWave = Utils.WaveSourceFormat.IsWave(extension);
+        var wave = isWave ? Utils.WaveSourceFormat.Read(input) : null;
         var state = new ReadState(input, token);
         var handle = GCHandle.Alloc(state);
         AVFormatContext* format = null;
@@ -96,14 +98,15 @@ public static unsafe class RemoteMetadataProbe
             // Music metadata and the rest of the app use the actual one-bit DSD rate.
             int sampleRate = isDsd && parameters->sample_rate > 0 && parameters->sample_rate <= int.MaxValue / 8
                 ? parameters->sample_rate * 8 : parameters->sample_rate;
-            int bits = isDsd ? 1 : parameters->bits_per_raw_sample > 0
+            int bits = isWave ? wave?.BitDepth ?? 0 : isDsd ? 1 : parameters->bits_per_raw_sample > 0
                 ? parameters->bits_per_raw_sample : ffmpeg.av_get_bits_per_sample(parameters->codec_id);
             return new(Field("title"), Field("artist"), Field("album"), Number(Field("track")), Number(Field("disc")),
-                Number(Field("date")), sampleRate, parameters->ch_layout.nb_channels, bits,
+                Number(Field("date")), wave?.SampleRate ?? sampleRate, wave?.Channels ?? parameters->ch_layout.nb_channels, bits,
                 (int)Math.Clamp((format->bit_rate > 0 ? format->bit_rate : parameters->bit_rate) / 1000, 0, int.MaxValue), duration,
                 // 使用 libavformat 已提供的统一键，不按容器猜测别名或补读扩展标签。
                 new(Field("album_artist"), Field("genre"), Field("composer"), Field("lyricist"), Field("conductor"), Field("catalognumber")),
-                parameters->codec_id.ToString(), EncodingKind(parameters->codec_id));
+                wave?.CodecId ?? parameters->codec_id.ToString(),
+                isWave ? wave?.EncodingKind ?? 0 : EncodingKind(parameters->codec_id));
         }
         finally
         {
