@@ -2549,6 +2549,15 @@ SHA-256: {5}
   <data name="LastFmHistoryResult" xml:space="preserve"><value>Kuyruğa alınan: {0}; içe aktarma gününe atanan: {5}; zaten mevcut: {1}; 14 günden eski ve hariç tutulan: {2}; uygun olmayan veya eksik: {3}; ertelenen: {4} (eski sürümdeki eşleştirmesi belirsiz ve doğrulama gereken {6} kayıt dahil).</value></data>
   <data name="LastFmIncludeOlderHistory" xml:space="preserve"><value>Eski geçmişi içe aktarma tarihiyle gönder</value></data>
   <data name="LastFmIncludeOlderHistoryHelp" xml:space="preserve"><value>Varsayılan olarak kapalıdır. Eski dinlemeler Last.fm istatistiklerinde içe aktarma gününe sayılır; özgün yerel zamanlar korunur. Yalnızca elle geçmiş aktarımı için geçerlidir.</value></data>
+  <data name="ApplicationLanguage" xml:space="preserve">
+    <value>Uygulama dili</value>
+  </data>
+  <data name="ApplicationLanguageRestart" xml:space="preserve">
+    <value>Dil değişikliğini uygulamak için uygulamayı yeniden başlatın.</value>
+  </data>
+  <data name="SystemLanguage" xml:space="preserve">
+    <value>Sistem dili</value>
+  </data>
   <data name="ApplicationFont" xml:space="preserve">
     <value>Uygulama yazı tipi</value>
   </data>

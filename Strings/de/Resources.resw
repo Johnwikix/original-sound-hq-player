@@ -2549,6 +2549,15 @@ SHA-256: {5}
   <data name="LastFmHistoryResult" xml:space="preserve"><value>Eingereiht: {0}; auf den Importtag datiert: {5}; bereits vorhanden: {1}; älter als 14 Tage und ausgeschlossen: {2}; ungeeignet oder unvollständig: {3}; zurückgestellt: {4} (davon {6} mit unklarer Zuordnung aus älteren Versionen zur Prüfung).</value></data>
   <data name="LastFmIncludeOlderHistory" xml:space="preserve"><value>Älteren Verlauf mit dem Importdatum senden</value></data>
   <data name="LastFmIncludeOlderHistoryHelp" xml:space="preserve"><value>Standardmäßig aus. Ältere Wiedergaben zählen bei Last.fm zum Importtag; die ursprünglichen lokalen Zeiten bleiben erhalten. Gilt nur für den manuellen Verlaufimport.</value></data>
+  <data name="ApplicationLanguage" xml:space="preserve">
+    <value>Programmsprache</value>
+  </data>
+  <data name="ApplicationLanguageRestart" xml:space="preserve">
+    <value>Sprachänderungen werden nach einem Neustart der App wirksam.</value>
+  </data>
+  <data name="SystemLanguage" xml:space="preserve">
+    <value>Systemsprache</value>
+  </data>
   <data name="ApplicationFont" xml:space="preserve">
     <value>Programmschriftart</value>
   </data>

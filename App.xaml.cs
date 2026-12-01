@@ -226,6 +226,14 @@ namespace WinUIMusicPlayer
             GCSettings.LatencyMode = GCLatencyMode.Interactive;
             // 崩溃诊断要先于任何可能失败的初始化：配置 createdump 本地转储兜底，供崩溃时由运行时拉起。
             CrashReportingService.Initialize(LogDirectory);
+            // 语言偏好必须先于 XAML 字典和 ResourceLoader 初始化。
+            string language = ApplicationLanguagePreference.Resolve(
+                ApplicationLanguagePreference.ReadIndex(), GlobalizationPreferences.Languages);
+            Microsoft.Windows.Globalization.ApplicationLanguages.PrimaryLanguageOverride = language;
+            var uiCulture = CultureInfo.GetCultureInfo(language);
+            CultureInfo.DefaultThreadCurrentUICulture = uiCulture;
+            CultureInfo.CurrentUICulture = uiCulture;
+            AppData.SystemLanguage = uiCulture.TwoLetterISOLanguageName;
             this.InitializeComponent();
             Services = _host.Services;
             _logger = Services.GetRequiredService<ILogger<App>>();
@@ -236,57 +244,6 @@ namespace WinUIMusicPlayer
             //AppDomain.CurrentDomain.FirstChanceException += CurrentDomain_FirstChanceException;
             TaskScheduler.UnobservedTaskException += TaskScheduler_UnobservedTaskException;
             _logger.LogInformation("应用程序初始化开始");
-            var systemLanguages = GlobalizationPreferences.Languages;
-            if (systemLanguages[0].StartsWith("zh"))
-            {
-                Windows.Globalization.ApplicationLanguages.PrimaryLanguageOverride = "zh-CN";
-                AppData.SystemLanguage = "zh";
-            }
-            else if (systemLanguages[0].StartsWith("es"))
-            {
-                Windows.Globalization.ApplicationLanguages.PrimaryLanguageOverride = "es";
-                AppData.SystemLanguage = "es";
-            }
-            else if (systemLanguages[0].StartsWith("ja"))
-            {
-                Windows.Globalization.ApplicationLanguages.PrimaryLanguageOverride = "ja";
-                AppData.SystemLanguage = "ja";
-            }
-            else if (systemLanguages[0].StartsWith("ru"))
-            {
-                Windows.Globalization.ApplicationLanguages.PrimaryLanguageOverride = "ru";
-                AppData.SystemLanguage = "ru";
-            }
-            else if (systemLanguages[0].StartsWith("de"))
-            {
-                Windows.Globalization.ApplicationLanguages.PrimaryLanguageOverride = "de";
-                AppData.SystemLanguage = "de";
-            }
-            else if (systemLanguages[0].StartsWith("tr"))
-            {
-                Windows.Globalization.ApplicationLanguages.PrimaryLanguageOverride = "tr";
-                AppData.SystemLanguage = "tr";
-            }
-            else
-            {
-                Windows.Globalization.ApplicationLanguages.PrimaryLanguageOverride = "en";
-                AppData.SystemLanguage = "en";
-            }
-            //Windows.Globalization.ApplicationLanguages.PrimaryLanguageOverride = "tr";
-            //AppData.SystemLanguage = "tr";
-            // PrimaryLanguageOverride 只影响 WinRT 资源解析；.NET 的 CurrentUICulture 仍跟随系统 UI 语言，
-            // 会让统计页星期/月份等 .NET 格式化文本与应用语言不一致。此处取最终生效的应用语言，
-            // 同步线程 UI 文化；必须放在所有 PrimaryLanguageOverride 赋值之后。
-            try
-            {
-                var appUiCulture = new CultureInfo(Windows.Globalization.ApplicationLanguages.Languages[0]);
-                CultureInfo.DefaultThreadCurrentUICulture = appUiCulture;
-                CultureInfo.CurrentUICulture = appUiCulture;
-            }
-            catch (CultureNotFoundException)
-            {
-                // 应用语言标签映射不到 .NET 文化时保持系统默认
-            }
         }
 
         private void App_UnhandledException(object sender, Microsoft.UI.Xaml.UnhandledExceptionEventArgs e)

@@ -1,3 +1,8 @@
+## 2026-12-01 常规设置支持选择程序语言
+
+- `GeneralSettingsControl`、`SettingsViewModel`、`Strings` 在「外观」的「程序字体」上方新增「程序语言」，默认选中「系统语言」，也可指定七种界面语言之一，重启后生效。
+- `App.xaml.cs`、`ApplicationLanguagePreference` 在加载界面资源前按 Windows 首选语言顺序匹配，全部未命中时使用英语。
+
 ## 2026-12-01 本地与网络曲目混播过渡
 
 - `PlaybackCoordinator`、`RemotePlaybackService` 将 WebDAV、Jellyfin、Navidrome 和飞牛音乐曲目接入无缝播放与淡入淡出，支持自然切歌及手动下一首。
