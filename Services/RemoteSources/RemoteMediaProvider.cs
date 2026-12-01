@@ -81,6 +81,9 @@ internal sealed class RemoteMediaHttp : IDisposable
     {
         AllowAutoRedirect = false,
         UseCookies = false,
+        // A server that ignores a range probe can return the full body. Disposal must release the request
+        // without background draining, so it does not continue downloading outside the response's lease.
+        MaxResponseDrainSize = 0,
         ConnectTimeout = TimeSpan.FromSeconds(8),
         PooledConnectionLifetime = TimeSpan.FromMinutes(5)
     }) { Timeout = Timeout.InfiniteTimeSpan };

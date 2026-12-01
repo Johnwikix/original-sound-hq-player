@@ -1,3 +1,11 @@
+## 2026-12-01 本地与网络曲目混播过渡
+
+- `PlaybackCoordinator`、`RemotePlaybackService` 将 WebDAV、Jellyfin、Navidrome 和飞牛音乐曲目接入无缝播放与淡入淡出，支持自然切歌及手动下一首。
+- `PlaybackCoordinator`、`BassPlayerCommandService` 连点下一首按队列出现项推进。取消新切歌时恢复已接管的曲目，提前到达的短曲结束通知在交接确认后处理一次。
+- `RemotePlaybackService`、`WebDavPlaybackBridge` 限制候播连接并及时中断取消的网络读取与 Range 探针。退出前等待在途候播和旧会话释放。
+- `AudioPlayer` 限制候播缓冲，交接时立即继续解码，避免控制线程延迟造成静音。候播未及时就绪时，按既有流程切歌。
+- `RemoteResourceVersion` 识别 WebDAV 目录与下载响应中同一 ETag 的引号差异，保持版本校验和缓存兼容。
+
 ## 2026-12-01 精简媒体服务同步设置
 
 - `RemoteSyncViewModel`、`Strings` 精简「启用同步」和「同步状态」卡片，保留同步功能说明和当前状态。

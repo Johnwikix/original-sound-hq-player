@@ -22,11 +22,22 @@ public sealed class WebDavPlaybackBridge : IAsyncDisposable
     private readonly string _path = "/" + Guid.NewGuid().ToString("N") + "/audio";
     private Task _accept = Task.CompletedTask;
     private bool _disposed;
+    private volatile int _maxRequests;
     public string Location { get; private set; } = "";
     public bool CanSeek => _session.CanSeek;
     public string? Error { get; private set; }
     public WebDavReadFailure? SourceFailure => _session.Failure;
-    public WebDavPlaybackBridge(RemoteReadSession session) => _session = session;
+    public WebDavPlaybackBridge(RemoteReadSession session, bool speculative = false)
+    {
+        _session = session;
+        _maxRequests = speculative ? 2 : 4;
+    }
+
+    internal void Promote()
+    {
+        _maxRequests = 4;
+        _session.Promote();
+    }
     public void Start()
     {
         _listener.Start(4);
@@ -43,7 +54,7 @@ public sealed class WebDavPlaybackBridge : IAsyncDisposable
                 var client = await _listener.AcceptTcpClientAsync(_stop.Token).ConfigureAwait(false);
                 lock (_gate)
                 {
-                    if (_requests.Count >= 4) { client.Dispose(); continue; }
+                    if (_requests.Count >= _maxRequests) { client.Dispose(); continue; }
                     var task = Task.Run(() => HandleAsync(client));
                     _requests.Add(task);
                     _ = ObserveAsync(task);
@@ -57,6 +68,7 @@ public sealed class WebDavPlaybackBridge : IAsyncDisposable
     private async Task ObserveAsync(Task task)
     {
         try { await task.ConfigureAwait(false); }
+        catch (Exception) { if (!_stop.IsCancellationRequested) Error = "PlaybackFailed"; }
         finally { lock (_gate) _requests.Remove(task); }
     }
     private async Task HandleAsync(TcpClient client)
@@ -164,11 +176,17 @@ public sealed class WebDavPlaybackBridge : IAsyncDisposable
         _disposed = true;
         _stop.Cancel();
         _listener.Stop();
-        await _accept.ConfigureAwait(false);
-        Task[] requests;
-        lock (_gate) { requests = new Task[_requests.Count]; _requests.CopyTo(requests); }
-        await Task.WhenAll(requests).ConfigureAwait(false);
-        await _session.DisposeAsync().ConfigureAwait(false);
-        _stop.Dispose();
+        try { await _accept.ConfigureAwait(false); }
+        finally
+        {
+            Task requests;
+            lock (_gate) requests = Task.WhenAll(_requests);
+            try { await requests.ConfigureAwait(false); }
+            finally
+            {
+                try { await _session.DisposeAsync().ConfigureAwait(false); }
+                finally { _stop.Dispose(); }
+            }
+        }
     }
 }

@@ -87,7 +87,7 @@ internal static unsafe partial class Program
         }));
     }
 
-    private static void WithAsioOutput(Action<AsioOutput, PlaybackEngine> test)
+    private static void WithAsioOutput(Action<AsioOutput, PlaybackEngine> test, bool initializeStreaming = true)
     {
         using var native = new NativeObject(24);
         native.Table[2] = (void*)(delegate* unmanaged[Stdcall]<IntPtr, uint>)&Release;
@@ -95,7 +95,7 @@ internal static unsafe partial class Program
         native.Table[19] = (void*)(delegate* unmanaged[Stdcall]<IntPtr, AsioBufferInfo*, int, int, AsioCallbacks*, int>)&CaptureAsioCallbacks;
         native.Table[20] = (void*)(delegate* unmanaged[Stdcall]<IntPtr, int>)&DisposeAsioBuffers;
         var driver = (AsioDriver)Activator.CreateInstance(typeof(AsioDriver), Private, null, [native.Pointer], null)!;
-        var engine = Engine("ASIO");
+        var engine = Engine("ASIO", initializeStreaming);
         using var source = Source(engine, RenderKind.Pcm);
         using var output = new AsioOutput();
         Set(output, "_driver", driver);

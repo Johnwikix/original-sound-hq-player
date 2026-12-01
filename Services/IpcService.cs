@@ -3,6 +3,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using System;
 using System.Buffers;
+using System.Buffers.Binary;
 using System.Collections.Generic;
 using System.Threading;
 using System.Threading.Tasks;
@@ -20,8 +21,8 @@ namespace WinUIMusicPlayer.Services
         private PipeStateClient? _stateClient;
         private long _nextSeekId;
         private long _progressSequence;
-        private Func<ProgressSnapshot?>? _remoteProgress;
-        public void AttachRemoteProgress(Func<ProgressSnapshot?> source) => _remoteProgress = source;
+        private Func<ProgressSnapshot, ProgressSnapshot?>? _remoteProgress;
+        internal void AttachRemoteProgress(Func<ProgressSnapshot, ProgressSnapshot?> source) => _remoteProgress = source;
         private readonly object _seekPublishGate = new();
         private DspStateSnapshot? _dspSnapshot;
         private FftSnapshot? _fftSnapshot;
@@ -595,12 +596,18 @@ namespace WinUIMusicPlayer.Services
 
         public bool TryGetProgressSnapshot(out ProgressSnapshot snapshot)
         {
-            snapshot = default;
-            var remote = _remoteProgress?.Invoke();
+            bool hasEngineProgress = TryGetEngineProgressSnapshot(out snapshot);
+            var remote = _remoteProgress?.Invoke(snapshot);
             if (remote is not null) snapshot = remote.Value;
-            else if (_stateClient?.TryGetProgress(out snapshot) != true) return false;
+            else if (!hasEngineProgress) return false;
             snapshot = snapshot with { Revision = Interlocked.Increment(ref _progressSequence) };
             return true;
+        }
+
+        internal bool TryGetEngineProgressSnapshot(out ProgressSnapshot snapshot)
+        {
+            snapshot = default;
+            return _stateClient?.TryGetProgress(out snapshot) == true;
         }
 
         public void SetPosition(long positionMs)
@@ -678,12 +685,26 @@ namespace WinUIMusicPlayer.Services
         /// can still show a track that was already audible before cancellation reached the engine.</summary>
         public async Task<(long Token, long Epoch)> CancelQueuedNextAsync()
         {
-            byte[] reply = new byte[16];
-            var (type, length) = await SendWithResponseAsync(CommandId.QueueNext, CancelQueuedNextPayload, reply);
-            if (type != MessageTypeId.Success || length != reply.Length)
-                throw new InvalidOperationException("Next-track cancellation was not confirmed.");
-            return (System.Buffers.Binary.BinaryPrimitives.ReadInt64LittleEndian(reply),
-                System.Buffers.Binary.BinaryPrimitives.ReadInt64LittleEndian(reply.AsSpan(8)));
+            var receipt = await CancelQueuedNextCoreAsync(CancelQueuedNextPayload);
+            return (receipt.Token, receipt.Epoch);
+        }
+
+        internal Task<(long Token, long Epoch, long PositionMs)> CancelQueuedNextAsync(long epoch, long token)
+            => CancelQueuedNextCoreAsync(new GaplessRequest(epoch, token, "").Write());
+
+        private async Task<(long Token, long Epoch, long PositionMs)> CancelQueuedNextCoreAsync(byte[] payload)
+        {
+            byte[] reply = ArrayPool<byte>.Shared.Rent(24);
+            try
+            {
+                var (type, length) = await SendWithResponseAsync(CommandId.QueueNext, payload, reply);
+                if (type != MessageTypeId.Success || length is not (16 or 24))
+                    throw new InvalidOperationException("Next-track cancellation was not confirmed.");
+                return (BinaryPrimitives.ReadInt64LittleEndian(reply),
+                    BinaryPrimitives.ReadInt64LittleEndian(reply.AsSpan(8)),
+                    length == 24 ? BinaryPrimitives.ReadInt64LittleEndian(reply.AsSpan(16)) : 0);
+            }
+            finally { ArrayPool<byte>.Shared.Return(reply); }
         }
 
         public void MusicEnd()

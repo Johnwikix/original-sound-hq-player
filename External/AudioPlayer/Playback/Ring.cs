@@ -16,8 +16,12 @@ internal abstract class FrameRingBase<T> : IDisposable where T : unmanaged
     private long _head; // 总写入帧数
     private long _tail; // 总读取帧数
 
-    private readonly int _prebufferFrames;
-    private readonly int _resumeFrames;
+    private int _prebufferFrames;
+    private int _resumeFrames;
+    private readonly int _reservedFrames, _standbyPrefixFrames;
+    private int _standbyWriteLimit;
+    private int _storageRotation;
+    private volatile bool _standbyRefillEnabled;
     private int _bufferTarget;
     public bool IsBuffering { get { lock (_gate) return _prebuffering; } }
     private readonly bool _wholeWrites;
@@ -34,13 +38,17 @@ internal abstract class FrameRingBase<T> : IDisposable where T : unmanaged
     private long _underrunCallbacks;
     private long _underrunFrames;
 
-    protected FrameRingBase(int channels, int capacityFrames, int prebufferFrames, int prebufferTimeoutMs, bool wholeWrites = false, int resumeFrames = 0, bool nativeStorage = false)
+    protected FrameRingBase(int channels, int capacityFrames, int prebufferFrames, int prebufferTimeoutMs,
+        bool wholeWrites = false, int resumeFrames = 0, bool nativeStorage = false, int standbyFrames = 0)
     {
         Channels = Math.Max(1, channels);
-        CapacityFrames = Math.Max(1, capacityFrames);
-        int samples = checked(CapacityFrames * Channels);
+        _reservedFrames = Math.Max(1, capacityFrames);
+        CapacityFrames = standbyFrames > 0 ? standbyFrames : _reservedFrames;
+        int samples = checked(_reservedFrames * Channels);
+        _standbyWriteLimit = standbyFrames;
+        _standbyPrefixFrames = standbyFrames;
         _buffer = nativeStorage ? [] : new T[samples];
-        if (nativeStorage) _nativeBuffer = new AudioRingMemory<T>(samples);
+        if (nativeStorage) _nativeBuffer = new AudioRingMemory<T>(samples, standbyFrames * Channels);
         _prebufferFrames = Math.Max(0, prebufferFrames);
         _wholeWrites = wholeWrites;
         _prebufferTimeoutMs = prebufferTimeoutMs;
@@ -50,7 +58,37 @@ internal abstract class FrameRingBase<T> : IDisposable where T : unmanaged
 
     public long Epoch { get { lock (_gate) return _epoch; } }
 
-    public int CapacityFrames { get; }
+    public int CapacityFrames { get; private set; }
+
+    // The next ordinary read wakes the producer. No allocation or additional lock on the render thread.
+    internal void EnableStandbyRefill() => _standbyRefillEnabled = true;
+
+    internal void ActivateStandby(int prebufferFrames, int resumeFrames)
+    {
+        int limit = _standbyWriteLimit;
+        if (limit == 0) return;
+        bool expanded = limit < _reservedFrames && _nativeBuffer?.TryCommitAll() == true;
+        lock (_gate)
+        {
+            if (_disposed) return;
+            if (expanded)
+            {
+                // Refill can already have wrapped inside the prefix. Preserve unread samples by
+                // starting the expanded ring at the old read cursor, followed by the new pages.
+                if (_head > limit)
+                {
+                    _storageRotation = (int)(_tail % limit);
+                    _head -= _tail;
+                    _tail = 0;
+                }
+                CapacityFrames = _reservedFrames;
+            }
+            _prebufferFrames = Math.Min(prebufferFrames, CapacityFrames);
+            _resumeFrames = Math.Min(resumeFrames, CapacityFrames);
+            _standbyWriteLimit = 0;
+            Monitor.PulseAll(_gate);
+        }
+    }
     public long FramesPlayed => Interlocked.Read(ref _framesPlayed);
     public long UnderrunCallbacks => Interlocked.Read(ref _underrunCallbacks);
     public bool IsDrained { get { lock (_gate) { return InputEnded && _head == _tail; } } }
@@ -74,6 +112,7 @@ internal abstract class FrameRingBase<T> : IDisposable where T : unmanaged
             if (_disposed) return;
             _epoch++;
             _head = _tail = 0;
+            _storageRotation = 0;
             _sessionHasAudio = false;
             InputEnded = false;
             _bufferTarget = _prebufferFrames;
@@ -124,14 +163,18 @@ internal abstract class FrameRingBase<T> : IDisposable where T : unmanaged
                 if (_disposed || epoch != _epoch || cancelled()) return false;
                 if (frameCount > 0) _sessionHasAudio = true;
                 int free = CapacityFrames - (int)(_head - _tail);
+                if (_standbyWriteLimit > 0 && !_standbyRefillEnabled)
+                    free = Math.Min(free, _standbyWriteLimit - (int)_head);
                 if (free > 0 && (!_wholeWrites || free >= frameCount))
                 {
                     int take = Math.Min(free, frameCount - written);
-                    long headLocal = _head % CapacityFrames;
-                    int first = Math.Min(take, CapacityFrames - (int)headLocal);
-                    CopyIn(source, written, (int)headLocal, first);
-                    if (first < take)
-                        CopyIn(source, written + first, 0, take - first);
+                    int copied = 0;
+                    while (copied < take)
+                    {
+                        int storageFrame = GetStorageFrame(_head + copied, take - copied, out int contiguous);
+                        CopyIn(source, written + copied, storageFrame, contiguous);
+                        copied += contiguous;
+                    }
                     _head += take;
                     written += take;
                     continue;
@@ -174,11 +217,13 @@ internal abstract class FrameRingBase<T> : IDisposable where T : unmanaged
                     break;
                 }
                 int take = Math.Min(ready, needed);
-                long tailLocal = _tail % CapacityFrames;
-                int first = Math.Min(take, CapacityFrames - (int)tailLocal);
-                CopyOut((int)tailLocal, output, outFrame, first);
-                if (first < take)
-                    CopyOut(0, output, outFrame + first, take - first);
+                int copied = 0;
+                while (copied < take)
+                {
+                    int storageFrame = GetStorageFrame(_tail + copied, take - copied, out int contiguous);
+                    CopyOut(storageFrame, output, outFrame + copied, contiguous);
+                    copied += contiguous;
+                }
                 _tail += take;
                 readTotal += take;
                 outFrame += take;
@@ -224,6 +269,21 @@ internal abstract class FrameRingBase<T> : IDisposable where T : unmanaged
     /// <summary>渲染后处理（DoP 在此按全局帧号重盖标记位）。</summary>
     protected virtual void PostRender(Span<T> output, int frameCount, long phaseBase) { }
 
+    private int GetStorageFrame(long cursor, int count, out int contiguous)
+    {
+        int index = (int)(cursor % CapacityFrames);
+        if (_storageRotation != 0 && index < _standbyPrefixFrames)
+        {
+            int rotated = index + _storageRotation;
+            int storageFrame = rotated < _standbyPrefixFrames ? rotated : rotated - _standbyPrefixFrames;
+            int prefixEnd = rotated < _standbyPrefixFrames ? _standbyPrefixFrames : _storageRotation;
+            contiguous = Math.Min(count, prefixEnd - storageFrame);
+            return storageFrame;
+        }
+        contiguous = Math.Min(count, CapacityFrames - index);
+        return index;
+    }
+
     private void CopyIn(ReadOnlySpan<T> source, int sourceFrame, int ringFrame, int frames)
     {
         var samples = source.Slice(sourceFrame * Channels, frames * Channels);
@@ -256,8 +316,10 @@ internal abstract class FrameRingBase<T> : IDisposable where T : unmanaged
 /// <summary>PCM：float64（double）交织。</summary>
 internal sealed class PcmRing : FrameRingBase<double>
 {
-    public PcmRing(int channels, int capacityFrames, int prebufferFrames, int prebufferMs, int resumeFrames = 0, bool nativeStorage = false)
-        : base(channels, capacityFrames, prebufferFrames, prebufferMs, resumeFrames: resumeFrames, nativeStorage: nativeStorage) { }
+    public PcmRing(int channels, int capacityFrames, int prebufferFrames, int prebufferMs, int resumeFrames = 0,
+        bool nativeStorage = false, int standbyFrames = 0)
+        : base(channels, capacityFrames, prebufferFrames, prebufferMs, resumeFrames: resumeFrames,
+            nativeStorage: nativeStorage, standbyFrames: standbyFrames) { }
 }
 
 /// <summary>

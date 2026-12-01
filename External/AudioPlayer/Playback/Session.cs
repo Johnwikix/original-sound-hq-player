@@ -23,6 +23,10 @@ internal sealed class Session : IRenderSource, IDisposable
     public bool InputEnded => _pcmRing?.InputEnded ?? _dopRing?.InputEnded ?? _dsdRing?.InputEnded ?? _iecRing?.InputEnded ?? false;
     public bool IsBuffering => _pcmRing?.IsBuffering ?? _dopRing?.IsBuffering ?? _dsdRing?.IsBuffering ?? _iecRing?.IsBuffering ?? false;
     public int InitialBufferFrames { get; private set; }
+    private int _activeInitialBufferFrames, _activeResumeBufferFrames;
+    private bool _standbyBuffer;
+    internal bool HasStandbyBuffer => _standbyBuffer;
+    internal int StandbyOverlapFrames { get; private init; }
     public long CompletedSeekId;
     private long _pendingSeekId;
     public void CancelIo()
@@ -88,6 +92,25 @@ internal sealed class Session : IRenderSource, IDisposable
         if (settings.IsEnabled) Volatile.Write(ref _dspEnabled, true);
     }
 
+    internal bool ConfigureStandbyDsp(Session current)
+    {
+        if (!Effects!.ConfigureStandby(current.Effects!)) return false;
+        Volatile.Write(ref _dspEnabled, Volatile.Read(ref current._dspEnabled));
+        return true;
+    }
+
+    internal void ActivateStandbyBuffer()
+    {
+        if (!_standbyBuffer) return;
+        _pcmRing!.ActivateStandby(_activeInitialBufferFrames, _activeResumeBufferFrames);
+        _standbyBuffer = false;
+    }
+
+    internal void EnableStandbyRefill()
+    {
+        if (HasStandbyBuffer) _pcmRing!.EnableStandbyRefill();
+    }
+
     public RenderKind Kind { get; }
     public int Channels { get; }
     public bool DitherEnabled => Kind == RenderKind.Pcm && Volatile.Read(ref _dspEnabled) && Effects?.DitherEnabled == true;
@@ -145,7 +168,7 @@ internal sealed class Session : IRenderSource, IDisposable
         int? maxChannels = null, bool experimentalSurround51 = false, AtmosProbeCache? atmosProbeCache = null, PlaybackSource? source = null, CancellationToken cancellationToken = default, double playbackRate = 1,
         SpectralEnhancementMode enhancement = SpectralEnhancementMode.Off, int? enhancementDeviceRate = null,
         PcmResampleMode resampleMode = PcmResampleMode.Source, int resampleTargetRate = 192000, bool measureTransitionIntro = false,
-        Session? requiredPcmFormat = null, AudioSampleRange? sampleRange = null)
+        Session? requiredPcmFormat = null, AudioSampleRange? sampleRange = null, int standbyMilliseconds = 0)
     {
         Session? pending = null;
         IDisposable? input = null;
@@ -159,18 +182,27 @@ internal sealed class Session : IRenderSource, IDisposable
                     var dec = new PcmDecoder();
                     input = dec;
                     if (!dec.Open(path, dsdPcmFreq, dsdGainDb, forcedRate, forcedChannels, maxChannels, experimentalSurround51, source,
-                        cancellationToken, enhancement, enhancementDeviceRate, resampleMode, resampleTargetRate, sampleRange)) { dec.Dispose(); return null; }
+                        cancellationToken, enhancement, enhancementDeviceRate, resampleMode, resampleTargetRate, sampleRange,
+                        boundedNetworkProbe: standbyMilliseconds > 0)) { dec.Dispose(); return null; }
                     // 不可定位的流在采样率变化后无法安全地从可听位置重建。
                     if (!dec.CanSeek) playbackRate = 1;
                     int rate = dec.SampleRate;
                     int channels = dec.Channels;
                     if (requiredPcmFormat != null && (rate != requiredPcmFormat.SampleRate || channels != requiredPcmFormat.Channels
-                        || dec.ChannelMask != requiredPcmFormat.ChannelMask)) { dec.Dispose(); return null; }
+                        || dec.ChannelMask != requiredPcmFormat.ChannelMask
+                        || standbyMilliseconds > 0 && playbackRate != requiredPcmFormat.PlaybackRate)) { dec.Dispose(); return null; }
                     cancellationToken.ThrowIfCancellationRequested();
-                    int ringFrames = source?.Kind == PlaybackSourceKind.Http
-                        ? checked((int)Math.Min((long)rate * source.Buffer.CapacityMs / 1000, 64 * 1024 * 1024 / (sizeof(double) * channels)))
+                    bool http = source?.Kind == PlaybackSourceKind.Http;
+                    const int standbyPcmByteLimit = 4 * 1024 * 1024;
+                    int standbyFrames = (int)Math.Min((long)rate * standbyMilliseconds / 1000, standbyPcmByteLimit / (sizeof(double) * channels));
+                    int ringFrames = http
+                        ? (int)Math.Min((long)rate * source!.Buffer.CapacityMs / 1000, 64 * 1024 * 1024 / (sizeof(double) * channels))
                         : RingCapacity(rate, latencyMs);
-                    int initialFrames = source?.Kind == PlaybackSourceKind.Http ? Math.Min(ringFrames, (int)((long)rate * source.Buffer.InitialMs / 1000)) : PrebufferFrames(rate);
+                    if (http) standbyFrames = Math.Min(ringFrames, standbyFrames);
+                    else ringFrames = Math.Max(ringFrames, standbyFrames);
+                    int activeInitial = http ? Math.Min(ringFrames, (int)((long)rate * source!.Buffer.InitialMs / 1000)) : PrebufferFrames(rate);
+                    int activeResume = http ? Math.Min(ringFrames, (int)((long)rate * source!.Buffer.ResumeMs / 1000)) : 0;
+                    int initialFrames = standbyFrames > 0 ? Math.Min(activeInitial, standbyFrames) : activeInitial;
                     var s = new Session(engine, kind, channels, rate, rate, dec.TotalMs, rate)
                     {
                         _pcm = dec,
@@ -179,11 +211,15 @@ internal sealed class Session : IRenderSource, IDisposable
                         PlaybackRate = playbackRate,
                         _tempo = playbackRate == 1 ? null : new TempoProcessor(rate, channels, playbackRate),
                         ChannelMask = dec.ChannelMask,
-                        _pcmRing = new PcmRing(channels, ringFrames, initialFrames, source?.Kind == PlaybackSourceKind.Http ? -1 : 300,
-                            source?.Kind == PlaybackSourceKind.Http ? Math.Min(ringFrames, (int)((long)rate * source.Buffer.ResumeMs / 1000)) : 0,
-                            nativeStorage: source?.Kind == PlaybackSourceKind.Http),
+                        _pcmRing = new PcmRing(channels, ringFrames, initialFrames, http ? -1 : 300,
+                            standbyFrames > 0 ? Math.Min(activeResume, standbyFrames) : activeResume,
+                            nativeStorage: http || standbyFrames > 0, standbyFrames: standbyFrames),
                         CanSeek = dec.CanSeek,
                         InitialBufferFrames = initialFrames,
+                        _standbyBuffer = standbyFrames > 0,
+                        _activeInitialBufferFrames = activeInitial,
+                        _activeResumeBufferFrames = activeResume,
+                        StandbyOverlapFrames = standbyFrames - Math.Min(standbyFrames / 4, rate / 4)
                     };
                     s.Effects!.SetFile(path, dsdPcmFreq, dsdGainDb, source, dec.AnalysisChannelMask, sampleRange);
                     pending = s;
@@ -649,6 +685,15 @@ internal sealed class Session : IRenderSource, IDisposable
     public void Dispose()
     {
         if (Interlocked.Exchange(ref _disposed, 1) != 0) return;
+        CancelAndReleaseBuffers();
+        Effects?.Dispose();
+        if (_thread == null || !_thread.IsAlive) CompleteDecodeThread();
+        else if (!_thread.Join(1000))
+            Console.WriteLine("[decode] shutdown pending; decoder thread retains resource ownership");
+    }
+
+    internal void CancelAndReleaseBuffers()
+    {
         _cancelled = true;
         CancelIo();
         WakeProducer();
@@ -658,9 +703,5 @@ internal sealed class Session : IRenderSource, IDisposable
         _dopRing?.Dispose();
         _dsdRing?.Dispose();
         _iecRing?.Dispose();
-        Effects?.Dispose();
-        if (_thread == null || !_thread.IsAlive) CompleteDecodeThread();
-        else if (!_thread.Join(1000))
-            Console.WriteLine("[decode] shutdown pending; decoder thread retains resource ownership");
     }
 }

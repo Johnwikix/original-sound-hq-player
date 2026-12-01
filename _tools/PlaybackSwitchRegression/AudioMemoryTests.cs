@@ -9,7 +9,49 @@ internal static unsafe partial class Program
         foreach (int channels in new[] { 1, 2, 6 })
             Run($"Native PCM ring: {channels} channels match managed wrap, seek and drain", () => CheckNativePcmRing(channels));
         Run("Native PCM ring: concurrent copies finish before close returns", CheckNativePcmCloseRace);
+        Run("Native PCM ring: standby writes stay bounded until handoff, then restore playback capacity", CheckStandbyCapacity);
         Run("HTTP loudness: cancellation interrupts open and releases the scan gate", CheckLoudnessOpenCancellation);
+    }
+
+    private static void CheckStandbyCapacity()
+    {
+        const int channels = 2, standbyFrames = 1536, consumedFrames = 1000, inputFrames = 4096;
+        using var ring = new PcmRing(channels, 8192, 512, -1, 512, nativeStorage: true, standbyFrames: standbyFrames);
+        double[] input = new double[inputFrames * channels];
+        double[] output = new double[input.Length];
+        for (int i = 0; i < input.Length; i++) input[i] = i / (double)input.Length;
+        var pushed = Task.Run(() => ring.Push(input, inputFrames, static () => false));
+        try
+        {
+            Require(SpinWait.SpinUntil(() => ring.ReadyFrames == standbyFrames, 2000), "standby prefix did not fill");
+            Require(ring.Render(output, consumedFrames) == consumedFrames, "standby prefix could not render an overlap");
+            Require(ring.ReadyFrames == standbyFrames - consumedFrames && !pushed.IsCompleted,
+                "speculative decode refilled consumed frames beyond the standby budget");
+
+            const int releaseFrames = 100;
+            ring.EnableStandbyRefill();
+            Require(ring.Render(output.AsSpan(consumedFrames * channels), releaseFrames) == releaseFrames,
+                "promoted standby prefix could not render before expansion");
+            Require(SpinWait.SpinUntil(() => ring.ReadyFrames == standbyFrames, 2000) && !pushed.IsCompleted,
+                "promoted producer did not wrap within the committed prefix");
+
+            ring.ActivateStandby(inputFrames, inputFrames);
+            Require(pushed.Wait(2000) && pushed.Result, "handoff did not wake the producer or commit more pages");
+            int readFrames = consumedFrames + releaseFrames;
+            Require(ring.Render(output.AsSpan(readFrames * channels), inputFrames - readFrames) == inputFrames - readFrames
+                && output.AsSpan().SequenceEqual(input), "handoff lost or reordered PCM frames");
+
+            ring.BeginSession();
+            Require(ring.Push(input, inputFrames - 1, static () => false), "post-handoff seek could not fill the ring");
+            Require(ring.Render(output, 1) == 0, "post-handoff seek still used the standby buffering threshold");
+            Require(ring.Push(input.AsSpan((inputFrames - 1) * channels), 1, static () => false)
+                && ring.Render(output, inputFrames) == inputFrames, "active buffering threshold did not release normal output");
+        }
+        finally
+        {
+            ring.Dispose();
+            pushed.GetAwaiter().GetResult();
+        }
     }
 
     private static void CheckNativePcmRing(int channels)

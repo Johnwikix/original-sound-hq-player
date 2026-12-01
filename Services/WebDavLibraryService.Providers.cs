@@ -108,7 +108,12 @@ public sealed partial class WebDavLibraryService
         lock (_gate)
             if (_probes.Remove(previous.Id, out var probe) && !probe.Work.IsCompleted) probe.Cancel.Cancel();
         _catalog.Forget(previous);
-        if (CanPublishCommittedSource) PublishAvailability(previous.Id);
+        if (CanPublishCommittedSource)
+        {
+            var dispatcher = App.MainWindow?.DispatcherQueue;
+            dispatcher?.TryEnqueue(() => PlaybackSourceChanged?.Invoke(previous.Id, enabled));
+            PublishAvailability(previous.Id);
+        }
     }
 
     private async Task ProbeCatalogAsync(WebDavSource source, CancellationToken token)

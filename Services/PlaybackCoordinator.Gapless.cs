@@ -16,9 +16,23 @@ public sealed partial class PlaybackCoordinator
 {
     // SelectionVersion rejects an old user intent; Epoch rejects an old engine timeline;
     // Token identifies this exact plan, including duplicate queue entries.
-    private sealed record NextPlan(long Token, long SelectionVersion, Music From, Music Next,
-        long EntryId, long Epoch, AudioInput Input, TrackTransitionStyle Style, int CrossfadeMilliseconds, bool PreserveAlbumBoundary)
+    private sealed class NextPlan(long token, long selectionVersion, Music from, Music next,
+        long entryId, long epoch, AudioInput input, TrackTransitionStyle style, int crossfadeMilliseconds, bool preserveAlbumBoundary)
     {
+        public readonly long Token = token;
+        public long SelectionVersion = selectionVersion;
+        public readonly Music From = from;
+        public readonly Music Next = next;
+        public readonly long EntryId = entryId;
+        public readonly long Epoch = epoch;
+        public readonly AudioInput Input = input;
+        public readonly TrackTransitionStyle Style = style;
+        public readonly int CrossfadeMilliseconds = crossfadeMilliseconds;
+        public readonly bool PreserveAlbumBoundary = preserveAlbumBoundary;
+        public Task? Preparation;
+        public CancellationTokenSource? PrepareCancellation;
+        public RemotePlaybackService.StreamSession? Stream;
+        public PlaybackEnded? Ended;
         public GaplessRequest Request => new(Epoch, Token, Input.Path, PreserveAlbumBoundary, Input.SampleRange);
     }
 
@@ -34,6 +48,11 @@ public sealed partial class PlaybackCoordinator
     private long _nextToken, _lastAcceptedToken, _retryAfter, _outputGeneration;
     private bool _planConfirmed, _planSending, _acceptingGapless;
     private bool _cancelSending;
+    private int _transitionControls;
+    private Task _gaplessCancellationWork = Task.CompletedTask;
+    private Task _candidateReleaseWork = Task.CompletedTask;
+    private (long Epoch, long EntryId) _remoteUnavailable;
+    private const int CandidateLeadMilliseconds = 8000;
     private long _cancelRetryAfter;
     private bool _candidateDirty = true;
     private bool _candidatePreserveAlbumBoundary;
@@ -52,7 +71,7 @@ public sealed partial class PlaybackCoordinator
 
     private void BeginSelectionPreview(bool manualNext, Music requested, long entryId, long version)
     {
-        _previewNextVersion = manualNext && state.CurrentPlayingMusic is { IsRemote: false } ? version : 0;
+        _previewNextVersion = manualNext && state.CurrentPlayingMusic is not null ? version : 0;
         if (!HasManualPreview)
         {
             ClearUncommittedPresentation();
@@ -123,7 +142,7 @@ public sealed partial class PlaybackCoordinator
         bool replacingManual = _manualNextVersion != 0;
         _manualNextVersion = 0;
         var settings = AppSettings.Dsp;
-        if (!requested || !AllowsManualNext(settings) || !state.IsPlaying || state.CurrentPlayingMusic is not { IsRemote: false })
+        if (!requested || !CanAdvanceAfterEnd || !AllowsManualNext(settings) || !state.IsPlaying || state.CurrentPlayingMusic is null)
         {
             CancelGaplessPlan();
             UpdateGaplessTimer();
@@ -135,7 +154,7 @@ public sealed partial class PlaybackCoordinator
         if (!replacingManual && _nextPlan is { } prepared && prepared.EntryId == entryId)
         {
             // Keep the natural decoder and token when Next targets the same queue occurrence.
-            _nextPlan = prepared with { SelectionVersion = version };
+            prepared.SelectionVersion = version;
             return;
         }
         CancelGaplessPlan();
@@ -166,14 +185,30 @@ public sealed partial class PlaybackCoordinator
         return true;
     }
 
+    internal async Task RunTransitionControlAsync(Func<Task> control)
+    {
+        _transitionControls++;
+        try
+        {
+            if (!CancelManualNext()) CancelGaplessPlan();
+            if (await WaitForGaplessCancellationAsync(library.StoppingToken)) await control();
+        }
+        catch (OperationCanceledException) when (library.StoppingToken.IsCancellationRequested) { }
+        finally
+        {
+            _transitionControls--;
+            RefreshGaplessPlan();
+        }
+    }
+
     private async Task<bool> TryManualNextAsync(Music next, long entryId, CancellationToken token)
     {
         if (!IsManualNextPending) return false;
         if (!await WaitForGaplessCancellationAsync(token)) return true;
         var settings = AppSettings.Dsp;
-        if (!state.IsPlaying || !AllowsManualNext(settings) || state.CurrentPlayingMusic is not { IsRemote: false } current
-            || next.IsRemote || string.IsNullOrEmpty(next.Path) || !ipc.TryGetProgressSnapshot(out var progress)
-            || !progress.Playing || progress.Epoch <= 0)
+        if (!state.IsPlaying || !AllowsManualNext(settings) || state.CurrentPlayingMusic is not { } current
+            || !CanPrepareTransition(next) || !ipc.TryGetEngineProgressSnapshot(out var progress)
+            || !progress.Playing || progress.Epoch <= 0 || _supersededHandoff.HasValue)
         {
             CancelGaplessPlan();
             return !await WaitForGaplessCancellationAsync(token);
@@ -182,37 +217,54 @@ public sealed partial class PlaybackCoordinator
         var plan = _nextPlan;
         var input = GetAudioInput(next);
         if (plan != null && (plan.EntryId != entryId || plan.Next != next || plan.Input != input
-            || (plan.Epoch != progress.Epoch && plan.Token != progress.GaplessToken)))
+            || (plan.Epoch != progress.Epoch && plan.Token != progress.GaplessToken)
+            || (next.IsRemote && plan.Preparation?.IsCompleted == true && plan.Stream is null)))
         {
             CancelGaplessPlan();
             if (!await WaitForGaplessCancellationAsync(token)) return true;
             plan = null;
         }
         token.ThrowIfCancellationRequested();
+        if (plan is not null && progress.GaplessToken == plan.Token)
+        {
+            AcceptCommittedGapless(plan, progress.Epoch, progress.CurrentMs);
+            return true;
+        }
+        if (current.IsRemote && !remote.IsEngineEpoch(progress.Epoch))
+        {
+            CancelGaplessPlan();
+            return !await WaitForGaplessCancellationAsync(token);
+        }
         if (plan is null)
         {
-            long epoch = Math.Max(progress.Epoch, _supersededHandoff?.Epoch ?? 0);
+            long epoch = progress.Epoch;
             plan = new(++_nextToken, _selectionVersion, current, next, entryId, epoch, input,
                 settings.TransitionStyle, settings.CrossfadeMilliseconds, PreserveAlbumBoundary(current, next));
             _nextPlan = plan;
         }
 
-        var request = plan.Request;
+        var request = next.IsRemote ? null : plan.Request;
+        long deadline = Environment.TickCount64 + 1500;
+        if (next.IsRemote && !await WaitForRemoteCandidateAsync(plan, deadline, token))
+        {
+            CancelGaplessPlan();
+            return !await WaitForGaplessCancellationAsync(token);
+        }
+        var stream = plan.Stream;
         using var requestLifetime = CancellationTokenSource.CreateLinkedTokenSource(token);
         using var statusTimer = new PeriodicTimer(TimeSpan.FromMilliseconds(100));
         long outputGeneration = _outputGeneration;
-        long deadline = Environment.TickCount64 + 1500;
         bool submitted = false;
         bool started = false;
         while (Environment.TickCount64 < deadline && state.IsPlaying)
         {
             token.ThrowIfCancellationRequested();
-            if (!next.IsPlayable || plan.Input != GetAudioInput(next))
+            if (!CanPrepareTransition(next) || plan.Input != GetAudioInput(next))
             {
                 CancelManualNext();
                 return true;
             }
-            if (ipc.TryGetProgressSnapshot(out progress) && progress.GaplessToken == plan.Token)
+            if (ipc.TryGetEngineProgressSnapshot(out progress) && progress.GaplessToken == plan.Token)
             {
                 AcceptCommittedGapless(plan, progress.Epoch, progress.CurrentMs);
                 return true;
@@ -223,9 +275,14 @@ public sealed partial class PlaybackCoordinator
             requestLifetime.CancelAfter((int)Math.Clamp(deadline - Environment.TickCount64, 1, 1000));
             try
             {
-                status = submitted
-                    ? await ipc.PollTransitionNowAsync(plan.Epoch, plan.Token, requestLifetime.Token)
-                    : await ipc.TransitionNowAsync(request, requestLifetime.Token);
+                status = stream is null
+                    ? submitted
+                        ? await ipc.PollTransitionNowAsync(plan.Epoch, plan.Token, requestLifetime.Token)
+                        : await ipc.TransitionNowAsync(request!, requestLifetime.Token)
+                    : submitted
+                        ? await remote.PollTransitionCandidateAsync(stream, plan.Epoch, plan.Token, requestLifetime.Token)
+                        : await remote.StartTransitionCandidateAsync(stream, plan.Epoch, plan.Token,
+                            plan.PreserveAlbumBoundary, requestLifetime.Token);
                 submitted = true;
             }
             catch (OperationCanceledException) when (!token.IsCancellationRequested) { break; }
@@ -264,7 +321,7 @@ public sealed partial class PlaybackCoordinator
         long deadline = Environment.TickCount64 + 250;
         do
         {
-            if (ipc.TryGetProgressSnapshot(out var progress) && progress.GaplessToken == plan.Token)
+            if (ipc.TryGetEngineProgressSnapshot(out var progress) && progress.GaplessToken == plan.Token)
             {
                 AcceptCommittedGapless(plan, progress.Epoch, progress.CurrentMs);
                 return;
@@ -299,6 +356,9 @@ public sealed partial class PlaybackCoordinator
             _gaplessIpc.NotificationReceived += GaplessNotification;
             _gaplessIpc.DspStateChanged += GaplessOutputChanged;
             _gaplessIpc.TransitionProgressChanged += GaplessTransitionProgressChanged;
+            remote.TransitionCommitted += AcceptGapless;
+            remote.ReconcileTransition += TryReconcileRenderedTransition;
+            library.PlaybackSourceChanged += GaplessSourceChanged;
             _outputGeneration = _gaplessIpc.CurrentDspState?.State.OutputGeneration ?? 0;
             state.PropertyChanged += GaplessStateChanged;
             state.State.Queue.PropertyChanged += GaplessQueueChanged;
@@ -314,7 +374,7 @@ public sealed partial class PlaybackCoordinator
     private void UpdateGaplessTimer()
     {
         if (!_disposed && state.CanStartPlayback && (_cancellingPlan != null || state.State.Playback.TransitionPresentation is { IsCommitted: true }
-            || !IsManualNextPending && AppSettings.Dsp.GaplessPlayback && state.IsPlaying && state.CurrentPlayingMusic is { IsRemote: false }
+            || !IsManualNextPending && AppSettings.Dsp.GaplessPlayback && state.IsPlaying && state.CurrentPlayingMusic is not null
                 && state.CurrentPlayMode != PlayMode.RepeatOff))
             _gaplessTimer?.Start();
         else _gaplessTimer?.Stop();
@@ -327,6 +387,7 @@ public sealed partial class PlaybackCoordinator
     private void RefreshGaplessPreferences()
     {
         if (_disposed) return;
+        _remoteUnavailable = default;
         UpdateGaplessTimer();
         RefreshGaplessPlan();
     }
@@ -363,10 +424,35 @@ public sealed partial class PlaybackCoordinator
         // Queue mode/list notifications precede rebuilding the order. Use its committed Version.
     }
 
+    private void GaplessSourceChanged(int sourceId, bool enabled)
+    {
+        if (_disposed) return;
+        if (_nextPlan is { } plan && (plan.Next.SourceId == sourceId || plan.From.SourceId == sourceId))
+        {
+            _remoteUnavailable = enabled ? default : (plan.Epoch, plan.EntryId);
+            if (!CancelManualNext()) CancelGaplessPlan();
+        }
+        else if (enabled) _remoteUnavailable = default;
+        if (!enabled) _ = StopInvalidatedSourceAsync(sourceId);
+        RefreshGaplessPlan();
+    }
+
+    private async Task StopInvalidatedSourceAsync(int sourceId)
+    {
+        try
+        {
+            await WaitForGaplessCancellationAsync(library.StoppingToken);
+            await remote.StopSourceAsync(sourceId);
+        }
+        catch (OperationCanceledException) when (library.StoppingToken.IsCancellationRequested) { }
+        catch (Exception ex) { logger.LogWarning("播放来源停止失败: {ExceptionType}", ex.GetType().Name); }
+    }
+
     private void GaplessQueueChanged(object? sender, PropertyChangedEventArgs e)
     {
         if (e.PropertyName != nameof(state.State.Queue.Version)) return;
         _candidateDirty = true;
+        _remoteUnavailable = default;
         if (_manualQueueOptions is { } options && state.State.Playback.PendingSelection is { } pending)
         {
             var queue = state.State.Queue;
@@ -384,7 +470,7 @@ public sealed partial class PlaybackCoordinator
         if (e.PropertyName is not (nameof(Music.Path) or nameof(Music.IsPlayable) or nameof(Music.Album)
             or nameof(Music.AlbumArtist) or nameof(Music.Author) or nameof(Music.DiskNumber) or nameof(Music.TrackNumber)
             or nameof(Music.IsCueTrack) or nameof(Music.CuePath) or nameof(Music.StartSample)
-            or nameof(Music.EndSample) or nameof(Music.SampleRate))) return;
+            or nameof(Music.EndSample) or nameof(Music.SampleRate) or nameof(Music.IsDetached))) return;
         var dispatcher = App.MainWindow.DispatcherQueue;
         if (dispatcher.HasThreadAccess) RefreshCandidateMusic(sender);
         else dispatcher.TryEnqueue(() => RefreshCandidateMusic(sender));
@@ -394,6 +480,9 @@ public sealed partial class PlaybackCoordinator
     {
         if (_disposed || sender != _candidateFrom && sender != _candidateNext) return;
         _candidateDirty = true;
+        _remoteUnavailable = default;
+        if (sender == _candidateNext && _nextPlan is { } plan && !CanPrepareTransition(plan.Next))
+            CancelGaplessPlan();
         RefreshGaplessPlan();
     }
 
@@ -457,17 +546,33 @@ public sealed partial class PlaybackCoordinator
 
     private static bool PreserveAlbumBoundary(Music current, Music next)
     {
-        // 同一首歌的循环（含重复出现项或文件版本）保留原始边界。
-        if (current == next || current.Id > 0 && current.Id == next.Id
-            || current.SongId > 0 && current.SongId == next.SongId)
-            return true;
-        if (!string.IsNullOrWhiteSpace(current.Path) && string.Equals(current.Path, next.Path, StringComparison.OrdinalIgnoreCase))
+        if (current.IsRemote || next.IsRemote)
         {
-            if (!current.IsCueTrack && !next.IsCueTrack) return true;
-            return current.IsCueTrack && next.IsCueTrack
-                && string.Equals(current.CuePath, next.CuePath, StringComparison.OrdinalIgnoreCase)
-                && Math.Max(1, current.DiskNumber) == Math.Max(1, next.DiskNumber)
-                && GetAudioInput(current).IsImmediatelyFollowedBy(GetAudioInput(next));
+            // Provider track IDs and WebDAV Hrefs are case-sensitive and scoped to one source.
+            if (current.SourceId != next.SourceId) return false;
+            if (ReferenceEquals(current, next) || current.Id > 0 && current.Id == next.Id ||
+                current.Path.Length > 0 && current.Path.AsSpan().Equals(next.Path.AsSpan(), StringComparison.Ordinal))
+                return true;
+            var folder = current.FolderPath.AsSpan();
+            if (folder.IsEmpty || !folder.Equals(next.FolderPath.AsSpan(), StringComparison.Ordinal))
+                return false;
+            // 缺少专辑 ID 的目录源条目共用根路径，根路径不能证明同一发行版。
+            if (folder[^1] == '/' && folder.StartsWith("remote://", StringComparison.Ordinal)) return false;
+        }
+        else
+        {
+            // 同一首本地歌的循环（含文件版本）保留原始边界。
+            if (current == next || current.Id > 0 && current.Id == next.Id
+                || current.SongId > 0 && current.SongId == next.SongId)
+                return true;
+            if (!string.IsNullOrWhiteSpace(current.Path) && string.Equals(current.Path, next.Path, StringComparison.OrdinalIgnoreCase))
+            {
+                if (!current.IsCueTrack && !next.IsCueTrack) return true;
+                return current.IsCueTrack && next.IsCueTrack
+                    && string.Equals(current.CuePath, next.CuePath, StringComparison.OrdinalIgnoreCase)
+                    && Math.Max(1, current.DiskNumber) == Math.Max(1, next.DiskNumber)
+                    && GetAudioInput(current).IsImmediatelyFollowedBy(GetAudioInput(next));
+            }
         }
 
         // 缺省碟号是 0，按单碟的碟 1 处理；曲号必须明确且连续。
@@ -494,33 +599,34 @@ public sealed partial class PlaybackCoordinator
     {
         if (_disposed || !state.CanStartPlayback || _gaplessIpc == null || _acceptingGapless) return;
         if (state.State.Playback.TransitionPresentation is { IsCommitted: true }
-            && _gaplessIpc.TryGetProgressSnapshot(out var synchronized)) ClearConfirmedPresentation(synchronized);
+            && _gaplessIpc.TryGetEngineProgressSnapshot(out var synchronized)) ClearConfirmedPresentation(synchronized);
         // Keep the old identity until its ordered cancellation reply: the render thread
         // may already have committed it even when its transition notification is late.
         if (_cancellingPlan is { } cancelling)
         {
             if (!_cancelSending && Environment.TickCount64 >= _cancelRetryAfter)
-                _ = CancelGaplessPlanAsync(cancelling);
+                _gaplessCancellationWork = CancelGaplessPlanAsync(cancelling);
             return;
         }
-        if (IsManualNextPending) return;
+        if (IsManualNextPending || _transitionControls != 0) return;
         var settings = AppSettings.Dsp;
-        if (!state.IsPlaying || !settings.GaplessPlayback || state.State.Playback.PendingSelection != null
-            || state.CurrentPlayingMusic is not { IsRemote: false, IsPlayable: true } current
+        if (!CanAdvanceAfterEnd || !state.IsPlaying || !settings.GaplessPlayback || state.State.Playback.PendingSelection != null
+            || state.CurrentPlayingMusic is not { } current || !CanPrepareTransition(current)
             || state.CurrentPlayMode == PlayMode.RepeatOff)
         {
             CancelGaplessPlan();
             return;
         }
-        bool hasProgress = _gaplessIpc.TryGetProgressSnapshot(out var progress) && progress.Epoch > 0;
+        bool hasProgress = _gaplessIpc.TryGetEngineProgressSnapshot(out var progress) && progress.Epoch > 0;
         var plan = _nextPlan;
         if (hasProgress && plan is not null && progress.GaplessToken == plan.Token)
         {
             AcceptGapless(plan.Token, progress.Epoch, progress.CurrentMs);
             return;
         }
+        if (current.IsRemote && (!remote.WantsPlay || !hasProgress || !remote.IsEngineEpoch(progress.Epoch))) return;
         ResolveCandidate(current);
-        if (_candidateNext is not { IsRemote: false, IsPlayable: true } next || string.IsNullOrEmpty(next.Path))
+        if (_candidateNext is not { } next || !CanPrepareTransition(next))
         {
             CancelGaplessPlan();
             return;
@@ -537,8 +643,18 @@ public sealed partial class PlaybackCoordinator
             return;
         }
         if (!hasProgress || !progress.Playing) return;
+        if (plan?.Stream?.Bridge.SourceFailure is not null)
+        {
+            _remoteUnavailable = (plan.Epoch, plan.EntryId);
+            CancelGaplessPlan();
+            return;
+        }
         if (plan is null)
         {
+            if (next.IsRemote && (_remoteUnavailable == (progress.Epoch, _candidateEntry) ||
+                progress.TotalMs <= 0 || progress.TotalMs - progress.CurrentMs >
+                    (CandidateLeadMilliseconds + settings.CrossfadeMilliseconds) * progress.PlaybackRate))
+                return;
             plan = new(++_nextToken, _selectionVersion, current, next, _candidateEntry, progress.Epoch, input,
                 settings.TransitionStyle, settings.CrossfadeMilliseconds, preserveAlbumBoundary);
             _nextPlan = plan;
@@ -551,15 +667,82 @@ public sealed partial class PlaybackCoordinator
         _ = SendGaplessPlanAsync(plan);
     }
 
+    private static bool CanPrepareTransition(Music music)
+        => !music.IsDetached && (music.IsRemote || music.IsPlayable && !string.IsNullOrEmpty(music.Path));
+
     private async Task SendGaplessPlanAsync(NextPlan plan)
     {
         bool accepted = false;
-        try { accepted = await _gaplessIpc!.QueueNextAsync(plan.Request); }
+        try
+        {
+            if (plan.Next.IsRemote)
+            {
+                await EnsureRemoteCandidateAsync(plan);
+                if (_disposed || !ReferenceEquals(_nextPlan, plan)) return;
+                if (plan.Stream is { } stream)
+                    accepted = (await remote.QueueTransitionCandidateAsync(stream, plan.Epoch, plan.Token,
+                        plan.PreserveAlbumBoundary, plan.PrepareCancellation?.Token ?? default)).Accepted;
+            }
+            else accepted = await _gaplessIpc!.QueueNextAsync(plan.Request);
+        }
+        catch (OperationCanceledException) when (!ReferenceEquals(_nextPlan, plan)) { }
         catch (Exception ex) { logger.LogWarning(ex, "无法提交下一曲预载计划，保留普通切歌"); }
         if (_disposed || !ReferenceEquals(_nextPlan, plan)) return;
         _planSending = false;
         _planConfirmed = accepted;
-        _retryAfter = Environment.TickCount64 + 1000;
+        if (!accepted && plan.Next.IsRemote && !IsManualNextPending)
+        {
+            _remoteUnavailable = (plan.Epoch, plan.EntryId);
+            CancelGaplessPlan();
+        }
+        else _retryAfter = Environment.TickCount64 + 1000;
+    }
+
+    private Task EnsureRemoteCandidateAsync(NextPlan plan)
+    {
+        if (plan.Preparation is not null) return plan.Preparation;
+        plan.PrepareCancellation = CancellationTokenSource.CreateLinkedTokenSource(library.StoppingToken);
+        plan.PrepareCancellation.CancelAfter(TimeSpan.FromMilliseconds(CandidateLeadMilliseconds));
+        return plan.Preparation = OpenRemoteCandidateAsync(plan, plan.PrepareCancellation.Token);
+    }
+
+    private async Task OpenRemoteCandidateAsync(NextPlan plan, CancellationToken token)
+    {
+        try { plan.Stream = await remote.OpenTransitionCandidateAsync(plan.Next, token); }
+        catch (OperationCanceledException) when (token.IsCancellationRequested) { }
+        catch (Exception ex) { logger.LogDebug("Remote transition candidate unavailable: {ExceptionType}", ex.GetType().Name); }
+    }
+
+    private async Task<bool> WaitForRemoteCandidateAsync(NextPlan plan, long deadline, CancellationToken token)
+    {
+        try
+        {
+            await EnsureRemoteCandidateAsync(plan).WaitAsync(TimeSpan.FromMilliseconds(Math.Max(1, deadline - Environment.TickCount64)), token);
+            return plan.Stream is { Bridge.SourceFailure: null };
+        }
+        catch (TimeoutException) { return false; }
+    }
+
+    private void ReleaseCandidate(NextPlan plan)
+    {
+        var release = ReleaseCandidateAsync(plan);
+        if (!release.IsCompletedSuccessfully)
+            _candidateReleaseWork = _candidateReleaseWork.IsCompletedSuccessfully
+                ? release : Task.WhenAll(_candidateReleaseWork, release);
+    }
+
+    private async Task ReleaseCandidateAsync(NextPlan plan)
+    {
+        try
+        {
+            if (plan.Preparation is { } preparation) await preparation;
+            plan.PrepareCancellation?.Dispose();
+            plan.PrepareCancellation = null;
+            if (plan.Stream is not { } stream) return;
+            plan.Stream = null;
+            await remote.ReleaseTransitionCandidateAsync(stream);
+        }
+        catch (Exception ex) { logger.LogError(ex, "释放下一曲预读失败"); }
     }
 
     private void CancelGaplessPlan()
@@ -567,22 +750,23 @@ public sealed partial class PlaybackCoordinator
         if (_nextPlan is not { } plan) return;
         RollBackPlanPresentation(plan.Token);
         _nextPlan = null;
+        plan.PrepareCancellation?.Cancel();
         _planConfirmed = false;
         _planSending = false;
         _cancellingPlan = plan;
         _cancellingTransition = default;
         UpdateGaplessTimer();
-        _ = CancelGaplessPlanAsync(plan);
+        _gaplessCancellationWork = CancelGaplessPlanAsync(plan);
     }
 
     private async Task CancelGaplessPlanAsync(NextPlan plan)
     {
         _cancelSending = true;
         bool confirmed = false;
-        (long Token, long Epoch) committed = default;
+        (long Token, long Epoch, long PositionMs) committed = default;
         try
         {
-            committed = await _gaplessIpc!.CancelQueuedNextAsync();
+            committed = await _gaplessIpc!.CancelQueuedNextAsync(plan.Epoch, plan.Token);
             confirmed = true;
         }
         catch (Exception ex) { logger.LogWarning(ex, "取消下一曲预载失败"); }
@@ -602,16 +786,22 @@ public sealed partial class PlaybackCoordinator
         try
         {
             if (committed.Token == plan.Token)
-                ReconcileCancelledPlan(plan, transition.Epoch > 0 ? transition.Epoch : committed.Epoch, transition.PositionMs);
+                ReconcileCancelledPlan(plan, transition.Epoch > 0 ? transition.Epoch : committed.Epoch,
+                    Math.Max(transition.PositionMs, committed.PositionMs));
             ReconcileSupersededHandoff();
             RefreshGaplessPlan();
         }
         catch (Exception ex) { logger.LogError(ex, "处理下一曲取消回执失败"); }
-        finally { settled?.TrySetResult(); }
+        finally
+        {
+            settled?.TrySetResult();
+            if (_supersededHandoff?.Plan != plan) ReleaseCandidate(plan);
+        }
     }
 
     private void ReconcileCancelledPlan(NextPlan plan, long epoch, long positionMs)
     {
+        if (!CanAdvanceAfterEnd) return;
         if (plan.SelectionVersion == _selectionVersion)
         {
             AcceptCommittedGapless(plan, epoch, positionMs);
@@ -628,8 +818,19 @@ public sealed partial class PlaybackCoordinator
         if (_supersededHandoff is not { } confirmed || _cancellingPlan != null
             || state.State.Playback.PendingSelection != null) return;
         _supersededHandoff = null;
-        if (confirmed.Plan.SelectionVersion < _activeSelectionVersion) return;
-        AcceptCommittedGapless(confirmed.Plan with { SelectionVersion = _selectionVersion }, confirmed.Epoch, confirmed.PositionMs);
+        if (confirmed.Plan.SelectionVersion >= _activeSelectionVersion)
+        {
+            confirmed.Plan.SelectionVersion = _selectionVersion;
+            AcceptCommittedGapless(confirmed.Plan, confirmed.Epoch, confirmed.PositionMs);
+        }
+        ReleaseCandidate(confirmed.Plan);
+    }
+
+    private void DiscardSupersededHandoff()
+    {
+        if (_supersededHandoff is not { } confirmed) return;
+        _supersededHandoff = null;
+        ReleaseCandidate(confirmed.Plan);
     }
 
     private void GaplessNotification(MessageTypeId type, ReadOnlyMemory<byte> payload)
@@ -647,8 +848,13 @@ public sealed partial class PlaybackCoordinator
 
     private void PresentLatestAudibleTransition()
     {
-        if (_disposed || !state.CanStartPlayback || !ipc.TryGetProgressSnapshot(out var progress)) return;
+        if (_disposed || !state.CanStartPlayback || !ipc.TryGetEngineProgressSnapshot(out var progress)) return;
         var playback = state.State.Playback;
+        if (_nextPlan is { } committed && progress.GaplessToken == committed.Token)
+        {
+            AcceptCommittedGapless(committed, progress.Epoch, progress.CurrentMs);
+            return;
+        }
         if (playback.TransitionPresentation is { Token: > 0, IsCommitted: false } shown && shown.Token != progress.TransitionToken)
         {
             if (progress.GaplessToken == shown.Token) AcceptGapless(shown.Token, progress.Epoch, progress.CurrentMs);
@@ -675,6 +881,14 @@ public sealed partial class PlaybackCoordinator
             : null;
     }
 
+    private bool TryReconcileRenderedTransition()
+    {
+        if (!ipc.TryGetEngineProgressSnapshot(out var progress) || progress.GaplessToken <= 0) return false;
+        if (_nextPlan?.Token != progress.GaplessToken && _cancellingPlan?.Token != progress.GaplessToken) return false;
+        AcceptGapless(progress.GaplessToken, progress.Epoch, progress.CurrentMs);
+        return true;
+    }
+
     private void AcceptGapless(long token, long epoch, long positionMs)
     {
         if (_disposed) return;
@@ -684,16 +898,26 @@ public sealed partial class PlaybackCoordinator
         else if (_cancellingPlan?.Token == token) _cancellingTransition = (epoch, positionMs);
     }
 
+    private void RememberTransitionEnd(PlaybackEnded ended)
+    {
+        // 短入轨可能在控制管道返回取消回执之前结束。回执确认该计划交接后再推进。
+        var plan = _nextPlan?.Token == ended.PlaybackId ? _nextPlan
+            : _cancellingPlan?.Token == ended.PlaybackId ? _cancellingPlan : _supersededHandoff?.Plan;
+        if (plan is { Next.IsRemote: false } && plan.Token == ended.PlaybackId && ended.Epoch > plan.Epoch
+            && (plan.Ended is null || ended.Epoch > plan.Ended.Value.Epoch)) plan.Ended = ended;
+    }
+
     private void AcceptCommittedGapless(NextPlan plan, long epoch, long positionMs)
     {
         bool manual = IsManualNextPending && state.State.Playback.PendingSelection?.EntryId == plan.EntryId;
-        if (_disposed || !state.CanStartPlayback || plan.Token <= _lastAcceptedToken
+        if (!CanAdvanceAfterEnd || plan.Token <= _lastAcceptedToken
             || plan.SelectionVersion != _selectionVersion || state.CurrentPlayingMusic != plan.From
-            || (!manual && state.State.Playback.PendingSelection != null)) return;
+            || (!manual && state.State.Playback.PendingSelection != null)
+            || plan.Next.IsRemote && plan.Stream is null) return;
         _lastAcceptedToken = plan.Token;
-        _activeLocalPlaybackId = plan.Token;
+        _activeLocalPlaybackId = plan.Next.IsRemote ? 0 : plan.Token;
         _lastEndedEpoch = 0;
-        _supersededHandoff = null;
+        DiscardSupersededHandoff();
         _deferredNaturalEnd = false;
         if (manual) _manualNextVersion = 0;
         _nextPlan = null;
@@ -707,7 +931,7 @@ public sealed partial class PlaybackCoordinator
         {
             bool lyricsAlreadyPresented = IsPresenting(plan.Next, plan.EntryId);
             var preview = state.State.Playback.TransitionPresentation;
-            bool hasProgress = ipc.TryGetProgressSnapshot(out var confirmed) && confirmed.GaplessToken == plan.Token;
+            bool hasProgress = ipc.TryGetEngineProgressSnapshot(out var confirmed) && confirmed.GaplessToken == plan.Token;
             if (!hasProgress)
             {
                 // A command or critical notification can beat progress on the state pipe.
@@ -720,8 +944,17 @@ public sealed partial class PlaybackCoordinator
                 long duration = preview is { } projected && projected.Token == plan.Token && projected.DurationMs > 0
                     ? projected.DurationMs : (long)plan.Next.Duration.TotalMilliseconds;
                 confirmed = new(0, epoch, positionMs, duration,
-                    System.Diagnostics.Stopwatch.GetTimestamp(), state.IsPlaying, GaplessToken: plan.Token);
+                    System.Diagnostics.Stopwatch.GetTimestamp(), state.IsPlaying && plan.Ended is null, GaplessToken: plan.Token);
             }
+            PlaybackSelecting?.Invoke();
+            var promoted = plan.Stream;
+            plan.Stream = null;
+            plan.PrepareCancellation?.Dispose();
+            plan.PrepareCancellation = null;
+            if (plan.From.IsRemote || promoted is not null)
+                _playingGeneration = remote.CommitTransition(promoted is null ? null : plan.Next, promoted, confirmed);
+            else _playingGeneration = 0;
+            state.State.Playback.CanSeekRemote = false;
             state.State.Queue.SelectEntry(plan.EntryId, plan.Next);
             BeginVersionIntent(plan.Next, plan.EntryId, state.State.Queue.RequestedVersion(plan.EntryId) > 0, true);
             _versionConfirmed = true;
@@ -735,6 +968,12 @@ public sealed partial class PlaybackCoordinator
                     confirmed.CurrentMs, confirmed.TotalMs, IsCommitted: true);
             if (manual) SetPending(null);
             state.RemotePlaybackStatus = "";
+            if (plan.From.IsRemote || plan.Next.IsRemote)
+            {
+                state.IsPlaying = confirmed.Playing;
+                if (state.IsPlaying) state.StartProgressTimer();
+                else state.StopProgressTimer();
+            }
             try { statistics.StartSession(plan.Next); _ = tasks.RunAsync(_ => statistics.RecordPlaybackStartAsync(plan.Next)); }
             catch (Exception ex) { logger.LogError(ex, "记录无缝播放统计失败"); }
             if (!lyricsAlreadyPresented)
@@ -742,9 +981,10 @@ public sealed partial class PlaybackCoordinator
                 state.UILyrics = [];
                 state.LoadLyricsToUI(plan.Next);
             }
-            if (hasProgress) state.UpdateProgressTimerUI();
             TrackStarted?.Invoke(plan.Next, confirmed.CurrentMs, cancellation);
-            PlaybackConfirmed?.Invoke(plan.Next, confirmed);
+            if (promoted is not null) remote.StartCommittedTransition(plan.Next, promoted, _playingGeneration);
+            else PlaybackConfirmed?.Invoke(plan.Next, confirmed);
+            if (hasProgress) state.UpdateProgressTimerUI();
         }
         finally
         {
@@ -757,13 +997,16 @@ public sealed partial class PlaybackCoordinator
                 _acceptingGapless = false;
             }
         }
+        if (plan.Ended is { } ended) HandleLocalEnd(ended);
         UpdateGaplessTimer();
         RefreshGaplessPlan();
     }
 
-    private void StopGapless()
+    private Task StopGapless()
     {
         CancelGaplessPlan();
+        var pending = _cancellingPlan;
+        var superseded = _supersededHandoff?.Plan;
         state.State.Playback.TransitionPresentation = null;
         _cancellingPlan = null;
         _supersededHandoff = null;
@@ -779,11 +1022,29 @@ public sealed partial class PlaybackCoordinator
             _gaplessIpc.NotificationReceived -= GaplessNotification;
             _gaplessIpc.DspStateChanged -= GaplessOutputChanged;
             _gaplessIpc.TransitionProgressChanged -= GaplessTransitionProgressChanged;
+            remote.TransitionCommitted -= AcceptGapless;
+            remote.ReconcileTransition -= TryReconcileRenderedTransition;
+            library.PlaybackSourceChanged -= GaplessSourceChanged;
+            _gaplessIpc = null;
         }
         state.PropertyChanged -= GaplessStateChanged;
         state.State.Queue.PropertyChanged -= GaplessQueueChanged;
         AppSettings.PlaybackTransitionsChanged -= GaplessPreferencesChanged;
         UnobserveCandidates();
         _candidateFrom = _candidateNext = null;
+        return DrainGaplessAsync(_gaplessCancellationWork, pending, superseded);
+    }
+
+    internal Task StopGaplessForShutdownAsync() => StopGapless();
+
+    private async Task DrainGaplessAsync(Task cancellation, NextPlan? pending, NextPlan? superseded)
+    {
+        try { await cancellation; }
+        finally
+        {
+            if (pending is not null) await ReleaseCandidateAsync(pending);
+            if (superseded is not null && superseded != pending) await ReleaseCandidateAsync(superseded);
+            await _candidateReleaseWork;
+        }
     }
 }

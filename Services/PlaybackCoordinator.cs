@@ -77,12 +77,30 @@ public sealed partial class PlaybackCoordinator(AppViewModel state, BassPlayerCo
 
     internal bool TryAcceptLocalEnd(BassPlayerIpc.Shared.PlaybackEnded ended)
     {
-        if (!CanAdvanceAfterEnd || state.CurrentPlayingMusic is not { IsRemote: false }
-            || ended.PlaybackId != _activeLocalPlaybackId || ended.Epoch <= _lastEndedEpoch
-            || (ipc.TryGetProgressSnapshot(out var latest) && latest.Epoch > ended.Epoch)) return false;
+        if (!CanAdvanceAfterEnd) return false;
+        if (ended.PlaybackId != _activeLocalPlaybackId)
+        {
+            RememberTransitionEnd(ended);
+            return false;
+        }
+        if (state.CurrentPlayingMusic is not { IsRemote: false } || ended.Epoch <= _lastEndedEpoch
+            || TryReconcileRenderedTransition()
+            || (ipc.TryGetEngineProgressSnapshot(out var latest) && latest.Epoch > ended.Epoch)) return false;
         _lastEndedEpoch = ended.Epoch;
         LocalPlaybackEnded?.Invoke(ended);
         return true;
+    }
+
+    internal void HandleLocalEnd(BassPlayerIpc.Shared.PlaybackEnded ended)
+    {
+        if (!TryAcceptLocalEnd(ended)) return;
+        state.IsPlaying = false;
+        state.StopProgressTimer();
+        long total = state.State.Playback.TransitionPresentation is { IsCommitted: true, DurationMs: > 0 } shown
+            ? shown.DurationMs : state.GetTimeProgressCache().totalMs;
+        state.MarkPlaybackEnded(total);
+        state.UpdateProgressTimerUI();
+        _ = AdvanceAfterEndAsync();
     }
 
     internal async Task AdvanceAfterEndAsync()
@@ -325,6 +343,15 @@ public sealed partial class PlaybackCoordinator(AppViewModel state, BassPlayerCo
             if (!_failedEntries.Contains(entryId))
             {
                 BeginVersionIntent(music, entryId, state.State.Queue.RequestedVersion(entryId) > 0, true);
+                // A prefetched endpoint has already resolved the enabled source and track.
+                // Repeating the availability probe can miss even a fully prepared fade.
+                bool attemptedTransition = manualNext &&
+                    _nextPlan is { Stream.Bridge.SourceFailure: null } prepared && prepared.EntryId == entryId;
+                if (attemptedTransition)
+                {
+                    var plannedVersion = _nextPlan!.Next;
+                    if (await TryManualNextAsync(plannedVersion, entryId, token)) return;
+                }
                 var available = await ResolveVersionAsync(token);
                 token.ThrowIfCancellationRequested();
                 // The clicked occurrence can move while its version is being probed.
@@ -337,7 +364,7 @@ public sealed partial class PlaybackCoordinator(AppViewModel state, BassPlayerCo
                 if ((uint)index >= list.Count || queue.EntryIdAt(index) != entryId || !ReferenceEquals(list[index], music)) return;
                 if (available is not null)
                 {
-                    if (manualNext && await TryManualNextAsync(available, entryId, token)) return;
+                    if (manualNext && !attemptedTransition && await TryManualNextAsync(available, entryId, token)) return;
                     token.ThrowIfCancellationRequested();
                     await PlayCoreAsync(available, entryId, token);
                     return;
@@ -451,16 +478,13 @@ public sealed partial class PlaybackCoordinator(AppViewModel state, BassPlayerCo
     private async Task PlayCoreAsync(Music music, long entryId, CancellationToken token, bool resumeInterrupted = false)
     {
         token.ThrowIfCancellationRequested();
-        if (_disposed || !state.CanStartPlayback) return;
+        if (_disposed || !state.CanStartPlayback || !await WaitForGaplessCancellationAsync(token)) return;
         bool exact = _intentExact && (!resumeInterrupted || state.State.Queue.RequestedVersion(entryId) > 0);
         bool mayAdvance = _intentMayAdvance;
         long previousEpoch = 0;
         long localPlaybackId = 0;
+        long remoteGeneration = 0;
         PlaybackSelecting?.Invoke();
-        long remoteGeneration = music.IsRemote ? remote.BeginSelection(music, resumeInterrupted) : 0;
-        _playingGeneration = remoteGeneration;
-        _playingVersion = _selectionVersion;
-        _deferredFailure = null;
         if (!music.IsRemote)
         {
             // 服务同步登记停止代次，后台执行可能同步 Flush(true) 的缓存收尾。
@@ -470,7 +494,8 @@ public sealed partial class PlaybackCoordinator(AppViewModel state, BassPlayerCo
         await App.MainWindow.DispatcherQueue.EnqueueAsync(() =>
         {
             if (_disposed || !state.CanStartPlayback || token.IsCancellationRequested) return;
-            if (!music.IsRemote)
+            if (music.IsRemote) remoteGeneration = remote.BeginSelection(music, resumeInterrupted);
+            else
             {
                 previousEpoch = ipc.TryGetProgressSnapshot(out var before) ? before.Epoch : 0;
                 localPlaybackId = ++_nextToken;
@@ -478,7 +503,11 @@ public sealed partial class PlaybackCoordinator(AppViewModel state, BassPlayerCo
                 _activeLocalPlaybackId = localPlaybackId;
                 _lastEndedEpoch = 0;
             }
-            _supersededHandoff = null;
+            // 普通切歌进入播放队列前，新的选曲仍可取消，已听到的过渡必须能够恢复。
+            DiscardSupersededHandoff();
+            _playingGeneration = remoteGeneration;
+            _playingVersion = _selectionVersion;
+            _deferredFailure = null;
             _deferredNaturalEnd = false;
             _resumeStopIntentVersion = _stopIntentVersion;
             state.State.Queue.SelectEntry(entryId, music);
@@ -504,7 +533,7 @@ public sealed partial class PlaybackCoordinator(AppViewModel state, BassPlayerCo
             StartGapless();
         });
         // 远程准备包含 PasswordVault 和缓存文件前置工作；只有展示发布回 UI 线程。
-        if (music.IsRemote && !token.IsCancellationRequested)
+        if (music.IsRemote && remoteGeneration != 0 && !token.IsCancellationRequested)
             await Task.Run(() => remote.PlayAsync(music, remoteGeneration, token), token);
         else if (!music.IsRemote)
             _ = tasks.RunAsync(stopping => ConfirmLocalStartAsync(music, localPlaybackId, previousEpoch, token, stopping));
@@ -562,7 +591,7 @@ public sealed partial class PlaybackCoordinator(AppViewModel state, BassPlayerCo
     public void Dispose()
     {
         if (_disposed) return;
-        StopGapless();
+        _ = StopGapless();
         _disposed = true;
         _autoAdvance.Cancel();
         _presentation?.Cancel();

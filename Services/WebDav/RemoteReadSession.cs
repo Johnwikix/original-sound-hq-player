@@ -8,17 +8,20 @@ using System.Threading.Tasks;
 
 namespace WinUIMusicPlayer.Services.WebDav;
 
-/// <summary>当前曲目的分段读取协调器。最多两个 1 MiB 窗口，前台与补全共用在途窗口。</summary>
+/// <summary>前台与补全共用最多两个读取窗口。普通会话每窗 1 MiB，预载会话每窗 256 KiB。</summary>
 public sealed class RemoteReadSession : IAsyncDisposable
 {
-    private const int WindowSize = 1024 * 1024;
+    private const int PlaybackWindowSize = 1024 * 1024;
+    private const int CandidateWindowSize = 256 * 1024;
+    private int _windowSize;
+    private volatile bool _speculative;
     private readonly Func<long?, long?, bool, CancellationToken, Task<WebDavResponse>> _open;
     private readonly RemoteAudioCache _cache;
-    private RemoteAudioCache.CacheFile? _file;
+    private volatile RemoteAudioCache.CacheFile? _file;
     private readonly string _resource;
     private readonly RemoteResourceVersion _version;
     private readonly CancellationTokenSource _stop = new();
-    private readonly Dictionary<long, Window> _windows = [];
+    private readonly Dictionary<(long Start, int Capacity), Window> _windows = [];
     private readonly object _gate = new();
     private TaskCompletionSource _changed = Signal();
     private Task _fill = Task.CompletedTask;
@@ -46,18 +49,18 @@ public sealed class RemoteReadSession : IAsyncDisposable
     }
 
     internal static async Task<RemoteReadSession> CreateAsync(Func<long?, long?, bool, CancellationToken, Task<WebDavResponse>> open,
-        WebDavEntry entry, RemoteAudioCache cache, string resource, bool probeRange, CancellationToken token)
+        WebDavEntry entry, RemoteAudioCache cache, string resource, bool probeRange, CancellationToken token, bool speculative = false, bool cacheOnly = false)
     {
-        if (!probeRange) return new(open, entry, cache, resource, entry.Length > 0);
-        if (entry.ETag.Length != 0 && !entry.ETag.StartsWith("W/", StringComparison.Ordinal) &&
-            cache.AcquireCompleteRead(resource, entry) is { } complete)
-            return new(open, entry, cache, resource, true, complete);
+        if ((speculative || probeRange || cacheOnly) && cache.AcquireCompleteRead(resource, entry) is { } complete)
+            return new(open, entry, cache, resource, true, complete, speculative);
+        if (cacheOnly) throw new WebDavException("SourceUnavailable");
+        if (!probeRange) return new(open, entry, cache, resource, entry.Length > 0, speculative: speculative);
 
         WebDavResponse probe;
-        try { probe = await open(0, 0, true, token).ConfigureAwait(false); }
+        try { probe = await open(0, 0, !speculative, token).ConfigureAwait(false); }
         catch (WebDavException ex) when (ex.Status == HttpStatusCode.RequestedRangeNotSatisfiable)
         {
-            probe = await open(null, null, true, token).ConfigureAwait(false);
+            probe = await open(null, null, !speculative, token).ConfigureAwait(false);
         }
         bool canSeek;
         await using (probe.ConfigureAwait(false))
@@ -78,11 +81,11 @@ public sealed class RemoteReadSession : IAsyncDisposable
                 entry = entry with { Length = sequentialLength, ETag = "" };
             }
         }
-        return new(open, entry, cache, resource, canSeek);
+        return new(open, entry, cache, resource, canSeek, speculative: speculative);
     }
 
     private RemoteReadSession(Func<long?, long?, bool, CancellationToken, Task<WebDavResponse>> open,
-        WebDavEntry entry, RemoteAudioCache cache, string resource, bool canSeek, RemoteAudioCache.CacheFile? complete = null)
+        WebDavEntry entry, RemoteAudioCache cache, string resource, bool canSeek, RemoteAudioCache.CacheFile? complete = null, bool speculative = false)
     {
         _open = open;
         Entry = entry;
@@ -90,14 +93,33 @@ public sealed class RemoteReadSession : IAsyncDisposable
         _cache = cache;
         _resource = resource;
         _rangeSupported = canSeek;
-        _file = complete ?? (canSeek ? cache.Acquire(resource, entry) : null);
+        _speculative = speculative;
+        _windowSize = speculative ? CandidateWindowSize : PlaybackWindowSize;
+        _file = complete ?? (canSeek && !speculative ? cache.Acquire(resource, entry) : null);
         _cacheAllowed = canSeek && entry.ETag.Length != 0 && !entry.ETag.StartsWith("W/", StringComparison.Ordinal);
+        if (!speculative) StartCacheFill();
+    }
+
+    private void StartCacheFill()
+    {
         if (_cacheAllowed && !HasCompleteCache)
         {
-            cache.Changed += Wake;
+            _cache.Changed += Wake;
             _fill = Task.Run(FillAsync);
         }
     }
+
+    internal void Promote()
+    {
+        lock (_gate)
+        {
+            if (!_speculative || _disposed) return;
+            _speculative = false;
+            Volatile.Write(ref _windowSize, PlaybackWindowSize);
+            StartCacheFill();
+        }
+    }
+
     public void SetPlaying(bool playing)
     {
         lock (_gate)
@@ -116,7 +138,7 @@ public sealed class RemoteReadSession : IAsyncDisposable
         int requested = (int)Math.Min(output.Length, Entry.Length - position);
         if (_file is not null && _file.Contains(position, requested))
             return await _file.ReadAsync(output[..requested], position, token).ConfigureAwait(false);
-        var window = await AcquireAsync(position / WindowSize * WindowSize, token).ConfigureAwait(false);
+        var window = await AcquireAsync(position, Volatile.Read(ref _windowSize), token).ConfigureAwait(false);
         try
         {
             int offset = (int)(position - window.Start);
@@ -142,8 +164,10 @@ public sealed class RemoteReadSession : IAsyncDisposable
         finally { Release(window); }
     }
 
-    private async Task<Window> AcquireAsync(long start, CancellationToken token, bool foreground = true)
+    private async Task<Window> AcquireAsync(long position, int windowSize, CancellationToken token, bool foreground = true)
     {
+        long start = position / windowSize * windowSize;
+        var key = (start, windowSize);
         while (true)
         {
             token.ThrowIfCancellationRequested();
@@ -151,18 +175,28 @@ public sealed class RemoteReadSession : IAsyncDisposable
             lock (_gate)
             {
                 ObjectDisposedException.ThrowIf(_disposed, this);
-                if (_windows.TryGetValue(start, out var current)) { current.Users++; return current; }
+                if (_windows.TryGetValue(key, out var current) ||
+                    foreground && windowSize == PlaybackWindowSize &&
+                    _windows.TryGetValue((position / CandidateWindowSize * CandidateWindowSize, CandidateWindowSize), out current))
+                {
+                    current.Users++;
+                    return current;
+                }
                 if (_windows.Count == 2)
                 {
                     Window? victim = null;
                     foreach (var candidate in _windows.Values)
                         if (candidate.Done && candidate.Users == 0 && (victim is null || candidate.Start < victim.Start)) victim = candidate;
-                    if (victim is not null) { _windows.Remove(victim.Start); ArrayPool<byte>.Shared.Return(victim.Bytes); }
+                    if (victim is not null)
+                    {
+                        _windows.Remove((victim.Start, victim.Capacity));
+                        ArrayPool<byte>.Shared.Return(victim.Bytes);
+                    }
                 }
                 if (_windows.Count < 2)
                 {
-                    var window = new Window(start, (int)Math.Min(WindowSize, Entry.Length - start)) { Users = 1 };
-                    _windows.Add(start, window);
+                    var window = new Window(start, (int)Math.Min(windowSize, Entry.Length - start), windowSize) { Users = 1 };
+                    _windows.Add(key, window);
                     window.Pump = Task.Run(() => PumpAsync(window, foreground));
                     return window;
                 }
@@ -177,7 +211,7 @@ public sealed class RemoteReadSession : IAsyncDisposable
     {
         try
         {
-            await using var response = await _open(window.Start, window.Start + window.Count - 1, foreground, _stop.Token).ConfigureAwait(false);
+            await using var response = await _open(window.Start, window.Start + window.Count - 1, foreground && !_speculative, _stop.Token).ConfigureAwait(false);
             var range = response.Message.Content.Headers.ContentRange;
             if (response.Message.StatusCode != HttpStatusCode.PartialContent || range?.From != window.Start || range.To != window.Start + window.Count - 1 || range.Length is null)
             {
@@ -221,6 +255,7 @@ public sealed class RemoteReadSession : IAsyncDisposable
     {
         try
         {
+            int windowSize = Volatile.Read(ref _windowSize);
             long offset = 0;
             while (offset < Entry.Length)
             {
@@ -239,10 +274,10 @@ public sealed class RemoteReadSession : IAsyncDisposable
                     }
                     await wait.WaitAsync(_stop.Token).ConfigureAwait(false);
                 }
-                int count = (int)Math.Min(WindowSize, Entry.Length - offset);
+                int count = (int)Math.Min(windowSize, Entry.Length - offset);
                 if (!_file!.Contains(offset, count))
                 {
-                    var window = await AcquireAsync(offset, _stop.Token, false).ConfigureAwait(false);
+                    var window = await AcquireAsync(offset, windowSize, _stop.Token, foreground: false).ConfigureAwait(false);
                     try
                     {
                         await window.Pump.ConfigureAwait(false);
@@ -325,7 +360,7 @@ public sealed class RemoteReadSession : IAsyncDisposable
     }
     private async Task<WebDavResponse> OpenSequentialAsync(CancellationToken token)
     {
-        try { return await _open(null, null, true, token).ConfigureAwait(false); }
+        try { return await _open(null, null, !_speculative, token).ConfigureAwait(false); }
         catch (Exception ex) when (!token.IsCancellationRequested)
         {
             Volatile.Write(ref _failure, WebDavReadFailure.From(ex));
@@ -337,25 +372,33 @@ public sealed class RemoteReadSession : IAsyncDisposable
         lock (_gate) { if (_disposed) return; _disposed = true; Pulse(); }
         _cache.Changed -= Wake;
         _stop.Cancel();
-        await _fill.ConfigureAwait(false);
-        Window[] windows;
-        lock (_gate) { windows = new Window[_windows.Count]; _windows.Values.CopyTo(windows, 0); }
-        foreach (var window in windows) await window.Pump.ConfigureAwait(false);
-        foreach (var window in windows)
+        try { await _fill.ConfigureAwait(false); }
+        finally
         {
-            // 调用方先停止桥接请求，再释放 session，避免读者使用已经归还的数组。
-            if (window.Users != 0) throw new InvalidOperationException("Remote reads must drain before disposal.");
-            ArrayPool<byte>.Shared.Return(window.Bytes);
+            try
+            {
+                // 已关闭窗口接收，字典不会增删。桥接请求先排空，再归还读取数组。
+                foreach (var window in _windows.Values) await window.Pump.ConfigureAwait(false);
+                foreach (var window in _windows.Values)
+                {
+                    if (window.Users != 0) throw new InvalidOperationException("Remote reads must drain before disposal.");
+                    ArrayPool<byte>.Shared.Return(window.Bytes);
+                }
+                _windows.Clear();
+            }
+            finally
+            {
+                try { if (_file is not null) await _file.DisposeAsync().ConfigureAwait(false); }
+                finally { _stop.Dispose(); }
+            }
         }
-        _windows.Clear();
-        if (_file is not null) await _file.DisposeAsync().ConfigureAwait(false);
-        _stop.Dispose();
     }
-    private sealed class Window(long start, int count)
+    private sealed class Window(long start, int count, int capacity)
     {
         public readonly long Start = start;
         public readonly int Count = count;
-        public readonly byte[] Bytes = ArrayPool<byte>.Shared.Rent(WindowSize);
+        public readonly int Capacity = capacity;
+        public readonly byte[] Bytes = ArrayPool<byte>.Shared.Rent(capacity);
         public int Users, Available;
         public bool Done;
         public Exception? Error;

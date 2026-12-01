@@ -71,6 +71,9 @@ public sealed record StreamCommand
     public PlaybackSource? Source { get; init; }
     public long PositionMs { get; init; }
     public long SeekId { get; init; }
+    public long TimelineEpoch { get; init; }
+    public long GaplessToken { get; init; }
+    public bool PreserveAlbumBoundary { get; init; }
 }
 public sealed record StreamReply
 {
@@ -88,6 +91,9 @@ public sealed record StreamReply
     public double PlaybackRate { get; init; } = 1;
     public long BufferedMs { get; init; }
     public long SeekId { get; init; }
+    public long TimelineEpoch { get; init; }
+    public long GaplessToken { get; init; }
+    public TransitionNowStatus TransitionStatus { get; init; } = TransitionNowStatus.Unavailable;
 }
 
 [JsonSerializable(typeof(StreamCommand))]
@@ -119,7 +125,13 @@ public sealed class StreamingClient : IDisposable, IAsyncDisposable
         ObjectDisposedException.ThrowIf(Volatile.Read(ref _disposed) != 0, this);
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct, _lifetime.Token);
         timeout.CancelAfter(TimeSpan.FromSeconds(10));
-        var lane = _lanes[command.Method switch { "status" or "capabilities" => 0, "prepare" => 1, "seek" or "refresh" => 2, _ => 3 }];
+        var lane = _lanes[command.Method switch
+        {
+            "status" or "capabilities" => 0,
+            "prepare" or "queue-next" or "transition-now" or "query-transition" => 1,
+            "seek" or "refresh" => 2,
+            _ => 3,
+        }];
         await lane.Gate.WaitAsync(timeout.Token).ConfigureAwait(false);
         byte[]? buffer = null;
         try
@@ -187,4 +199,23 @@ public sealed class StreamingClient : IDisposable, IAsyncDisposable
         => SendAsync(new() { Method = "seek", SessionId = id, PositionMs = positionMs, SeekId = seekId }, ct);
     public Task<StreamReply> RefreshSourceAsync(Guid id, PlaybackSource source, CancellationToken ct = default)
         => SendAsync(new() { Method = "refresh", SessionId = id, Source = source }, ct);
+
+    public Task<StreamReply> QueueNextAsync(Guid id, PlaybackSource source, long epoch, long token,
+        bool preserveAlbumBoundary, CancellationToken ct = default)
+        => SendTransitionAsync("queue-next", id, source, epoch, token, preserveAlbumBoundary, ct);
+
+    public Task<StreamReply> TransitionNowAsync(Guid id, PlaybackSource source, long epoch, long token,
+        bool preserveAlbumBoundary, CancellationToken ct = default)
+        => SendTransitionAsync("transition-now", id, source, epoch, token, preserveAlbumBoundary, ct);
+
+    public Task<StreamReply> QueryTransitionAsync(Guid id, long epoch, long token, CancellationToken ct = default)
+        => SendTransitionAsync("query-transition", id, null, epoch, token, false, ct);
+
+    private Task<StreamReply> SendTransitionAsync(string method, Guid id, PlaybackSource? source, long epoch, long token,
+        bool preserveAlbumBoundary, CancellationToken ct)
+        => SendAsync(new()
+        {
+            Method = method, SessionId = id, Source = source,
+            TimelineEpoch = epoch, GaplessToken = token, PreserveAlbumBoundary = preserveAlbumBoundary
+        }, ct);
 }

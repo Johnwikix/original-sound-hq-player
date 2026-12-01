@@ -16,7 +16,8 @@ internal sealed class RemoteResourceVersion(WebDavEntry entry)
         string? etag = response.Message.Headers.ETag?.ToString();
         var modified = response.Message.Content.Headers.LastModified;
         bool sourceIsStrong = entry.ETag.Length != 0 && !entry.ETag.StartsWith("W/", StringComparison.Ordinal);
-        if (!response.IsRedirected && sourceIsStrong && etag is not null && etag != entry.ETag)
+        bool sameStrongTag = sourceIsStrong && MatchesStrongTag(entry.ETag.AsSpan(), etag.AsSpan());
+        if (!response.IsRedirected && sourceIsStrong && etag is not null && !sameStrongTag)
             throw new WebDavException("ResourceChanged");
         lock (_gate)
         {
@@ -28,6 +29,17 @@ internal sealed class RemoteResourceVersion(WebDavEntry entry)
             _modified = modified;
         }
         // DAV/直链版本不同或下载缺少版本时只使用内存窗口；相同强版本保留原有持久缓存能力。
-        return sourceIsStrong && etag == entry.ETag;
+        return sameStrongTag;
+    }
+
+    private static bool MatchesStrongTag(ReadOnlySpan<char> entryTag, ReadOnlySpan<char> responseTag)
+    {
+        if (responseTag.Length < 2 || responseTag[0] != '"' || responseTag[^1] != '"') return false;
+        // 某些 DAV 服务在 getetag 省略引号。比较时兼容，已有缓存键继续使用原始值。
+        if (entryTag.SequenceEqual(responseTag)) return true;
+        if (!entryTag.SequenceEqual(responseTag[1..^1]) || entryTag.SequenceEqual("*")) return false;
+        foreach (char character in entryTag)
+            if (character is < '!' or '"' or '\x7f' or > '\xff') return false;
+        return true;
     }
 }

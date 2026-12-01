@@ -61,7 +61,7 @@ internal sealed unsafe class PcmDecoder : IDisposable
     public bool Open(string path, int dsdPcmFreq, int dsdGainDb, int? forceRate = null, int? forceChannels = null,
         int? maxChannels = null, bool experimentalSurround51 = false, PlaybackSource? source = null, CancellationToken cancellationToken = default,
         SpectralEnhancementMode enhancement = SpectralEnhancementMode.Off, int? enhancementDeviceRate = null, PcmResampleMode resampleMode = PcmResampleMode.Source, int resampleTargetRate = 192000,
-        AudioSampleRange? sampleRange = null)
+        AudioSampleRange? sampleRange = null, bool boundedNetworkProbe = false)
     {
         try
         {
@@ -75,6 +75,11 @@ internal sealed unsafe class PcmDecoder : IDisposable
                     _network = new FfmpegHttpInput(source, cancellationToken);
                     fmt = _network.AllocateContext(&options);
                     _fmt = fmt;
+                    if (boundedNetworkProbe)
+                    {
+                        ffmpeg.av_dict_set(&options, "probesize", "524288", 0);
+                        ffmpeg.av_dict_set(&options, "analyzeduration", "1000000", 0);
+                    }
                 }
                 if (sampleRange is not null)
                     CuePcmSource.SetInputOptions(&options);

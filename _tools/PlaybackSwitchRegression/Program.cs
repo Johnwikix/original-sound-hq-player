@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Reflection;
 using System.Diagnostics.CodeAnalysis;
 using System.Runtime.CompilerServices;
@@ -85,6 +86,11 @@ internal static unsafe partial class Program
         {
             MeasureTransitionRenderCallbacks();
             return 0;
+        }
+        if (args.Length == 1 && args[0] == "--test-transition-realtime")
+        {
+            Run("ASIO callback: native standby refills while the control lock is held", CheckAsioStandbyRefill);
+            return _failures == 0 ? 0 : 1;
         }
         if (args.Length == 1 && args[0] == "--test-playback-effects")
         {
@@ -249,14 +255,15 @@ internal static unsafe partial class Program
         Set(engine, "_requestedInput", input);
     }
 
-    private static PlaybackEngine Engine(string mode)
+    private static PlaybackEngine Engine(string mode, bool initializeStreaming = true)
     {
         // Bypass the constructor's endpoint listener/watchdog; all exercised methods are production code.
         var engine = (PlaybackEngine)RuntimeHelpers.GetUninitializedObject(typeof(PlaybackEngine));
-        foreach (string name in new[] { "_streamSlots", "_streamWork", "_streamCommandLock" })
+        if (initializeStreaming)
         {
-            var field = typeof(PlaybackEngine).GetField(name, Private)!;
-            field.SetValue(engine, Activator.CreateInstance(field.FieldType));
+            Set(engine, "_streamSlots", PlaybackEngine.CreateRegressionStreamSlots());
+            Set(engine, "_streamWork", new ConcurrentDictionary<Task, byte>());
+            Set(engine, "_streamCommandLock", new object());
         }
         engine.OutputMode = mode;
         engine.IsDopEnabled = true;
@@ -527,5 +534,14 @@ internal static unsafe partial class Program
             *(void***)Pointer = Table;
         }
         public void Dispose() { NativeMemory.Free((void*)Pointer); NativeMemory.Free(Table); }
+    }
+}
+
+namespace AudioPlayer.Playback
+{
+    public sealed partial class PlaybackEngine
+    {
+        // Construct the private slot type with a direct call so the regression apphost can be trimmed.
+        internal static object CreateRegressionStreamSlots() => new ConcurrentDictionary<Guid, StreamSlot>();
     }
 }

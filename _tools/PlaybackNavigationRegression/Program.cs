@@ -511,6 +511,111 @@ internal static partial class Regression
                 Check(test.State.State.Playback.PendingSelection == null && test.State.CurrentPlayingMusic == a
                     && test.Player.Played.SequenceEqual([a]), "repinning the target cancels its stale manual handoff");
             }
+            using (var test = new Scenario())
+            {
+                await StartAsync(test);
+                test.Ipc.ManualReply = _ => Task.FromResult(TransitionNowStatus.Started);
+                var cancel = new TaskCompletionSource<long>(TaskCreationOptions.RunContinuationsAsynchronously);
+                test.Ipc.CancelReply = () => cancel.Task;
+                var firstClick = test.Coordinator.PlayNextAsync();
+                await WaitAsync(() => test.Ipc.Manual.Count == 1);
+                var incoming = test.Ipc.Manual[0];
+                var preparingLocal = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+                var stop = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+                test.Remote.StopReply = () => { preparingLocal.TrySetResult(); return stop.Task; };
+                var secondClick = test.Coordinator.PlayNextAsync();
+                test.Ipc.Progress = new(2, 302, 1800, 120000, 0, true, GaplessToken: incoming.Token);
+                cancel.SetResult(incoming.Token);
+                await preparingLocal.Task.WaitAsync(TimeSpan.FromSeconds(3));
+                test.Coordinator.CancelPendingSelection();
+                stop.SetResult();
+                await Task.WhenAll(firstClick, secondClick);
+                Check(test.State.CurrentPlayingMusic == b && test.State.State.Playback.PendingSelection == null
+                    && test.Coordinator.LocalPlaybackOccurrence == incoming.Token && test.Player.Played.SequenceEqual(new[] { a }),
+                    "cancelling C during ordinary start preparation retains the already playing B occurrence");
+            }
+            using (var test = new Scenario())
+            {
+                await StartAsync(test);
+                test.Ipc.ManualReply = _ => Task.FromResult(TransitionNowStatus.Unavailable);
+                var cancel = new TaskCompletionSource<long>(TaskCreationOptions.RunContinuationsAsynchronously);
+                test.Ipc.CancelReply = () => cancel.Task;
+                var click = test.Coordinator.PlayNextAsync();
+                await WaitAsync(() => test.Ipc.Queued.Last().Path.Length == 0);
+                var incoming = test.Ipc.Manual.Single();
+                var ended = new PlaybackEnded(incoming.Token, 302);
+                var localEnds = new List<PlaybackEnded>();
+                test.Coordinator.LocalPlaybackEnded += localEnds.Add;
+                test.Ipc.Progress = new(2, 302, 2300, 2300, 0, false, GaplessToken: incoming.Token);
+                test.Ipc.Transition(incoming.Token, 302, 1900);
+                test.Coordinator.HandleLocalEnd(ended);
+                test.Coordinator.HandleLocalEnd(ended);
+                Check(test.State.CurrentPlayingMusic == a && localEnds.Count == 0,
+                    "incoming EOF waits for the still-pending handoff acknowledgement");
+                cancel.SetResult(incoming.Token);
+                await click;
+                await WaitAsync(() => test.State.CurrentPlayingMusic == c);
+                Check(localEnds.Count == 1 && localEnds[0] == ended && test.Player.Played.SequenceEqual(new[] { a, c })
+                    && !test.Coordinator.TryAcceptLocalEnd(ended), "an incoming EOF before the handoff reply advances exactly once");
+            }
+            using (var test = new Scenario())
+            {
+                test.Lifecycle.TransitionTo(AppPhase.WaitingForAgreement);
+                test.Lifecycle.TransitionTo(AppPhase.Initializing);
+                test.Lifecycle.TransitionTo(AppPhase.Ready);
+                await StartAsync(test);
+                using var services = new ServiceCollection().AddSingleton(test.Player).AddSingleton(test.Coordinator)
+                    .AddSingleton(test.Remote).BuildServiceProvider();
+                using var commands = new PlaybackCommands(test.Lifecycle, test.State, services);
+                var cancel = new TaskCompletionSource<long>(TaskCreationOptions.RunContinuationsAsynchronously);
+                test.Ipc.CancelReply = () => cancel.Task;
+                test.Ipc.ManualReply = _ => Task.FromResult(TransitionNowStatus.Started);
+                long entry = test.State.State.Queue.EntryIdAt(1);
+                commands.NextCommand.Execute(null);
+                await WaitAsync(() => test.Ipc.Manual.Count == 1);
+                var incoming = test.Ipc.Manual[0];
+                foreach (var target in new[] { c, a, b })
+                {
+                    commands.NextCommand.Execute(null);
+                    Check(test.State.State.Playback.PendingSelection?.Music == target,
+                        $"repeated Next command synchronously selects occurrence {target.Id}");
+                }
+                Check(test.State.State.Playback.PendingSelection?.EntryId == entry && test.State.CurrentPlayingMusic == a,
+                    "wrapping reaches the same entry with a newer click while its earlier token is still unconfirmed");
+                test.Ipc.Progress = new(2, 302, 1800, 120000, 0, true, GaplessToken: incoming.Token);
+                cancel.SetResult(incoming.Token);
+                await WaitAsync(() => test.State.State.Playback.PendingSelection == null);
+                test.Coordinator.HandleLocalEnd(new(incoming.Token, 302));
+                Check(test.State.State.Queue.CurrentEntryId == entry && test.State.CurrentPlayingMusic == b
+                    && test.Player.LastPlaybackId != incoming.Token && test.Player.Played.SequenceEqual(new[] { a, b }),
+                    "a prior audible occurrence and its EOF cannot satisfy or advance the later click on the same entry");
+            }
+            using (var test = new Scenario())
+            {
+                await StartAsync(test);
+                test.Ipc.ManualReply = _ => Task.FromResult(TransitionNowStatus.Started);
+                var cancel = new TaskCompletionSource<long>(TaskCreationOptions.RunContinuationsAsynchronously);
+                test.Ipc.CancelReply = () => cancel.Task;
+                var firstClick = test.Coordinator.PlayNextAsync();
+                await WaitAsync(() => test.Ipc.Manual.Count == 1);
+                var previous = test.Ipc.Manual[0];
+                var refreshed = new Music(b.Id) { Path = Path.ChangeExtension(b.Path, ".flac") };
+                var queue = test.State.State.Queue;
+                long entry = queue.EntryIdAt(1);
+                queue.ReconcileLibrary(new Dictionary<int, Music> { [a.Id] = a, [b.Id] = refreshed, [c.Id] = c }, a);
+                var nextClick = test.Coordinator.PlayNextAsync();
+                test.Ipc.Transition(previous.Token, 302);
+                cancel.SetResult(0);
+                await WaitAsync(() => test.Ipc.Manual.Count == 2);
+                var latest = test.Ipc.Manual[1];
+                Check(queue.EntryIdAt(1) == entry && test.State.State.Playback.PendingSelection?.Music == refreshed
+                    && latest.Token != previous.Token && latest.Path == refreshed.Path,
+                    "a refreshed Music reference at the same entry requests its own audio input and token");
+                test.Ipc.Transition(latest.Token, 303);
+                await Task.WhenAll(firstClick, nextClick);
+                Check(queue.CurrentEntryId == entry && test.State.CurrentPlayingMusic == refreshed && test.Player.Played.SequenceEqual(new[] { a }),
+                    "only the refreshed reference commits after the old instance is cancelled");
+            }
         }
         finally { AppSettings.Dsp = saved; }
     }
@@ -1060,6 +1165,27 @@ internal static partial class Regression
                     "late commit acknowledgement wins over ordinary fallback playback");
             }
 
+            using (var receiptFirst = await StartAsync())
+            {
+                var cancelRequested = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+                var receipt = new TaskCompletionSource<(long Token, long Epoch, long PositionMs)>(
+                    TaskCreationOptions.RunContinuationsAsynchronously);
+                receiptFirst.Ipc.ScopedCancelReply = (_, _) =>
+                {
+                    cancelRequested.TrySetResult();
+                    return receipt.Task;
+                };
+                receiptFirst.Ipc.ManualReply = _ => Task.FromException<TransitionNowStatus>(new TimeoutException());
+                long? position = null;
+                receiptFirst.Coordinator.TrackStarted += (music, currentMs, _) => { if (music == second) position = currentMs; };
+                Task selection = receiptFirst.Coordinator.PlayNextAsync();
+                await cancelRequested.Task.WaitAsync(TimeSpan.FromSeconds(5));
+                receipt.SetResult((receiptFirst.Ipc.Manual[0].Token, 201, 1200));
+                await selection;
+                Check(position == 1200 && receiptFirst.State.CurrentPlayingMusic == second && receiptFirst.Player.Played.Count == 1,
+                    "cancellation-first commit retains the incoming render position without state telemetry");
+            }
+
             using (var paused = await StartAsync())
             {
                 var reply = new TaskCompletionSource<TransitionNowStatus>(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -1075,6 +1201,25 @@ internal static partial class Regression
                 await WaitAsync(() => paused.State.CurrentPlayingMusic == second);
                 Check(paused.Player.Played.Count == 1 && !paused.State.IsPlaying && paused.State.State.Playback.PendingSelection == null,
                     "pause reconciles an already committed track and prevents the pending task from falling back");
+            }
+
+            using (var stopped = await StartAsync())
+            {
+                var cancel = new TaskCompletionSource<long>(TaskCreationOptions.RunContinuationsAsynchronously);
+                stopped.Ipc.CancelReply = () => cancel.Task;
+                stopped.Ipc.ManualReply = _ => Task.FromResult(TransitionNowStatus.Started);
+                Task selection = stopped.Coordinator.PlayNextAsync();
+                await WaitAsync(() => stopped.Ipc.Manual.Count > 0);
+                var pending = stopped.Ipc.Manual[0];
+                stopped.Coordinator.StopPendingSelection();
+                stopped.State.IsPlaying = false;
+                Task drained = stopped.Coordinator.RunTransitionControlAsync(() => Task.CompletedTask);
+                stopped.Ipc.Transition(pending.Token, 201, 500);
+                cancel.SetResult(pending.Token);
+                await Task.WhenAll(selection, drained);
+                Check(stopped.State.CurrentPlayingMusic == first && !stopped.State.IsPlaying &&
+                      stopped.Player.Played.Count == 1 && stopped.Statistics.Starts == 0,
+                    "explicit stop wins over a late acknowledged render handoff");
             }
 
             using (var adjusting = await StartAsync())

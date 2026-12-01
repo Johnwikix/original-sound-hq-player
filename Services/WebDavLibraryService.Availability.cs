@@ -27,8 +27,7 @@ public sealed partial class WebDavLibraryService
     {
         var (source, track) = await ResolveAsync(music).ConfigureAwait(false);
         token.ThrowIfCancellationRequested();
-        bool cached = source.Kind == RemoteSourceKind.WebDav &&
-            await Task.Run(() => cache.HasCompleteFile(GetResourceIdentity(track), ToEntry(track)), token).ConfigureAwait(false);
+        bool cached = await Task.Run(() => cache.HasCompleteFile(GetResourceIdentity(track), ToEntry(track)), token).ConfigureAwait(false);
         await App.MainWindow.DispatcherQueue.EnqueueAsync(() =>
         {
             if (!token.IsCancellationRequested && !_stop.IsCancellationRequested)

@@ -13,37 +13,61 @@ using WinUIMusicPlayer.ViewModel;
 namespace WinUIMusicPlayer.Services;
 
 /// <summary>远程播放控制与供数生命周期。会话身份隔离迟到状态，显式意图独立于实际缓冲状态。</summary>
-public sealed class RemotePlaybackService(WebDavLibraryService library, RemoteAudioCache cache,
+public sealed partial class RemotePlaybackService(WebDavLibraryService library, RemoteAudioCache cache,
     AppViewModel state, PlaybackStatsService statistics, ILogger<RemotePlaybackService> logger)
 {
     private readonly StreamingClient _client = new();
     private readonly SemaphoreSlim _switch = new(1, 1);
     private readonly SemaphoreSlim _control = new(1, 1);
     private readonly object _gate = new();
-    private CancellationTokenSource? _sessionCancel;
-    private WebDavPlaybackBridge? _bridge;
-    private Task _monitor = Task.CompletedTask;
-    private Guid _sessionId;
-    private long _generation, _sessionGeneration, _intentVersion, _seekId;
+    private readonly SemaphoreSlim _sessionSlots = new(2, 2);
+    private readonly SemaphoreSlim _candidateSlot = new(1, 1);
+    private readonly CancellationTokenSource _candidateLifetime = new();
+    private StreamSession? _session;
+    private StreamSession? _candidate;
+    private CancellationTokenSource? _opening;
+    private Task _retiring = Task.CompletedTask;
+    private Task? _shutdown;
+    private long _generation, _intentVersion, _seekId, _engineEpoch;
     private long _playbackOccurrence;
     private long _failedPositionMs, _startPositionMs;
     private bool _intent = true, _active, _needsRestart, _holdFailedProgress;
     private bool _canResumeOccurrence, _resumedOccurrence;
-    private Snapshot? _snapshot;
+    private ProgressSnapshot? _snapshot;
     private Music? _music;
-    private sealed record Snapshot(ProgressSnapshot Progress);
     public event Action? Ended;
     internal event Action<ProgressSnapshot>? PlaybackCompleted;
+    internal event Action<long, long, long>? TransitionCommitted;
+    internal event Func<bool>? ReconcileTransition;
     public event Action<Music, ProgressSnapshot, bool>? PlaybackStarted;
     public event Action<Music, long, bool>? Failed;
     public bool IsActive { get { lock (_gate) return _active; } }
     public bool WantsPlay { get { lock (_gate) return _intent; } }
     public bool NeedsStart { get { lock (_gate) return !_active || _needsRestart; } }
-    public ProgressSnapshot? GetProgress()
+    public ProgressSnapshot? GetProgress() => GetProgress(default);
+
+    internal ProgressSnapshot? GetProgress(ProgressSnapshot engineProgress)
     {
-        lock (_gate) return _active || _holdFailedProgress
-            ? _snapshot?.Progress ?? new ProgressSnapshot(0, -_generation, _failedPositionMs, 0, Stopwatch.GetTimestamp(), false)
-            : null;
+        lock (_gate)
+        {
+            if (!_active && !_holdFailedProgress) return null;
+            var progress = _snapshot ?? new ProgressSnapshot(0, -_generation, _failedPositionMs, 0, Stopwatch.GetTimestamp(), false);
+            if (engineProgress.TransitionToken == 0 || engineProgress.Epoch != _engineEpoch) return progress;
+            // The display occurrence keeps its remote identity. Only the matching mix clock comes from IPC.
+            return progress with
+            {
+                TransitionToken = engineProgress.TransitionToken,
+                TransitionEpoch = engineProgress.TransitionEpoch,
+                TransitionCurrentMs = engineProgress.TransitionCurrentMs,
+                TransitionTotalMs = engineProgress.TransitionTotalMs,
+                TransitionPlaybackRate = engineProgress.TransitionPlaybackRate
+            };
+        }
+    }
+
+    internal bool IsEngineEpoch(long epoch)
+    {
+        lock (_gate) return _active && _engineEpoch == epoch;
     }
 
     public long BeginSelection(Music music, bool resumeInterrupted = false)
@@ -52,8 +76,9 @@ public sealed class RemotePlaybackService(WebDavLibraryService library, RemoteAu
         {
             _resumedOccurrence = resumeInterrupted && _needsRestart && _canResumeOccurrence &&
                 (ReferenceEquals(_music, music) || (music.Id > 0 && _music?.Id == music.Id));
+            _engineEpoch = 0;
             _startPositionMs = _resumedOccurrence ? _failedPositionMs : 0;
-            long totalMs = _snapshot?.Progress.TotalMs ?? (long)music.Duration.TotalMilliseconds;
+            long totalMs = _snapshot?.TotalMs ?? (long)music.Duration.TotalMilliseconds;
             _music = music;
             _failedPositionMs = 0;
             _active = true;
@@ -65,98 +90,85 @@ public sealed class RemotePlaybackService(WebDavLibraryService library, RemoteAu
             long generation = ++_generation;
             if (!_resumedOccurrence) _playbackOccurrence = generation;
             _snapshot = _startPositionMs > 0
-                ? new(new ProgressSnapshot(0, -generation, _startPositionMs, Math.Max(0, totalMs),
-                    Stopwatch.GetTimestamp(), false, PlaybackId: _playbackOccurrence)) : null;
+                ? new ProgressSnapshot(0, -generation, _startPositionMs, Math.Max(0, totalMs),
+                    Stopwatch.GetTimestamp(), false, PlaybackId: _playbackOccurrence) : null;
             return generation;
         }
     }
     public async Task PlayAsync(Music music, long generation, CancellationToken token)
     {
-        await _switch.WaitAsync(token);
-        WebDavReadFailure? openFailure = null;
+        await _switch.WaitAsync(token).ConfigureAwait(false);
+        StreamSession? opened = null;
+        using var opening = CancellationTokenSource.CreateLinkedTokenSource(token);
         CancellationToken sessionToken = default;
         try
         {
-            await StopSessionCoreAsync();
-            token.ThrowIfCancellationRequested();
-            long startPositionMs;
+            lock (_gate)
+            {
+                if (_shutdown is not null || generation != _generation) return;
+                _opening = opening;
+            }
+            await StopSessionCoreAsync().ConfigureAwait(false);
+            opening.Token.ThrowIfCancellationRequested();
+            opened = await OpenSessionAsync(music, speculative: false, opening.Token).ConfigureAwait(false);
+            long positionMs;
+            StreamSession session;
             lock (_gate)
             {
                 if (generation != _generation) return;
-                startPositionMs = _startPositionMs;
-            }
-            var (source, track) = await library.ResolveAsync(music);
-            token.ThrowIfCancellationRequested();
-            lock (_gate) { if (generation != _generation) return; }
-            // 选曲等待和正在播放的会话有不同寿命：下次探活取消，不能停掉旧歌的监控。
-            // 准备阶段由 token 中断并收尾；成功后只由会话 Stop/应用退出取消。
-            lock (_gate)
-            {
-                if (generation != _generation) return;
-                _sessionCancel = new CancellationTokenSource();
-                sessionToken = _sessionCancel.Token;
-            }
-            using var preparation = CancellationTokenSource.CreateLinkedTokenSource(token, sessionToken);
-            var prepareToken = preparation.Token;
-            string resource = WebDavLibraryService.GetResourceIdentity(track);
-            // 完整缓存从租约读取，不要求网络或 PasswordVault；连接仅在缺失字节时建立。
-            RemoteReadSession session;
-            try
-            {
-                session = await RemoteReadSession.CreateAsync(library.CreateAudioOpener(source, track), WebDavLibraryService.ToEntry(track),
-                    cache, resource, source.Kind != RemoteSourceKind.WebDav, prepareToken).ConfigureAwait(false);
-            }
-            catch (Exception ex) when (!prepareToken.IsCancellationRequested)
-            {
-                openFailure = WebDavReadFailure.From(ex);
-                throw;
-            }
-            _bridge = new WebDavPlaybackBridge(session);
-            if (!session.HasCompleteCache && library.IsSourceOffline(source.Id) &&
-                !await library.EnsureAvailableAsync(source, prepareToken)) throw new WebDavException("SourceUnavailable");
-            prepareToken.ThrowIfCancellationRequested();
-            bool current;
-            lock (_gate)
-            {
-                current = generation == _generation;
-                if (current && !session.CanSeek && startPositionMs > 0)
+                if (!opened.Bridge.CanSeek && _startPositionMs > 0)
                 {
-                    _startPositionMs = startPositionMs = 0;
+                    _startPositionMs = 0;
                     _snapshot = null;
                 }
+                positionMs = _startPositionMs;
+                opened.Generation = generation;
+                session = _session = opened;
+                opened = null;
             }
-            if (!current) { await StopSessionCoreAsync(); return; }
-            _bridge.Start();
-            _sessionGeneration = generation;
-            _sessionId = Guid.NewGuid();
-            var reply = await _client.PrepareAsync(new PlaybackSource
-            {
-                Kind = PlaybackSourceKind.Http, ResourceId = resource, Location = _bridge.Location,
-                FileExtension = track.Extension.Length == 0 ? System.IO.Path.GetExtension(track.Href) : "." + track.Extension,
-                ContentLength = session.Entry.Length, ETag = session.Entry.ETag,
-                CanSeek = session.CanSeek
-            }, _sessionId, startPositionMs, prepareToken);
+
+            sessionToken = session.Token;
+            using var preparation = CancellationTokenSource.CreateLinkedTokenSource(opening.Token, sessionToken);
+            var prepareToken = preparation.Token;
+            var reply = await _client.PrepareAsync(session.Source, session.Id, positionMs, prepareToken).ConfigureAwait(false);
             if (!reply.Accepted) throw new WebDavException("PlaybackFailed");
             prepareToken.ThrowIfCancellationRequested();
-            lock (_gate) current = generation == _generation;
-            if (!current) { await StopSessionCoreAsync(); return; }
-            await SetIntentAsync(null).WaitAsync(prepareToken);
+            await SetIntentAsync(null).WaitAsync(prepareToken).ConfigureAwait(false);
             prepareToken.ThrowIfCancellationRequested();
-            _monitor = MonitorAsync(music, _sessionId, generation, sessionToken);
+            StartMonitoring(session, music, generation);
         }
-        catch (OperationCanceledException) when (token.IsCancellationRequested || sessionToken.IsCancellationRequested) { await StopSessionCoreAsync(); }
+        catch (OperationCanceledException) when (opening.IsCancellationRequested || sessionToken.IsCancellationRequested)
+        {
+            await StopSessionCoreAsync().ConfigureAwait(false);
+        }
         catch (Exception ex)
         {
-            var failure = _bridge?.SourceFailure ?? openFailure;
-            await StopSessionCoreAsync();
-            ReportFailure(failure?.Code ?? (ex is WebDavException dav ? dav.Code : "PlaybackFailed"), generation, music, failure?.SourceUnavailable == true);
+            var failure = _session?.Bridge.SourceFailure ?? (sessionToken.CanBeCanceled
+                ? new WebDavReadFailure("PlaybackFailed", false) : WebDavReadFailure.From(ex));
+            await StopSessionCoreAsync().ConfigureAwait(false);
+            ReportFailure(failure.Code, generation, music, failure.SourceUnavailable);
         }
-        finally { _switch.Release(); }
+        finally
+        {
+            lock (_gate)
+            {
+                if (ReferenceEquals(_opening, opening)) _opening = null;
+            }
+            if (opened is not null) await RetireSessionAsync(opened, stopEngine: false).ConfigureAwait(false);
+            _switch.Release();
+        }
     }
+
+    private bool IsCurrent(long generation)
+    {
+        lock (_gate) return generation == _generation;
+    }
+
     public async Task SetIntentAsync(bool? playing)
     {
         long generation;
         Music? music;
+        StreamSession? session;
         lock (_gate)
         {
             if (!_active) return;
@@ -164,24 +176,27 @@ public sealed class RemotePlaybackService(WebDavLibraryService library, RemoteAu
             if (_needsRestart) return;
             generation = _generation;
             music = _music;
+            session = _session;
         }
-        await _control.WaitAsync();
+        if (session is null) return;
+        await _control.WaitAsync().ConfigureAwait(false);
         try
         {
             while (true)
             {
-                Guid id = _sessionId;
-                if (id == Guid.Empty || _sessionCancel?.IsCancellationRequested != false) return;
+                if (session.Token.IsCancellationRequested) return;
                 bool intent; long version;
                 lock (_gate)
                 {
-                    if (generation != _generation || generation != _sessionGeneration) return;
+                    if (generation != _generation || session.Generation != generation || !ReferenceEquals(_session, session)) return;
                     intent = _intent;
                     version = _intentVersion;
                 }
-                var response = intent ? await _client.PlayAsync(id, _sessionCancel.Token) : await _client.PauseAsync(id, _sessionCancel.Token);
+                var response = intent
+                    ? await _client.PlayAsync(session.Id, session.Token).ConfigureAwait(false)
+                    : await _client.PauseAsync(session.Id, session.Token).ConfigureAwait(false);
                 if (!response.Accepted) return;
-                _bridge?.SetPlaying(intent && response.Phase == StreamPhase.Playing);
+                session.Bridge.SetPlaying(intent && response.Phase == StreamPhase.Playing);
                 lock (_gate) { if (version == _intentVersion) return; }
             }
         }
@@ -191,116 +206,158 @@ public sealed class RemotePlaybackService(WebDavLibraryService library, RemoteAu
     }
     public async Task SeekAsync(long milliseconds)
     {
-        Guid id = _sessionId;
-        if (id == Guid.Empty || _sessionCancel?.IsCancellationRequested != false) return;
+        StreamSession? session;
+        lock (_gate) session = _session is { } ready && ready.Generation == _generation ? ready : null;
+        if (session is null || session.Token.IsCancellationRequested || !session.Bridge.CanSeek) return;
         long seekId = Interlocked.Increment(ref _seekId);
         state.BeginProgressSeek(milliseconds, seekId);
         try
         {
-            var response = await _client.SeekAsync(id, milliseconds, seekId, _sessionCancel.Token);
+            var response = await _client.SeekAsync(session.Id, milliseconds, seekId, session.Token);
             if (!response.Accepted) state.CancelProgressSeek(seekId);
         }
         catch { state.CancelProgressSeek(seekId); }
     }
-    private async Task MonitorAsync(Music music, Guid id, long generation, CancellationToken token)
+    private bool StartMonitoring(StreamSession session, Music music, long generation, ProgressSnapshot? confirmed = null)
     {
-        bool started = false;
+        lock (_gate)
+        {
+            if (generation != _generation || !ReferenceEquals(session, _session) || session.Retirement is not null ||
+                session.Token.IsCancellationRequested) return false;
+            session.Monitor = MonitorAsync(session, music, generation, confirmed);
+            return true;
+        }
+    }
+
+    private async Task MonitorAsync(StreamSession session, Music music, long generation, ProgressSnapshot? confirmed)
+    {
+        var token = session.Token;
+        bool started = confirmed.HasValue;
         bool previousCanSeek = false;
-        StreamPhase? previous = null;
+        StreamPhase? previous = confirmed is { Playing: true } ? StreamPhase.Playing : null;
+        long? previousDuration = confirmed?.TotalMs;
         try
         {
             using var timer = new PeriodicTimer(TimeSpan.FromMilliseconds(100));
             do
             {
-                // 源端读取失败可能先于解码器耗尽缓冲；不等播放器超时才恢复队列。
-                if (_bridge?.SourceFailure is { } failure)
+                // 先识别已渲染成交接的旧 ID，再处理旧来源断流或结束。
+                var reply = await _client.StatusAsync(session.Id, token).ConfigureAwait(false);
+                if (reply is { Accepted: true, Phase: StreamPhase.Stopped, GaplessToken: > 0, TimelineEpoch: > 0 })
                 {
-                    ReportFailure(failure.Code, generation, music, failure.SourceUnavailable);
+                    PublishRetiredTransition(generation, reply.GaplessToken, reply.TimelineEpoch, reply.PositionMs);
                     return;
                 }
-                var reply = await _client.StatusAsync(id, token);
-                if (_bridge?.SourceFailure is { } failureAfterStatus)
+                if (session.Bridge.SourceFailure is { } readFailure)
                 {
-                    ReportFailure(failureAfterStatus.Code, generation, music, failureAfterStatus.SourceUnavailable);
+                    ReportFailure(readFailure.Code, generation, music, readFailure.SourceUnavailable);
                     return;
                 }
-                if (!reply.Accepted || reply.SessionId != id) throw new WebDavException("PlaybackFailed");
+                if (!reply.Accepted || reply.SessionId != session.Id) throw new WebDavException("PlaybackFailed");
                 ProgressSnapshot progress;
                 lock (_gate)
                 {
                     if (generation != _generation) return;
+                    _engineEpoch = reply.TimelineEpoch;
                     long positionMs = reply.PositionMs;
                     // 解码器失败回复可能已清掉当前位置；同一次定位内保留最后一次实际播放进度。
                     if (reply.Phase == StreamPhase.Failed && _snapshot is { } lastProgress &&
-                        lastProgress.Progress.SeekId == reply.SeekId)
-                        positionMs = Math.Max(positionMs, lastProgress.Progress.CurrentMs);
+                        lastProgress.SeekId == reply.SeekId)
+                        positionMs = Math.Max(positionMs, lastProgress.CurrentMs);
                     progress = new ProgressSnapshot(0, -generation, positionMs, reply.DurationMs ?? 0,
                         Stopwatch.GetTimestamp(), reply.Phase == StreamPhase.Playing, reply.SeekId,
                         double.IsFinite(reply.PlaybackRate) ? Math.Clamp(reply.PlaybackRate, 0.25, 5) : 1,
-                        PlaybackId: _playbackOccurrence);
-                    _snapshot = new(progress);
+                        GaplessToken: reply.GaplessToken, PlaybackId: _playbackOccurrence);
+                    _snapshot = progress;
                 }
                 // Opening and initial buffering can report the descriptor's hint before the decoder is ready.
-                bool canSeek = reply.CanSeek && _bridge?.CanSeek == true &&
+                bool canSeek = reply.CanSeek && session.Bridge.CanSeek &&
                     (reply.Phase is StreamPhase.Ready or StreamPhase.Playing or StreamPhase.Paused ||
                     reply.Phase == StreamPhase.Buffering && previousCanSeek);
                 bool seekChanged = canSeek != previousCanSeek;
                 previousCanSeek = canSeek;
                 // Duration may arrive while the stream stays in Buffering; its timer is stopped then.
-                if (seekChanged || reply.DurationMs is > 0)
-                    App.MainWindow.DispatcherQueue.TryEnqueue(() =>
-                    {
-                        if (token.IsCancellationRequested || generation != _generation || !state.CanPublishState) return;
-                        if (seekChanged) state.State.Playback.CanSeekRemote = canSeek;
-                        if (reply.DurationMs is > 0 && state.ProgressSliderMax != reply.DurationMs.Value / 1000.0)
-                            state.UpdateProgressTimerUI();
-                    });
-                _bridge?.SetPlaying(reply.Phase == StreamPhase.Playing);
+                if (seekChanged || reply.DurationMs != previousDuration)
+                    PublishTimelineChange(generation, seekChanged ? canSeek : null, reply.DurationMs, token);
+                previousDuration = reply.DurationMs;
+                session.Bridge.SetPlaying(reply.Phase == StreamPhase.Playing);
                 if (reply.Phase != previous)
                 {
                     previous = reply.Phase;
-                    bool countStart = false;
-                    await App.MainWindow.DispatcherQueue.EnqueueAsync(() =>
+                    if (await PublishPhaseAsync(session, music, generation, reply.Phase, progress, started).ConfigureAwait(false))
                     {
-                        if (token.IsCancellationRequested || generation != _generation || !state.CanPublishState) return;
-                        // Publish the final render clock before stop/advance observers replace the active occurrence.
-                        if (reply.Phase == StreamPhase.Ended) PlaybackCompleted?.Invoke(progress);
-                        state.IsPlaying = reply.Phase == StreamPhase.Playing;
-                        state.RemotePlaybackStatus = ToolUtils.GetString("WebDav" + reply.Phase);
-                        if (reply.DurationMs is > 0) music.Duration = TimeSpan.FromMilliseconds(reply.DurationMs.Value);
-                        if (state.IsPlaying)
-                        {
-                            if (!started)
-                            {
-                                statistics.StartSession(music);
-                                started = true;
-                                countStart = true;
-                                if (GetProgress() is { } confirmed) PlaybackStarted?.Invoke(music, confirmed, _resumedOccurrence);
-                            }
-                            state.StartProgressTimer();
-                        }
-                        else state.StopProgressTimer();
-                        state.UpdateProgressTimerUI();
-                        if (reply.Phase == StreamPhase.Ended)
-                        {
-                            lock (_gate) { _intent = false; _needsRestart = true; }
-                            Ended?.Invoke();
-                        }
-                    });
-                    if (countStart) await statistics.RecordPlaybackStartAsync(music);
+                        started = true;
+                        await statistics.RecordPlaybackStartAsync(music).ConfigureAwait(false);
+                    }
                 }
                 if (reply.Phase is StreamPhase.Failed)
                 {
-                    var readFailure = _bridge?.SourceFailure;
-                    ReportFailure(readFailure?.Code ?? _bridge?.Error ?? "PlaybackFailed", generation, music, readFailure?.SourceUnavailable == true);
+                    ReportFailure(session.Bridge.Error ?? "PlaybackFailed", generation, music);
                     return;
                 }
                 if (reply.Phase is StreamPhase.Ended or StreamPhase.Stopped) return;
-            } while (await timer.WaitForNextTickAsync(token));
+            } while (await timer.WaitForNextTickAsync(token).ConfigureAwait(false));
         }
         catch (OperationCanceledException) when (token.IsCancellationRequested) { }
         catch (Exception) { ReportFailure("PlaybackFailed", generation, music); }
     }
+    private void PublishRetiredTransition(long generation, long token, long epoch, long positionMs)
+    {
+        App.MainWindow.DispatcherQueue.TryEnqueue(() =>
+        {
+            if (IsCurrent(generation) && state.CanPublishState)
+                TransitionCommitted?.Invoke(token, epoch, positionMs);
+        });
+    }
+
+    private void PublishTimelineChange(long generation, bool? canSeek, long? durationMs, CancellationToken token)
+    {
+        App.MainWindow.DispatcherQueue.TryEnqueue(() =>
+        {
+            if (token.IsCancellationRequested || !IsCurrent(generation) || !state.CanPublishState) return;
+            if (canSeek.HasValue) state.State.Playback.CanSeekRemote = canSeek.Value;
+            if (durationMs is > 0 && state.ProgressSliderMax != durationMs.Value / 1000.0)
+                state.UpdateProgressTimerUI();
+        });
+    }
+
+    private async Task<bool> PublishPhaseAsync(StreamSession session, Music music, long generation,
+        StreamPhase phase, ProgressSnapshot progress, bool started)
+    {
+        bool countStart = false;
+        await App.MainWindow.DispatcherQueue.EnqueueAsync(() =>
+        {
+            if (session.Token.IsCancellationRequested || !IsCurrent(generation) || !state.CanPublishState) return;
+            // EOF can race a handoff on a separate telemetry pipe.
+            if (phase == StreamPhase.Ended)
+            {
+                if (ReconcileTransition?.Invoke() == true) return;
+                PlaybackCompleted?.Invoke(progress);
+            }
+            state.IsPlaying = phase == StreamPhase.Playing;
+            state.RemotePlaybackStatus = ToolUtils.GetString("WebDav" + phase);
+            if (progress.TotalMs > 0) music.Duration = TimeSpan.FromMilliseconds(progress.TotalMs);
+            if (state.IsPlaying)
+            {
+                if (!started)
+                {
+                    statistics.StartSession(music);
+                    countStart = true;
+                    PlaybackStarted?.Invoke(music, progress, _resumedOccurrence);
+                }
+                state.StartProgressTimer();
+            }
+            else state.StopProgressTimer();
+            state.UpdateProgressTimerUI();
+            if (phase == StreamPhase.Ended)
+            {
+                lock (_gate) { _intent = false; _needsRestart = true; }
+                Ended?.Invoke();
+            }
+        }).ConfigureAwait(false);
+        return countStart;
+    }
+
     private void ReportFailure(string code, long generation, Music music, bool sourceUnavailable = false)
     {
         bool advance;
@@ -310,17 +367,23 @@ public sealed class RemotePlaybackService(WebDavLibraryService library, RemoteAu
             if (generation != _generation || _needsRestart) return;
             advance = _intent;
             intentVersion = _intentVersion;
-            // 准备阶段再次失败时尚无新快照，仍保留上次断流位置供下次重试。
-            _failedPositionMs = Math.Max(0, _snapshot?.Progress.CurrentMs ?? _startPositionMs);
-            _intent = false;
-            _needsRestart = true;
-            _canResumeOccurrence = true;
         }
-        if (sourceUnavailable) library.ReportSourceFailure(music.SourceId);
-        logger.LogWarning("Remote playback failed: {Code}", code);
         App.MainWindow.DispatcherQueue.TryEnqueue(() =>
         {
-            if (generation != _generation || !state.CanPublishState) return;
+            if (!IsCurrent(generation) || !state.CanPublishState || ReconcileTransition?.Invoke() == true) return;
+            bool shouldAdvance;
+            lock (_gate)
+            {
+                if (generation != _generation || _needsRestart) return;
+                // 准备阶段再次失败时尚无新快照，仍保留上次断流位置供下次重试。
+                _failedPositionMs = Math.Max(0, _snapshot?.CurrentMs ?? _startPositionMs);
+                shouldAdvance = advance && intentVersion == _intentVersion;
+                _intent = false;
+                _needsRestart = true;
+                _canResumeOccurrence = true;
+            }
+            if (sourceUnavailable) library.ReportSourceFailure(music.SourceId);
+            logger.LogWarning("Remote playback failed: {Code}", code);
             state.IsPlaying = false;
             state.State.Playback.CanSeekRemote = false;
             state.StopProgressTimer();
@@ -328,9 +391,6 @@ public sealed class RemotePlaybackService(WebDavLibraryService library, RemoteAu
             state.State.Shell.InfoBarTitle = ToolUtils.GetString("Error");
             state.State.Shell.InfoBarMessage = WebDavText.Error(code);
             state.State.Shell.InfoBarIsOpen = true;
-            // 错误入队后用户仍可能暂停；恢复不能覆盖更晚的显式意图。
-            bool shouldAdvance;
-            lock (_gate) shouldAdvance = advance && intentVersion == _intentVersion;
             Failed?.Invoke(music, generation, shouldAdvance);
         });
     }
@@ -349,12 +409,12 @@ public sealed class RemotePlaybackService(WebDavLibraryService library, RemoteAu
             if (sourceId is int disabled && (!_active || _music?.SourceId != disabled)) return Task.CompletedTask;
             if (preserveFailedProgress && _music is not null)
             {
-                _failedPositionMs = Math.Max(_failedPositionMs, _snapshot?.Progress.CurrentMs ?? 0);
+                _failedPositionMs = Math.Max(_failedPositionMs, _snapshot?.CurrentMs ?? 0);
                 _needsRestart = true;
                 _holdFailedProgress = true;
                 _canResumeOccurrence = true;
                 if (_snapshot is { } last)
-                    _snapshot = new(last.Progress with { Playing = false, Timestamp = Stopwatch.GetTimestamp() });
+                    _snapshot = last with { Playing = false, Timestamp = Stopwatch.GetTimestamp() };
             }
             else
             {
@@ -365,8 +425,10 @@ public sealed class RemotePlaybackService(WebDavLibraryService library, RemoteAu
                 _snapshot = null;
             }
             generation = ++_generation;
+            _engineEpoch = 0;
             _intent = false;
-            _sessionCancel?.Cancel();
+            _opening?.Cancel();
+            _session?.Cancel.Cancel();
         }
         // 先同步记录停止意图，磁盘 Flush 和会话清理留在后台；迟到的停止不能覆盖新选曲。
         return Task.Run(() => StopCoreAsync(generation, sourceId));
@@ -376,8 +438,7 @@ public sealed class RemotePlaybackService(WebDavLibraryService library, RemoteAu
         await _switch.WaitAsync();
         try
         {
-            lock (_gate) { if (generation != _generation) return; }
-            await StopSessionCoreAsync();
+            await StopSessionCoreAsync(generation).ConfigureAwait(false);
             lock (_gate)
             {
                 if (generation == _generation)
@@ -399,33 +460,18 @@ public sealed class RemotePlaybackService(WebDavLibraryService library, RemoteAu
         }
         finally { _switch.Release(); }
     }
-    private async Task StopSessionCoreAsync()
+    private async Task StopSessionCoreAsync(long? generation = null)
     {
-        lock (_gate) _sessionCancel?.Cancel();
-        await _monitor;
-        _monitor = Task.CompletedTask;
-        await _control.WaitAsync();
-        try
+        StreamSession? session;
+        Task retiring;
+        lock (_gate)
         {
-            if (_sessionId != Guid.Empty)
-            {
-                try { await _client.StopAsync(_sessionId); }
-                catch (Exception) { logger.LogWarning("Remote playback stop was not acknowledged"); }
-            }
-            _sessionId = Guid.Empty;
-            try { if (_bridge is not null) await _bridge.DisposeAsync(); }
-            catch (Exception) { logger.LogWarning("Remote playback cleanup failed"); }
-            finally
-            {
-                _bridge = null;
-                await _client.DisconnectAsync().ConfigureAwait(false);
-                lock (_gate)
-                {
-                    _sessionCancel?.Dispose();
-                    _sessionCancel = null;
-                }
-            }
+            if (generation.HasValue && generation != _generation) return;
+            session = _session;
+            _session = null;
+            retiring = _retiring;
         }
-        finally { _control.Release(); }
+        if (session is not null) await RetireSessionAsync(session, stopEngine: true).ConfigureAwait(false);
+        await retiring.ConfigureAwait(false);
     }
 }

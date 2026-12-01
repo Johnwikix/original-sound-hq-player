@@ -233,15 +233,17 @@ public class PlayerIpcService : IDisposable
                 case CommandId.QueueNextAudioInput:
                 {
                     var request = commandId == CommandId.QueueNextAudioInput ? GaplessRequest.ReadRanged(payload) : GaplessRequest.Read(payload);
-                    if (!_engine!.TryQueueNext(request))
+                    if (!_engine!.TryQueueNext(request, out var identity))
                     {
                         WriteEmptyResponse(MessageTypeId.Failed);
                         break;
                     }
-                    var identity = _engine.GetGaplessIdentity();
-                    Span<byte> reply = stackalloc byte[16];
+                    // Only scoped cancellation carries the audible position. Legacy queue and cancel replies remain 16 bytes.
+                    bool scopedCancellation = request.Path.Length == 0 && request.Epoch > 0 && request.Token > 0;
+                    Span<byte> reply = stackalloc byte[scopedCancellation ? 24 : 16];
                     System.Buffers.Binary.BinaryPrimitives.WriteInt64LittleEndian(reply, identity.Token);
                     System.Buffers.Binary.BinaryPrimitives.WriteInt64LittleEndian(reply[8..], identity.Epoch);
+                    if (scopedCancellation) System.Buffers.Binary.BinaryPrimitives.WriteInt64LittleEndian(reply[16..], identity.PositionMs);
                     SetResponse(MessageTypeId.Success, reply);
                     break;
                 }
