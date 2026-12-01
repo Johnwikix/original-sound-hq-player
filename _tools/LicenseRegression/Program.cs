@@ -20,6 +20,15 @@ static void Check(bool condition, string message)
 
 static async Task RunTestsAsync()
 {
+    AppDeployment.CurrentPackage = null;
+    using (var unpackaged = new LicenseService(NullLogger<LicenseService>.Instance, TimeProvider.System))
+    {
+        unpackaged.LicenseOverrideReader = () => null;
+        await unpackaged.InitializeAsync();
+        Check(unpackaged.State == AppLicenseState.StoreUnavailable && unpackaged.IsRestricted,
+            "An unpackaged app must start with unconfirmed Store licensing restricted");
+    }
+    AppDeployment.CurrentPackage = Package.Current;
     var clock = new TestClock();
     var trial = new StoreAppLicense { IsActive = true, IsTrial = true, ExpirationDate = clock.GetUtcNow().AddDays(3) };
     var full = new StoreAppLicense { IsActive = true };

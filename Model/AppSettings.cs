@@ -3,6 +3,7 @@ using Microsoft.UI.Xaml;
 using System;
 using System.Collections.Generic;
 using WinUIMusicPlayer.Controls;
+using WinUIMusicPlayer.Services;
 using WinUIMusicPlayer.Utils;
 
 namespace WinUIMusicPlayer.Model
@@ -107,7 +108,7 @@ namespace WinUIMusicPlayer.Model
         //public static double GlobalFontSize { get; set; } = 32;
         public static bool IsUpdateBackDrop { get; set; } = false;
         //public static CanvasHorizontalAlignment LyricsAlignment { get; set; } = CanvasHorizontalAlignment.Left;
-        public static string MusicCoverCache { get; set; } = System.IO.Path.Combine(Windows.Storage.ApplicationData.Current.LocalFolder.Path, "MusicCoverCache");
+        public static string MusicCoverCache { get; set; } = System.IO.Path.Combine(AppDeployment.LocalDirectory, "MusicCoverCache");
         public static ImageSwitchType ImageSwitchType = ImageSwitchType.ScaleInOut;
         public static bool EnableGlobalHotKey { get; set; } = false;
         private static string _artistSplitSymbols = ", ; / 、 & feat. :";

@@ -1,6 +1,5 @@
 using System;
 using System.Collections.Generic;
-using Windows.Storage;
 
 namespace WinUIMusicPlayer.Services;
 
@@ -16,7 +15,7 @@ internal static class ApplicationLanguagePreference
 
     internal static int ReadIndex()
     {
-        if (ApplicationData.Current.LocalSettings.Values.TryGetValue(SettingsKey, out var value) && value is string tag)
+        if (AppDeployment.LocalData.LocalSettings.Values.TryGetValue(SettingsKey, out var value) && value is string tag)
         {
             for (int i = 1; i < Options.Length; i++)
                 if (string.Equals(Options[i].Tag, tag, StringComparison.OrdinalIgnoreCase)) return i;
@@ -26,7 +25,7 @@ internal static class ApplicationLanguagePreference
 
     internal static void SaveIndex(int index)
     {
-        var values = ApplicationData.Current.LocalSettings.Values;
+        var values = AppDeployment.LocalData.LocalSettings.Values;
         if (index == 0) values.Remove(SettingsKey);
         else values[SettingsKey] = Options[index].Tag;
     }

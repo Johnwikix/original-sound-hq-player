@@ -9,7 +9,7 @@ namespace WinUIMusicPlayer.Services;
 public static class OneShotLyricsCache
 {
     private static readonly Lazy<LyricsCacheStore> Store = new(() => new(
-        Path.Combine(Windows.Storage.ApplicationData.Current.LocalFolder.Path, "OneShotLyricsCache"), new LyricsParser()));
+        Path.Combine(AppDeployment.LocalDirectory, "OneShotLyricsCache"), new LyricsParser()));
 
     public static LyricsCacheEntry? Load(string path)
     {

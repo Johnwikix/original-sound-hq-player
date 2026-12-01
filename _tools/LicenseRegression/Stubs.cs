@@ -117,3 +117,11 @@ namespace WinUIMusicPlayer
 {
     public static class App { public static object MainWindow { get; } = new(); }
 }
+
+namespace WinUIMusicPlayer.Services
+{
+    internal static class AppDeployment
+    {
+        internal static Windows.ApplicationModel.Package? CurrentPackage { get; set; } = Windows.ApplicationModel.Package.Current;
+    }
+}

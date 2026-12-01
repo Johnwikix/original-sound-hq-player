@@ -87,7 +87,13 @@ public sealed class LicenseService : IDisposable
         // 许可按包身份（PFN）+ 账户判定，与二进制签名无关：仓库 manifest 即 Store 发布者，
         // 所有自建包与商店版同 PFN，已购机器上启动即为完整版。未签名包额外保留
         // license.debug 自用入口；其余一律查询商店，查询失败按受限处理（fail-closed）。
-        if (Package.Current.SignatureKind == PackageSignatureKind.None && TryApplyLicenseFileOverride()) { StartTimers(); return; }
+        var package = AppDeployment.CurrentPackage;
+        if (package is null)
+        {
+            _logger.LogInformation("非打包启动，商店许可不可用，按受限模式运行");
+            return;
+        }
+        if (package.SignatureKind == PackageSignatureKind.None && TryApplyLicenseFileOverride()) { StartTimers(); return; }
         try
         {
             EnsureContext();

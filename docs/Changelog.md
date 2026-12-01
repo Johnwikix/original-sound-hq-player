@@ -1,3 +1,10 @@
+## 2026-12-01 修复非打包启动时的包标识异常
+
+- `AppDeployment`、`ApplicationLanguagePreference` 根据进程的包标识选择本地存储，直接运行 EXE 也能读取和保存程序语言，MSIX 继续使用已有设置。
+- `MusicDatabaseService`、`AppSettings` 等共用对应的本地目录读取曲库备用路径、配置和缓存，非打包版显示程序集版本。
+- `LicenseService` 在非打包版以商店许可不可用状态继续启动，沿用既有功能限制。
+- `WinUIMusicPlayer.csproj` 在非打包发布目录包含界面引用的图标、图片和更新说明，修复主窗口创建后的资源缺失退出。
+
 ## 2026-12-01 常规设置支持选择程序语言
 
 - `GeneralSettingsControl`、`SettingsViewModel`、`Strings` 在「外观」的「程序字体」上方新增「程序语言」，默认选中「系统语言」，也可指定七种界面语言之一，重启后生效。

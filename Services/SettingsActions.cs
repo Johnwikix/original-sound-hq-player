@@ -85,7 +85,7 @@ public sealed partial class SettingsActions(AppState state, MusicDatabaseService
         }
         catch
         {
-            settingsDirectory = ApplicationData.Current.LocalFolder.Path;
+            settingsDirectory = AppDeployment.LocalDirectory;
         }
         var folder = await StorageFolder.GetFolderFromPathAsync(settingsDirectory);
         var options = new FolderLauncherOptions

@@ -27,7 +27,7 @@ public sealed class CurvePresetService
             }
             catch
             {
-                return Path.Combine(Windows.Storage.ApplicationData.Current.LocalFolder.Path, "ConvolutionCurves.json");
+                return Path.Combine(AppDeployment.LocalDirectory, "ConvolutionCurves.json");
             }
         }
     }

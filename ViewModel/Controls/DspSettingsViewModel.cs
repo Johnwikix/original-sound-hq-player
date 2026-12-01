@@ -180,7 +180,7 @@ public partial class DspSettingsViewModel : ObservableObject
         ImportFailed = false;
         try
         {
-            string directory = Path.Combine(Windows.Storage.ApplicationData.Current.LocalFolder.Path, "ImpulseResponses", Guid.NewGuid().ToString("N"));
+            string directory = Path.Combine(AppDeployment.LocalDirectory, "ImpulseResponses", Guid.NewGuid().ToString("N"));
             string destination = Path.Combine(directory, Path.GetFileName(path));
             if (System.Text.Encoding.UTF8.GetByteCount(destination) > 1024) throw new IOException("IR path is too long.");
             await Task.Run(() =>

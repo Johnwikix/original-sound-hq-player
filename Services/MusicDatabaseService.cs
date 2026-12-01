@@ -94,7 +94,7 @@ namespace WinUIMusicPlayer.Services
             {
                 string documents = Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments);
                 string? preferred = string.IsNullOrEmpty(documents) ? null : Path.Combine(documents, "OriginalSoundPlayer", "DataBase");
-                _dbConnection = await LibraryDatabaseMigration.OpenAsync(preferred, ApplicationData.Current.LocalFolder.Path,
+                _dbConnection = await LibraryDatabaseMigration.OpenAsync(preferred, AppDeployment.LocalDirectory,
                     InitializeSchemaAsync, path => _logger.LogInformation("已验证曲库迁移前备份：{BackupPath}", path));
                 AppViewModel = App.Services.GetRequiredService<AppViewModel>();
                 _initializedTcs.TrySetResult();
@@ -163,7 +163,7 @@ namespace WinUIMusicPlayer.Services
             }
             catch
             {
-                return Path.Combine(ApplicationData.Current.LocalFolder.Path, "Settings.json");
+                return Path.Combine(AppDeployment.LocalDirectory, "Settings.json");
             }
         }
 
@@ -181,7 +181,7 @@ namespace WinUIMusicPlayer.Services
             }
             catch
             {
-                return Path.Combine(ApplicationData.Current.LocalFolder.Path, "PlayState.json");
+                return Path.Combine(AppDeployment.LocalDirectory, "PlayState.json");
             }
         }
 
@@ -199,7 +199,7 @@ namespace WinUIMusicPlayer.Services
             }
             catch
             {
-                return Path.Combine(ApplicationData.Current.LocalFolder.Path, "DesktopLyricsState.json");
+                return Path.Combine(AppDeployment.LocalDirectory, "DesktopLyricsState.json");
             }
         }
 
@@ -260,7 +260,7 @@ namespace WinUIMusicPlayer.Services
             }
             catch
             {
-                return Path.Combine(ApplicationData.Current.LocalFolder.Path, "VersionRecord.json");
+                return Path.Combine(AppDeployment.LocalDirectory, "VersionRecord.json");
             }
         }
 
@@ -1099,7 +1099,7 @@ namespace WinUIMusicPlayer.Services
             {
                 settings = new SaveSettings
                 {
-                    MusicCoverCache = Path.Combine(ApplicationData.Current.LocalFolder.Path, "MusicCoverCache")
+                    MusicCoverCache = Path.Combine(AppDeployment.LocalDirectory, "MusicCoverCache")
                 };
                 await InsertSettings(settings);
             }
@@ -1228,7 +1228,7 @@ namespace WinUIMusicPlayer.Services
                 AppViewModel.LyricsMargin = new Thickness(settings.LyricsMargin, 0, settings.LyricsMargin, 0);
                 AppViewModel.GlobalFontSize = settings.GlobalFontSize;
                 AppViewModel.IsGlobalFontSizeEnabled = settings.IsGlobalFontSizeEnabled;
-                AppViewModel.MusicCoverCache = string.IsNullOrEmpty(settings.MusicCoverCache) ? Path.Combine(ApplicationData.Current.LocalFolder.Path, "MusicCoverCache") : settings.MusicCoverCache;
+                AppViewModel.MusicCoverCache = string.IsNullOrEmpty(settings.MusicCoverCache) ? Path.Combine(AppDeployment.LocalDirectory, "MusicCoverCache") : settings.MusicCoverCache;
                 AppViewModel.SpectralEnhancement = (int)audio.SpectralEnhancement;
                 AppViewModel.RestoreOutputPreferences(audio);
                 AppViewModel.AtmosEndpointId = audio.AtmosEndpointId ?? "";
@@ -1300,7 +1300,7 @@ namespace WinUIMusicPlayer.Services
             {
                 AppViewModel.IsColorPickerVisible = true;
             }
-            AppViewModel.Version = $"{Windows.ApplicationModel.Package.Current.Id.Version.Major}.{Windows.ApplicationModel.Package.Current.Id.Version.Minor}.{Windows.ApplicationModel.Package.Current.Id.Version.Build}.{Windows.ApplicationModel.Package.Current.Id.Version.Revision}";
+            AppViewModel.Version = AppDeployment.Version;
             _ = AppViewModel.GetWasapiDeviceAsync();
         }
 

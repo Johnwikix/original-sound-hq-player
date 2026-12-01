@@ -1,5 +1,4 @@
 <Project Sdk="Microsoft.NET.Sdk">
-  <Sdk Name="PublishWithSatoriGC" Version="11.0.1-satori.44643583273.1" />
   <PropertyGroup>
     <OutputType>WinExe</OutputType>
     <TargetFramework>net11.0-windows10.0.26100.0</TargetFramework>
@@ -370,6 +369,7 @@
   </ItemGroup>
   <ItemGroup>
     <Content Include="UpdateNotes.json" />
+    <Content Update="Assets\**\*;UpdateNotes.json" CopyToPublishDirectory="PreserveNewest" Condition="'$(WindowsPackageType)' == 'None'" />
     <Content Include="Legal\*.json" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
   </ItemGroup>
   <!-- Satori 的资产路径混用分隔符；统一为 FullPath，确保 MSIX 能按优化快照排除 R2R/裁剪前的输入。 -->
