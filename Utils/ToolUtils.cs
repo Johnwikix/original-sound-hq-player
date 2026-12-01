@@ -996,6 +996,9 @@ namespace WinUIMusicPlayer.Utils
         {
             string lastLevelDirectory = Path.GetDirectoryName(file.Path);
             string lastLevelFolderPath = Path.GetFileName(Path.TrimEndingDirectorySeparator(lastLevelDirectory));
+            bool isWave = WaveSourceFormat.IsWave(file.FileType);
+            WaveSourceFormat? wave = isWave
+                ? await Task.Run(() => WaveSourceFormat.ReadFile(file.Path)).ConfigureAwait(false) : null;
             Track? track = null;
             try
             {
@@ -1012,7 +1015,8 @@ namespace WinUIMusicPlayer.Utils
                 if (!string.IsNullOrWhiteSpace(track.Artist)) artist = track.Artist;
                 if (!string.IsNullOrWhiteSpace(track.Album)) album = track.Album;
                 int sampleRate = (int)track.SampleRate;
-                int bitDepth = IsDsdExtension(file.Path) ? 1 : track.BitDepth <= 0 ? await GetBitDepth(file) : track.BitDepth;
+                int bitDepth = isWave ? wave?.BitDepth ?? 0
+                    : IsDsdExtension(file.Path) ? 1 : track.BitDepth <= 0 ? await GetBitDepth(file) : track.BitDepth;
                 int bitRate = track.Bitrate == 0 ? await GetBitRate(file) : track.Bitrate;
                 int year = track.Year ?? 0;
                 duration = TimeSpan.FromMilliseconds(track.DurationMs);
@@ -1063,13 +1067,17 @@ namespace WinUIMusicPlayer.Utils
                     UpdateTime = ToolUtils.GetSafeFileUpdateTime(file.Path)
                 };
                 AudioMetadataTags.Read(track).ApplyTo(music);
-                music.CodecId = track.AudioFormat.ShortName ?? "";
-                music.EncodingKind = track.CodecFamily switch
+                if (isWave) ApplyWaveFormat(music, wave);
+                else
                 {
-                    ATL.AudioData.AudioDataIOFactory.CF_LOSSLESS => 1,
-                    ATL.AudioData.AudioDataIOFactory.CF_LOSSY => 2,
-                    _ => 0
-                };
+                    music.CodecId = track.AudioFormat.ShortName ?? "";
+                    music.EncodingKind = track.CodecFamily switch
+                    {
+                        ATL.AudioData.AudioDataIOFactory.CF_LOSSLESS => 1,
+                        ATL.AudioData.AudioDataIOFactory.CF_LOSSY => 2,
+                        _ => 0
+                    };
+                }
                 return (music, lyrics);
             }
             catch (Exception ex)
@@ -1101,6 +1109,7 @@ namespace WinUIMusicPlayer.Utils
                         UpdateTime = ToolUtils.GetSafeFileUpdateTime(file.Path)
                     };
                     wavFileInfo.AdditionalMetadata?.ApplyTo(music);
+                    if (isWave) ApplyWaveFormat(music, wave);
                     return (music, wavFileInfo.Lyrics);
                 }
                 catch (Exception innerEx)
@@ -1110,6 +1119,19 @@ namespace WinUIMusicPlayer.Utils
 
             }
             return (null, null);
+        }
+
+        internal static void ApplyWaveFormat(Music music, WaveSourceFormat? wave)
+        {
+            // ATL and the shell can both report the encoded container size for WAV.
+            music.BitDepth = wave?.BitDepth ?? 0;
+            music.EncodingKind = wave?.EncodingKind ?? 0;
+            music.CodecId = wave?.CodecId ?? "";
+            if (wave is { } format)
+            {
+                music.SampleRate = format.SampleRate;
+                music.Channel = format.Channels;
+            }
         }
 
         private static readonly string[] SampleSizeProps = ["System.Audio.SampleSize"];

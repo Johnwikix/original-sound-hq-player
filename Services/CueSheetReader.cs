@@ -12,6 +12,7 @@ using System.Threading.Tasks;
 using AudioDecoding.Shared;
 using FFmpeg.AutoGen;
 using WinUIMusicPlayer.Model;
+using WinUIMusicPlayer.Utils;
 
 namespace WinUIMusicPlayer.Services;
 
@@ -331,7 +332,7 @@ internal sealed record CueSheetReader(string Path, CueFileRevision Revision, str
 
         long limit = 8L + BinaryPrimitives.ReadUInt32LittleEndian(header[4..]);
         if (limit > file.Length) throw Invalid("Incomplete WAV source");
-        int rateWav = 0, blockAlign = 0, bitDepth = 0;
+        WaveSourceFormat wave = default;
         long dataLength = 0;
         Span<byte> fmt = stackalloc byte[40];
         while (file.Position + 8 <= limit)
@@ -343,26 +344,18 @@ internal sealed record CueSheetReader(string Path, CueFileRevision Revision, str
             if (header[..4].SequenceEqual("fmt "u8))
             {
                 if (length < 16) throw Invalid("Incomplete WAV format");
-                file.ReadExactly(fmt[..(int)Math.Min(length, fmt.Length)]);
-                int format = BinaryPrimitives.ReadUInt16LittleEndian(fmt);
-                bitDepth = BinaryPrimitives.ReadUInt16LittleEndian(fmt[14..]);
-                if (format == 0xFFFE && length >= 40 && fmt[26..40].SequenceEqual(new byte[] { 0, 0, 0, 0, 0x10, 0, 0x80, 0, 0, 0xAA, 0, 0x38, 0x9B, 0x71 }))
-                {
-                    format = BinaryPrimitives.ReadUInt16LittleEndian(fmt[24..]);
-                    int validBits = BinaryPrimitives.ReadUInt16LittleEndian(fmt[18..]);
-                    if (validBits > 0 && validBits <= bitDepth) bitDepth = validBits;
-                }
-                if (format is not (1 or 3)) throw Invalid("WAV source is not PCM");
-                rateWav = BinaryPrimitives.ReadInt32LittleEndian(fmt[4..]);
-                blockAlign = BinaryPrimitives.ReadUInt16LittleEndian(fmt[12..]);
+                Span<byte> format = fmt[..(int)Math.Min(length, fmt.Length)];
+                file.ReadExactly(format);
+                if (!WaveSourceFormat.TryParse(format, out wave) || wave.EncodingKind != LosslessEncodingKind)
+                    throw Invalid("WAV source is not PCM");
             }
             else if (header[..4].SequenceEqual("data"u8)) dataLength = length;
-            if (rateWav > 0 && blockAlign > 0 && dataLength > 0) break;
+            if (wave.SampleRate > 0 && dataLength > 0) break;
             file.Position = next;
         }
-        if (rateWav <= 0 || blockAlign <= 0 || dataLength < blockAlign || dataLength % blockAlign != 0)
+        if (wave.SampleRate <= 0 || wave.BlockAlign <= 0 || dataLength < wave.BlockAlign || dataLength % wave.BlockAlign != 0)
             throw Invalid("WAV stream has no exact sample count");
-        return (rateWav, dataLength / blockAlign, bitDepth, null);
+        return (wave.SampleRate, dataLength / wave.BlockAlign, wave.BitDepth, wave.CodecId);
     }
 
     private static unsafe (int Rate, long Samples, int BitDepth, string? CodecId) ReadAdditionalPcmLength(string path, CancellationToken token)

@@ -87,6 +87,7 @@ namespace WinUIMusicPlayer.Services
 {
     public sealed class MusicDatabaseService
     {
+        internal void RefreshLegacyWaveMetadata(Music music) { }
         public Task AddMusicListToPlayList(IEnumerable<Music> songs, int id) => Task.CompletedTask;
         public Task SaveFavoriteOrderAsync(IEnumerable<Music> songs) => Task.CompletedTask;
         public Task AddToFavourite(Music music) => Task.CompletedTask;

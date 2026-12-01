@@ -23,7 +23,7 @@
     <Compile Include="../../Helper/ReadOnlyMappedStream.cs" />
     <Compile Include="../../Helper/DefaultCoverPaletteCache.cs" />
     <Compile Include="../../Services/CoverPresentationService.cs" />
-    <Compile Include="../../Utils/SourceAudioFormat.cs" />
+    <Compile Include="../../Utils/SourceAudioFormat.cs;../../Utils/WaveSourceFormat.cs" />
     <Compile Include="../../Services/SystemMediaControlsService.cs" />
     <Compile Include="../../Services/ApplicationTasks.cs" />
     <Compile Include="../../Services/AppLifecycle.cs" />

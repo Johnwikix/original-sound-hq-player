@@ -36,7 +36,7 @@
     <Compile Include="../../Model/SongRecord.cs;../../Model/PlayListMusic.cs" />
     <Compile Include="../../Services/Lyrics/LyricsParser*.cs;../../Services/Lyrics/LyricsRepository.cs;../../Services/Lyrics/LyricsLegacyMigration.cs" />
     <ProjectReference Include="../../External/Lyricify.Lyrics.Helper/Lyricify.Lyrics.Helper.csproj" />
-    <Compile Include="../../AudioConverters/FFmpegMetadataProbe.cs" />
+    <Compile Include="../../AudioConverters/FFmpegMetadataProbe.cs;../../Utils/WaveSourceFormat.cs;../../Utils/SourceAudioFormat.cs" />
     <PackageReference Include="CommunityToolkit.Mvvm" Version="8.4.2" />
     <PackageReference Include="Microsoft.Extensions.DependencyInjection" Version="10.0.13" />
     <PackageReference Include="sqlite-net-pcl" Version="1.11.285" />

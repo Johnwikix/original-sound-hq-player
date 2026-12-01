@@ -213,6 +213,7 @@ namespace WinUIMusicPlayer.ViewModel
             if (_disposed) return;
             SystemMediaControlsService.UpdateTimelineProperties(TimeSpan.FromMilliseconds(positionMs), music.Duration);
             _ = UpdatePlayBar(music, token);
+            _musicDatabaseService.RefreshLegacyWaveMetadata(music);
         }
 
         /// <summary>
