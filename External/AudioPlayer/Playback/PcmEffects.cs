@@ -78,7 +78,7 @@ internal sealed class PcmEffects : IDisposable
             return convolutionTail + (target.Hall?.TailFrames ?? 0);
         }
     }
-    private bool _disposed, _attempted;
+    private bool _disposed, _attempted, _standby;
     private int _resetVersion, _renderResetVersion;
     private double _gain = 1, _gainStep;
     private int _gainFrames;
@@ -108,6 +108,7 @@ internal sealed class PcmEffects : IDisposable
         lock (_control)
         {
             if (_disposed) return;
+            _standby = false;
             // 控制线程先准备完整实例，再发布启用快照；默认旁路不创建前瞻缓冲。
             if (settings.IsEnabled && settings.TruePeakLimiterEnabled && _limiter == null && _channels is >= 1 and <= 8)
                 Volatile.Write(ref _limiter, new TruePeakLimiter(_rate, _channels));
@@ -138,6 +139,37 @@ internal sealed class PcmEffects : IDisposable
             Publish();
         }
         StateChanged?.Invoke();
+    }
+
+    internal bool ConfigureStandby(PcmEffects active)
+    {
+        lock (active._control)
+        {
+            if (active._disposed || !active.IsPrepared) return false;
+            lock (_control)
+            {
+                if (_disposed) return false;
+                _standby = true;
+                _settings = active._settings;
+                if (_settings is { IsEnabled: true, TruePeakLimiterEnabled: true } && active._limiter != null)
+                    Volatile.Write(ref _limiter, _limiter ?? new TruePeakLimiter(_rate, _channels));
+                // Only input gain is used before handoff. The outgoing session keeps exclusive access to
+                // the convolution and reverb histories until the renderer promotes this session.
+                _hall = active._hall;
+                _filter = active._filter;
+                _convolutionStatus = active._convolutionStatus;
+                _impulsePath = active._impulsePath;
+                _curveKey = active._curveKey;
+                _autoHeadroom = active._autoHeadroom;
+                _requiresSpectrum = active._requiresSpectrum;
+                _autoGainDb = active._autoGainDb;
+                _spectra = active._spectra;
+                _prepared = active._prepared;
+                _preampDb = active._preampDb;
+                PublishTarget();
+                return true;
+            }
+        }
     }
 
     /// <summary>仅在旧输出已停止、新输出尚未启动时调用，禁止旧设备曲线和尾音进入新设备。</summary>
@@ -264,7 +296,7 @@ internal sealed class PcmEffects : IDisposable
         PublishTarget();
         int version = ++_preampVersion;
         _preampCancellation?.Cancel(); _preampCancellation?.Dispose(); _preampCancellation = null;
-        if (!_settings.IsEnabled || _settings.AutoPreamp != true) return;
+        if (_standby || !_settings.IsEnabled || _settings.AutoPreamp != true) return;
         _preampCancellation = new CancellationTokenSource();
         var cancellation = _preampCancellation.Token;
         var eq = _channels <= 2 ? _equalizer : [];
@@ -395,7 +427,7 @@ internal sealed class PcmEffects : IDisposable
         // 只复用完全相同的滤波器，通过转移独占渲染所有权来保留状态，
         // 无需复制历史；缓存曲线比较引用，文件脉冲响应比较系数。
         if (target.Filter != null && previous._renderFilter is { } filter
-            && target.Filter.HasSameCoefficients(filter))
+            && (ReferenceEquals(target.Filter, filter) || target.Filter.HasSameCoefficients(filter)))
         {
             _continuedTargetFilter = target.Filter;
             _continuedFilter = _renderFilter = filter;

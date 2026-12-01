@@ -13,6 +13,7 @@ internal static unsafe partial class Program
         Run("Gapless: incompatible PCM is rejected before allocating a standby session", () => CheckStandbyFormatAllocation(path));
         Run("Gapless: EOF and terminal decoder failure retire unused standbys", CheckTerminalStandbyRetirement);
         Run("Gapless: steady-state progress does not wait for the render gate", CheckProgressDoesNotWaitForRender);
+        Run("Gapless: scoped cancellation rejects a late network plan without cancelling a newer plan", CheckScopedNetworkCancellation);
         Run("Gapless: wall-clock window, seek away, unknown duration and disabled preparation", () =>
         {
             foreach (double rate in new[] { 0.25, 1, 5 })
@@ -171,6 +172,42 @@ internal static unsafe partial class Program
                 published?.Dispose();
             }
         });
+    }
+
+    private static void CheckScopedNetworkCancellation()
+    {
+        var engine = Engine("WasapiShared");
+        Set(engine, "_streamLock", new object());
+        Set(engine, "_dspSettings", new DspSettings { GaplessPlayback = true });
+        using var first = BufferedSource(engine, [0.1, 0.1]);
+        Set(first, "<TotalMs>k__BackingField", 60_000L);
+        Set(engine, "_session", first);
+        Set(engine, "_gaplessSource", new GaplessSource(first));
+        engine.IsPlaying = true;
+        var candidate = new StreamCommand
+        {
+            Method = "queue-next",
+            SessionId = Guid.NewGuid(),
+            TimelineEpoch = first.TimelineEpoch,
+            GaplessToken = 4,
+            Source = new PlaybackSource { Kind = PlaybackSourceKind.Http, Location = "http://127.0.0.1/candidate.wav" }
+        };
+        try
+        {
+            engine.QueueNext(new(first.TimelineEpoch, 4, ""));
+            Require(!engine.HandleStreamCommand(candidate).Accepted, "cancelled descriptor was admitted after its binary cancellation");
+            Require(engine.HandleStreamCommand(candidate with { GaplessToken = 5 }).Accepted, "a newer candidate was rejected");
+            engine.QueueNext(new(first.TimelineEpoch, 4, ""));
+            Require(Preloader(engine).Request?.Token == 5, "an older cancellation detached a newer candidate");
+            engine.QueueNext(new(first.TimelineEpoch, 5, ""));
+            Require(Preloader(engine).Request == null && !engine.HandleStreamCommand(candidate with { GaplessToken = 5 }).Accepted,
+                "the cancelled plan was retained or resurrected");
+        }
+        finally
+        {
+            engine.StopGaplessAsync().GetAwaiter().GetResult();
+            Invoke(engine, "DisposeSession");
+        }
     }
 
     private static void CheckStandbyFormatAllocation(string path)

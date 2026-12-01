@@ -93,8 +93,15 @@ internal static class NativeRapidNextProbe
                     Send(CommandId.PlayOccurrence, payload[..length]).GetAwaiter().GetResult();
                 };
                 host.Ipc.QueueReply = async () => { await Send(CommandId.QueueNext, host.Ipc.Queued[^1].Write()); return true; };
-                host.Ipc.CancelReply = async () => BinaryPrimitives.ReadInt64LittleEndian(
-                    await Send(CommandId.QueueNext, new GaplessRequest(0, 0, "").Write()));
+                host.Ipc.ScopedCancelReply = async (epoch, token) =>
+                {
+                    Require(epoch > 0 && token > 0, "Rapid Next cancellation must identify its outgoing epoch and plan token");
+                    byte[] receipt = await Send(CommandId.QueueNext, new GaplessRequest(epoch, token, "").Write());
+                    Require(receipt.Length == 24, "Scoped cancellation did not return the committed token, epoch, and position");
+                    return (BinaryPrimitives.ReadInt64LittleEndian(receipt),
+                        BinaryPrimitives.ReadInt64LittleEndian(receipt.AsSpan(8)),
+                        BinaryPrimitives.ReadInt64LittleEndian(receipt.AsSpan(16)));
+                };
                 var received = new HashSet<long>();
                 host.Ipc.ManualReply = async request =>
                 {

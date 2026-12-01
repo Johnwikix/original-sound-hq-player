@@ -42,6 +42,7 @@ public sealed partial class WebDavLibraryService(MusicDatabaseService database, 
     public CancellationToken StoppingToken => _stop.Token;
     public event Action<WebDavScanStatus>? StatusChanged;
     public event Action<int, bool>? SourceAvailabilityChanged;
+    internal event Action<int, bool>? PlaybackSourceChanged;
     public event Action? SourcesChanged;
     private static readonly HashSet<string> AudioExtensions = new(StringComparer.OrdinalIgnoreCase)
         { ".mp3", ".flac", ".m4a", ".aac", ".wav", ".aiff", ".aif", ".ogg", ".oga", ".opus", ".ape", ".wv", ".dsf", ".dff", ".wma" };
@@ -661,6 +662,7 @@ public sealed partial class WebDavLibraryService(MusicDatabaseService database, 
         }
         StatusChanged = null;
         SourceAvailabilityChanged = null;
+        PlaybackSourceChanged = null;
         SourcesChanged = null;
     }
 }

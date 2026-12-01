@@ -23,6 +23,14 @@ internal sealed class GaplessSource(Session current) : IRenderSource
     private bool _rejectPending, _manualRequested, _manualOverlap, _overlapActive;
     internal Session Current => Volatile.Read(ref _current);
     internal Session? Pending => Volatile.Read(ref _next);
+    internal bool HasFailedPending
+    {
+        get
+        {
+            lock (_gate)
+                return _next is { } next && (_rejectPending || next.DecodeFailure != null || next.InputEnded && next.ReadyFrames == 0);
+        }
+    }
     internal long CompletedToken => Volatile.Read(ref _completedToken);
     public RenderKind Kind => RenderKind.Pcm;
     public int SampleRate => _sampleRate;
@@ -59,6 +67,7 @@ internal sealed class GaplessSource(Session current) : IRenderSource
     internal bool Queue(Session next, long token, TrackTransitionStyle style = TrackTransitionStyle.Gapless,
         int durationMs = DspSettings.DefaultCrossfadeMilliseconds, bool transitionNow = false)
     {
+        PrepareTransitionScratch(style);
         lock (_gate)
         {
             if (_next != null || next.Kind != Kind || next.SampleRate != SampleRate
@@ -74,6 +83,7 @@ internal sealed class GaplessSource(Session current) : IRenderSource
 
     internal TransitionNowStatus RequestTransitionNow(long epoch, long token, TrackTransitionStyle style, int durationMs)
     {
+        PrepareTransitionScratch(style);
         lock (_gate)
         {
             if (_current.TimelineEpoch != epoch || _token != token || _next is not { } next || _rejectPending
@@ -98,6 +108,8 @@ internal sealed class GaplessSource(Session current) : IRenderSource
 
     internal void UpdateTransition(TrackTransitionStyle style, int durationMs)
     {
+        if (Pending == null) return;
+        PrepareTransitionScratch(style);
         lock (_gate)
         {
             if (_next != null && !_manualRequested) SetTransition(style, durationMs);
@@ -109,7 +121,13 @@ internal sealed class GaplessSource(Session current) : IRenderSource
         _style = style;
         _overlapLimit = style is TrackTransitionStyle.Crossfade or TrackTransitionStyle.Smart
             ? (int)((long)DspSettings.NormalizeCrossfadeMilliseconds(durationMs) * SampleRate / 1000) : 0;
-        if (_overlapLimit > 0) _mixBuffer ??= new double[(MixBlockFrames + 1) * Channels];
+    }
+
+    // Control callers prepare scratch before taking the monitor shared with the device callbacks.
+    private void PrepareTransitionScratch(TrackTransitionStyle style)
+    {
+        if (style is not (TrackTransitionStyle.Crossfade or TrackTransitionStyle.Smart) || Volatile.Read(ref _mixBuffer) != null) return;
+        Interlocked.CompareExchange(ref _mixBuffer, new double[(MixBlockFrames + 1) * Channels], null);
     }
 
     internal Session? Cancel()
@@ -239,8 +257,9 @@ internal sealed class GaplessSource(Session current) : IRenderSource
         if (duration < MinimumOverlapFrames) return 0;
         long prefix = _manualRequested ? 0 : remaining - duration;
         if (prefix >= frames || prefix >= outgoing.ReadyFrames) return 0;
-        // Buffer only enough for this pull. Both decoder threads continue filling their rings in parallel.
-        int needed = (int)Math.Min(duration, frames - prefix);
+        // A bounded candidate stops writing at its committed prefix until ownership changes.
+        // Have the whole overlap ready before making any of its samples audible.
+        int needed = next.StandbyOverlapFrames > 0 ? duration : (int)Math.Min(duration, frames - prefix);
         if (incoming.ReadyFrames < needed) return 0;
         overlap = duration;
         return (int)prefix;
@@ -258,6 +277,7 @@ internal sealed class GaplessSource(Session current) : IRenderSource
         long incomingLength = incoming.Ended ? incoming.ReadyFrames : next.MsToFrames(next.TotalMs);
         remaining = outgoing.Ended ? outgoing.ReadyFrames : Math.Max(outgoing.ReadyFrames, outgoingLength - played);
         int preferred = _overlapLimit;
+        if (next.StandbyOverlapFrames > 0) preferred = Math.Min(preferred, next.StandbyOverlapFrames);
         int lengthDivisor = 2;
         if (_style == TrackTransitionStyle.Smart)
         {
@@ -341,6 +361,7 @@ internal sealed class GaplessSource(Session current) : IRenderSource
     private void Promote(Session next, bool preserveInputGain)
     {
         next.ContinueDspFrom(_current, preserveInputGain);
+        next.EnableStandbyRefill();
         _next = null;
         _manualRequested = false;
         _overlapRemaining = _recoveryRemaining = 0;

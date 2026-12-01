@@ -10,7 +10,9 @@ Environment.SetEnvironmentVariable("ORIGINALSOUND_IPC_SCOPE", "dav-recovery-" + 
 using var ui = new UiContext();
 SynchronizationContext.SetSynchronizationContext(ui);
 App.MainWindow.DispatcherQueue.Attach();
-Task run = RunAsync();
+Task run = args is ["mixed", string origin, string player, string workspace]
+    ? MixedPlaybackChecks.RunAsync(origin, player, workspace)
+    : RunAsync();
 ui.Run(run);
 await run;
 
@@ -198,6 +200,38 @@ static async Task RunAsync()
         "initial FFmpeg range on a sequential source returns a full response");
     Check((await peer.RequestAsync(1, 2)).Status == 416, "sequential bridge rejects a nonzero range");
 
+    var blockedRead = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+    library.BlockAudioOpening = blockedRead;
+    var reading = peer.RequestAsync(0, 0);
+    await blockedRead.Task.WaitAsync(TimeSpan.FromSeconds(5));
+    var stopReceived = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+    using (var acknowledgeStop = new ManualResetEventSlim())
+    {
+        peer.StopBarrier = () =>
+        {
+            stopReceived.TrySetResult();
+            if (!acknowledgeStop.Wait(TimeSpan.FromSeconds(8))) throw new TimeoutException("test did not release Stop acknowledgement");
+        };
+        Task stopping = remote.StopAsync();
+        try
+        {
+            await stopReceived.Task.WaitAsync(TimeSpan.FromSeconds(5));
+            try
+            {
+                await reading.WaitAsync(TimeSpan.FromSeconds(2));
+                throw new InvalidOperationException("expected the interrupted bridge read to fail");
+            }
+            catch (HttpRequestException) { }
+            Check(!stopping.IsCompleted, "Stop closes the sequential bridge even while the native acknowledgement is pending");
+        }
+        finally
+        {
+            acknowledgeStop.Set();
+            await stopping;
+            peer.StopBarrier = null;
+        }
+    }
+
     int preparesBeforeStop = peer.Prepares;
     var blockedProbe = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
     library.BlockAudioOpening = blockedProbe;
@@ -209,8 +243,41 @@ static async Task RunAsync()
     await opening;
     Check(peer.Prepares == preparesBeforeStop && remote.GetProgress() is null,
         "stopping during origin range probing cancels preparation before opening a decoder");
+
+    // Both the occupied candidate and a queued waiter must leave when the service shuts down.
+    var stalledCandidate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+    library.BlockAudioOpening = stalledCandidate;
+    var activeOpening = remote.OpenTransitionCandidateAsync(network, default);
+    await stalledCandidate.Task.WaitAsync(TimeSpan.FromSeconds(5));
+    var queuedOpening = remote.OpenTransitionCandidateAsync(network2, default);
+    await remote.StopForShutdownAsync().WaitAsync(TimeSpan.FromSeconds(5));
+    await CheckCancelledAsync(activeOpening);
+    await CheckCancelledAsync(queuedOpening);
+    await CheckCancelledAsync(remote.OpenTransitionCandidateAsync(network2, default));
+    Check(true, "shutdown cancels the active and queued opens and rejects new candidates");
+
+    library.BlockAudioOpening = null;
+    var orphan = new RemotePlaybackService(library, cache, state, statistics, NullLogger<RemotePlaybackService>.Instance);
+    var openedCandidate = await orphan.OpenTransitionCandidateAsync(network, default);
+    await orphan.StopForShutdownAsync().WaitAsync(TimeSpan.FromSeconds(5));
+    await orphan.ReleaseTransitionCandidateAsync(openedCandidate);
+    using var loopback = new HttpClient { Timeout = TimeSpan.FromSeconds(3) };
+    try
+    {
+        using var response = await loopback.GetAsync(openedCandidate.Source.Location);
+        throw new InvalidOperationException("shutdown left the candidate bridge accepting requests");
+    }
+    catch (HttpRequestException) { }
+    Check(true, "shutdown closes a prepared candidate and shares concurrent retirement");
     cache.Clear();
     Console.WriteLine("PASS: remote recovery integration completed");
+}
+
+static async Task CheckCancelledAsync(Task task)
+{
+    try { await task.WaitAsync(TimeSpan.FromSeconds(5)); }
+    catch (OperationCanceledException) { return; }
+    throw new InvalidOperationException("expected remote candidate opening to be cancelled");
 }
 
 static async Task WaitAsync(Func<bool> condition)
@@ -234,7 +301,7 @@ sealed class UiContext : SynchronizationContext, IDisposable
     public override void Post(SendOrPostCallback callback, object? state) => _queue.Add((callback, state));
     public void Run(Task task)
     {
-        long deadline = Environment.TickCount64 + 45000;
+        long deadline = Environment.TickCount64 + 90000;
         while (!task.IsCompleted)
         {
             if (Environment.TickCount64 > deadline) throw new TimeoutException("remote regression stalled");

@@ -114,7 +114,8 @@ namespace WinUIMusicPlayer.Services
             var remoteSyncPlayback = App.Services.GetRequiredService<RemoteSync.RemotePlaybackBridge>();
             shutdown.RegisterStop(remoteSyncPlayback.StopAsync);
             shutdown.RegisterStop(remoteSync.StopAsync);
-            shutdown.RegisterStop(remotePlayback.StopAsync);
+            shutdown.RegisterStop(App.Services.GetRequiredService<PlaybackCoordinator>().StopGaplessForShutdownAsync);
+            shutdown.RegisterStop(remotePlayback.StopForShutdownAsync);
             var remoteSources = App.Services.GetRequiredService<WebDavSourcesViewModel>();
             shutdown.RegisterStop(remoteSources.StopAsync);
             shutdown.RegisterStop(remoteLibrary.StopAsync);

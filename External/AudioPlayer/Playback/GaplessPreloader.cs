@@ -18,11 +18,11 @@ internal sealed class GaplessPreloader(object gate,
     private bool _running, _stopped;
     private long _generation;
     // 在与引擎相同的锁内读取，不另存已接受计划的副本。
-    internal GaplessRequest? Request { get; private set; }
+    internal GaplessPlan? Request { get; private set; }
     internal GaplessPreparationState State { get; private set; }
     internal Task Completion { get { lock (gate) return _worker; } }
 
-    internal void SetPlan(GaplessRequest request)
+    internal void SetPlan(GaplessPlan request)
     {
         lock (gate)
         {
@@ -113,6 +113,9 @@ internal sealed class GaplessPreloader(object gate,
                 if (_stopped || work.Generation != _generation || cancellation.IsCancellationRequested) return;
                 if (session is not null && publish(work.Preparation, session))
                 {
+                    // HTTP interrupt callbacks still read this token after publication.
+                    // From here Session.CancelIo owns interruption of the published decoder.
+                    _opening = null;
                     session = null; // 已发布会话的所有权现归引擎。
                     State = GaplessPreparationState.Ready;
                 }
@@ -157,8 +160,21 @@ internal sealed class GaplessPreloader(object gate,
     }
 }
 
+internal sealed record GaplessPlan(GaplessRequest Request, Guid StreamSessionId = default, PlaybackSource? RemoteSource = null)
+{
+    internal long Epoch => Request.Epoch;
+    internal long Token => Request.Token;
+    internal string Path => Request.Path;
+    internal AudioInput Input => Request.Input;
+    internal bool PreserveAlbumBoundary => Request.PreserveAlbumBoundary;
+    internal AudioSampleRange? SampleRange => Request.SampleRange;
+
+    public static implicit operator GaplessPlan(GaplessRequest request) => new(request);
+}
+
 /// <summary>准备时捕获解码器配置，发布时读取 DSP 目标设置。</summary>
-internal sealed record GaplessPreparation(GaplessRequest Request, Session Current, GaplessSource Source,
+internal sealed record GaplessPreparation(GaplessPlan Request, Session Current, GaplessSource Source,
     int DsdRate, int DsdGain, int Latency, bool Surround, double PlaybackRate, bool BitstreamEnabled,
     SpectralEnhancementMode Enhancement = SpectralEnhancementMode.Off, int? EnhancementDeviceRate = null,
-    PcmResampleMode ResampleMode = PcmResampleMode.Source, int ResampleTargetRate = 192000, bool MeasureTransitionIntro = false);
+    PcmResampleMode ResampleMode = PcmResampleMode.Source, int ResampleTargetRate = 192000, bool MeasureTransitionIntro = false,
+    bool NetworkTransition = false, int StandbyMilliseconds = 0);

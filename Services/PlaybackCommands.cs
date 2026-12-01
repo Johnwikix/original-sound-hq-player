@@ -18,6 +18,7 @@ public sealed class PlaybackCommands : IDisposable, INotifyPropertyChanged
     private readonly AppViewModel _state;
     private readonly IServiceProvider _services;
     private bool _toggleInFlight;
+    private long _playbackIntent;
     private bool? _pendingPlaying;
     private volatile bool _disposed;
     private readonly DispatcherQueueHandler _refreshAvailability;
@@ -63,9 +64,21 @@ public sealed class PlaybackCommands : IDisposable, INotifyPropertyChanged
         var remote = _services.GetRequiredService<RemotePlaybackService>();
         bool pausing = playing == false || (playing is null &&
             (_state.CurrentPlayingMusic?.IsRemote == true ? remote.WantsPlay : _state.IsPlaying));
-        if (pausing && _state.State.Playback.PendingSelection is not null)
-            _services.GetRequiredService<PlaybackCoordinator>().CancelPendingSelection();
-        if (!pausing && !_state.IsPlaying && _state.State.Playback.PendingSelection is null &&
+        long intent = ++_playbackIntent;
+        if (pausing)
+        {
+            var coordinator = _services.GetRequiredService<PlaybackCoordinator>();
+            if (_state.State.Playback.PendingSelection is not null) coordinator.CancelPendingSelection();
+            await coordinator.RunTransitionControlAsync(() => intent == _playbackIntent
+                ? ApplyPlaybackIntentAsync(false, remote) : Task.CompletedTask);
+        }
+        else await ApplyPlaybackIntentAsync(playing, remote);
+    }
+
+    private async Task ApplyPlaybackIntentAsync(bool? playing, RemotePlaybackService remote)
+    {
+        if (!CanPlay) return;
+        if (playing != false && !_state.IsPlaying && _state.State.Playback.PendingSelection is null &&
             _state.CurrentPlayingMusic is { IsRemote: false, SongId: > 0 } current && (current.IsMissing || current.IsDetached) &&
             _state.State.Queue.RequestedVersion(_state.State.Queue.CurrentEntryId) == 0)
         {

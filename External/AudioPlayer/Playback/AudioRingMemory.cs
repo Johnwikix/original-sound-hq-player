@@ -9,13 +9,40 @@ namespace AudioPlayer.Playback;
 internal sealed unsafe class AudioRingMemory<T> : SafeHandleZeroOrMinusOneIsInvalid where T : unmanaged
 {
     private readonly int _length;
+    private readonly nuint _bytes;
 
-    public AudioRingMemory(int length) : base(true)
+    public AudioRingMemory(int length, int initiallyCommitted = 0) : base(true)
     {
         if (length <= 0) throw new ArgumentOutOfRangeException(nameof(length));
         _length = length;
-        SetHandle(AudioRingAllocation.VirtualAlloc(0, checked((nuint)length * (nuint)sizeof(T)), 0x3000 /* COMMIT | RESERVE */, 0x04 /* READWRITE */));
+        _bytes = checked((nuint)length * (nuint)sizeof(T));
+        bool standby = initiallyCommitted > 0 && initiallyCommitted < length;
+        SetHandle(AudioRingAllocation.VirtualAlloc(0, _bytes, standby ? 0x2000u /* RESERVE */ : 0x3000u /* COMMIT | RESERVE */, 0x04 /* READWRITE */));
         if (IsInvalid) throw new OutOfMemoryException("Cannot allocate audio ring.");
+        if (standby && AudioRingAllocation.VirtualAlloc(handle, (nuint)initiallyCommitted * (nuint)sizeof(T), 0x1000 /* COMMIT */, 0x04) == 0)
+        {
+            Dispose();
+            throw new OutOfMemoryException("Cannot allocate standby audio frames.");
+        }
+    }
+
+    // The renderer keeps using the committed prefix while the control thread enables normal buffering.
+    public bool TryCommitAll()
+    {
+        bool pinned = false;
+        try
+        {
+            DangerousAddRef(ref pinned);
+            return AudioRingAllocation.VirtualAlloc(handle, _bytes, 0x1000 /* COMMIT */, 0x04) != 0;
+        }
+        catch (ObjectDisposedException)
+        {
+            return false;
+        }
+        finally
+        {
+            if (pinned) DangerousRelease();
+        }
     }
 
     public void CopyFrom(ReadOnlySpan<T> source, int offset)

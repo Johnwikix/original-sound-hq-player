@@ -22,6 +22,7 @@ public sealed partial class PlaybackEngine
     private volatile bool _streamingStopping;
     private Guid _currentStream;
     private Guid _requestedStream;
+    private Guid _handedOffStream;
     private readonly ConcurrentDictionary<Task, byte> _streamWork = new();
 
     private readonly object _streamCommandLock = new();
@@ -59,21 +60,26 @@ public sealed partial class PlaybackEngine
         lock (_streamLock)
         {
             if (_disposed != 0 || _streamingStopping) return Reject(command, "Stopping");
+            AdoptGapless();
             if (command.Method == "capabilities") return new()
             {
                 RequestId = command.RequestId, Accepted = true,
-                Capabilities = ["local-file", "http-pcm", "http-dsd", "prepare", "pause-during-prepare", "bounded-preload", "seek", "source-refresh", "buffer-status"]
+                Capabilities = ["local-file", "http-pcm", "http-dsd", "prepare", "pause-during-prepare", "bounded-preload", "seek", "source-refresh", "buffer-status", "queue-transition"]
             };
+            if (command.Method is "queue-next" or "transition-now" or "query-transition")
+                return HandleStreamTransition(command);
             if (command.Method == "prepare")
             {
                 if (command.SessionId == Guid.Empty || command.Source is null) return Reject(command, "InvalidSource");
-                if (_streamSlots.ContainsKey(command.SessionId)) return Reject(command, "DuplicateSession");
+                if (_streamSlots.ContainsKey(command.SessionId) || _gaplessPreloader?.Request?.StreamSessionId == command.SessionId)
+                    return Reject(command, "DuplicateSession");
                 if (_streamSlots.Count >= 2 || _streamWork.Count >= 2) return Reject(command, "PreparationLimit");
                 try { command.Source.Validate(); }
                 catch { return Reject(command, "InvalidSource"); }
                 if (command.Source.IsLive) return Reject(command, "UnsupportedLiveSource");
                 if (command.PositionMs < 0 || command.PositionMs > long.MaxValue / 1000 ||
                     (command.PositionMs > 0 && !command.Source.CanSeek)) return Reject(command, "SeekUnavailable");
+                CancelGapless();
                 var created = new StreamSlot(command.SessionId, command.Source)
                 {
                     ResumePosition = command.PositionMs
@@ -82,13 +88,26 @@ public sealed partial class PlaybackEngine
                 BeginPreparation(created);
                 return Snapshot(command, created);
             }
-            if (!_streamSlots.TryGetValue(command.SessionId, out var slot)) return Reject(command, "UnknownSession");
+            if (!_streamSlots.TryGetValue(command.SessionId, out var slot))
+            {
+                if (command.SessionId != Guid.Empty && command.SessionId == _handedOffStream
+                    && _session?.TimelineEpoch == _committedGaplessEpoch && command.Method is "status" or "stop")
+                    return StoppedStream(command, _committedGaplessEpoch, _currentGaplessToken, _committedGaplessPositionMs);
+                if (command.Method == "stop" && command.SessionId != Guid.Empty
+                    && _gaplessPreloader?.Request is { } pending && pending.StreamSessionId == command.SessionId)
+                {
+                    CancelQueuedThrough(pending.Epoch, pending.Token);
+                    return StoppedStream(command);
+                }
+                return Reject(command, "UnknownSession");
+            }
             switch (command.Method)
             {
                 case "status": break;
                 case "play":
                     Snapshot(command, slot);
                     if (slot.Phase == StreamPhase.Failed) return Reject(command, slot.Error ?? "SourceFailed");
+                    if (slot.Id != _currentStream) CancelGapless();
                     _requestedStream = slot.Id;
                     foreach (var other in _streamSlots.Values) if (other.Id != slot.Id) other.WantsPlay = false;
                     slot.WantsPlay = true;
@@ -102,13 +121,18 @@ public sealed partial class PlaybackEngine
                     else if (slot.Prepared is not null) CommitStream(slot);
                     break;
                 case "pause":
+                    if (_currentStream == slot.Id) CancelGapless();
+                    if (!_streamSlots.ContainsKey(slot.Id))
+                        return StoppedStream(command, _committedGaplessEpoch, _currentGaplessToken, _committedGaplessPositionMs);
                     slot.WantsPlay = false;
                     if (_currentStream == slot.Id) PauseCore();
                     break;
                 case "stop":
                     RemoveStream(slot);
-                    return new() { Accepted = true, SessionId = slot.Id, RequestId = command.RequestId, Phase = StreamPhase.Stopped };
+                    return StoppedStream(command);
                 case "seek":
+                    if (_currentStream == slot.Id) CancelGapless();
+                    if (!_streamSlots.ContainsKey(slot.Id)) return Reject(command, "UnknownSession");
                     var seekSession = _currentStream == slot.Id ? _session : slot.Prepared;
                     if (!slot.Source.CanSeek || seekSession is not { CanSeek: true } || command.PositionMs < 0 || command.PositionMs > long.MaxValue / 1000 ||
                         (seekSession.TotalMs > 0 && command.PositionMs > seekSession.TotalMs))
@@ -126,6 +150,8 @@ public sealed partial class PlaybackEngine
                     try { command.Source.Validate(); }
                     catch { return Reject(command, "InvalidSource"); }
                     if (command.Source.IsLive) return Reject(command, "UnsupportedLiveSource");
+                    if (_currentStream == slot.Id) CancelGapless();
+                    if (!_streamSlots.ContainsKey(slot.Id)) return Reject(command, "UnknownSession");
                     var replacement = new StreamSlot(slot.Id, command.Source)
                     {
                         WantsPlay = slot.WantsPlay,
@@ -141,6 +167,60 @@ public sealed partial class PlaybackEngine
             }
             return Snapshot(command, slot);
         }
+    }
+
+    private StreamReply HandleStreamTransition(StreamCommand command)
+    {
+        if (command.SessionId == Guid.Empty || command.TimelineEpoch <= 0 || command.GaplessToken <= 0)
+            return Reject(command, "InvalidTransition");
+        if (command.Method == "query-transition")
+            return TransitionReply(command, GetTransitionNowStatus(command.TimelineEpoch, command.GaplessToken, command.SessionId));
+        if (command.Source is not { Kind: PlaybackSourceKind.Http, IsLive: false } remote)
+            return Reject(command, "InvalidSource");
+        try { remote.Validate(); }
+        catch (ArgumentException) { return Reject(command, "InvalidSource"); }
+
+        var request = new GaplessPlan(new(command.TimelineEpoch, command.GaplessToken, remote.Location, command.PreserveAlbumBoundary),
+            command.SessionId, remote);
+        if (command.Method == "transition-now")
+            return TransitionReply(command, TryTransitionNowLocked(request));
+        if (!TryQueueNextLocked(request)) return Reject(command, "TransitionUnavailable");
+        return TransitionReply(command, TransitionNowStatus.Preparing);
+    }
+
+    private StreamReply TransitionReply(StreamCommand command, TransitionNowStatus status) => new()
+    {
+        RequestId = command.RequestId,
+        SessionId = command.SessionId,
+        Accepted = status != TransitionNowStatus.Unavailable,
+        TransitionStatus = status,
+        TimelineEpoch = _session?.TimelineEpoch ?? 0,
+        GaplessToken = _currentGaplessToken
+    };
+
+    private static StreamReply StoppedStream(StreamCommand command, long epoch = 0, long token = 0, long positionMs = 0) => new()
+    {
+        RequestId = command.RequestId,
+        SessionId = command.SessionId,
+        Accepted = true,
+        Phase = StreamPhase.Stopped,
+        TimelineEpoch = epoch,
+        GaplessToken = token,
+        PositionMs = positionMs
+    };
+
+    private void AdoptStreamHandoff(GaplessPlan request)
+    {
+        var outgoing = _currentStream;
+        _handedOffStream = outgoing;
+        _currentStream = _requestedStream = request.StreamSessionId;
+        if (request.RemoteSource is { } remote)
+            _streamSlots[request.StreamSessionId] = new(request.StreamSessionId, remote)
+            {
+                Phase = StreamPhase.Playing,
+                WantsPlay = IsPlaying,
+            };
+        if (outgoing != Guid.Empty && _streamSlots.TryGetValue(outgoing, out var slot)) RemoveStream(slot);
     }
 
     private void BeginPreparation(StreamSlot slot)
@@ -219,6 +299,8 @@ public sealed partial class PlaybackEngine
         if (_currentStream != Guid.Empty && _streamSlots.TryGetValue(_currentStream, out var old)) RemoveStream(old);
         DisposeSession();
         _currentStream = slot.Id;
+        _handedOffStream = Guid.Empty;
+        _currentGaplessToken = 0;
         _requestedInput = _activeInput = new(slot.Source.Location);
         _hasPendingInput = false;
         _requestedPlaybackId = _activePlaybackId = 0;
@@ -234,6 +316,8 @@ public sealed partial class PlaybackEngine
 
     private void RemoveStream(StreamSlot slot)
     {
+        if (_currentStream == slot.Id) CancelGapless();
+        if (!_streamSlots.TryGetValue(slot.Id, out var current) || !ReferenceEquals(current, slot)) return;
         slot.WantsPlay = false;
         slot.Cancel.Cancel();
         if (_currentStream == slot.Id)
@@ -286,7 +370,9 @@ public sealed partial class PlaybackEngine
             DurationMs = session is { TotalMs: > 0 } ? session.TotalMs : null,
             PlaybackRate = session?.PlaybackRate ?? 1,
             BufferedMs = session is null ? 0 : session.FramesToMs(session.ReadyFrames),
-            SeekId = session is null ? 0 : Volatile.Read(ref session.CompletedSeekId), Error = slot.Error
+            SeekId = session is null ? 0 : Volatile.Read(ref session.CompletedSeekId), Error = slot.Error,
+            TimelineEpoch = _currentStream == slot.Id ? session?.TimelineEpoch ?? 0 : 0,
+            GaplessToken = _currentStream == slot.Id ? _currentGaplessToken : 0
         };
     }
     private static StreamReply Reject(StreamCommand command, string error) => new()
@@ -295,7 +381,11 @@ public sealed partial class PlaybackEngine
     private void CancelStreams()
     {
         foreach (var slot in _streamSlots.Values) { try { slot.Cancel.Cancel(); } catch (ObjectDisposedException) { } }
-        lock (_streamLock) foreach (var slot in _streamSlots.Values) RemoveStream(slot);
+        lock (_streamLock)
+        {
+            CancelGapless();
+            foreach (var slot in _streamSlots.Values) RemoveStream(slot);
+        }
     }
     public async Task StopStreamingAsync()
     {

@@ -360,7 +360,9 @@ public sealed partial class PlaybackEngine : IDisposable
     /// <summary>输出失效后的重建（保进度）。调用方持有 _streamLock。恢复计划由调用方管理。</summary>
     private bool TryRebuildOutput(long positionMs)
     {
+        var previous = _session;
         CancelGapless();
+        if (!ReferenceEquals(_session, previous)) positionMs = _session?.CurrentMs ?? 0;
         if (_activeInput is not { } input || string.IsNullOrWhiteSpace(input.Path)) return false;
         var kind = _session?.Kind;
         DisposeSession();
@@ -658,8 +660,11 @@ public sealed partial class PlaybackEngine : IDisposable
     /// </summary>
     private bool TryRecoverSilently(long positionMs)
     {
+        var previous = _session;
+        CancelGapless();
         var session = _session;
         if (session == null) return false;
+        if (!ReferenceEquals(session, previous)) positionMs = session.CurrentMs;
         if (session.Kind == RenderKind.Pcm && (_atmosUseSharedPcm || IsSharedMode(OutputMode))) return SwapSharedOutput();
         if (_activeInput is not { } input || string.IsNullOrWhiteSpace(input.Path)) return false;
         var kind = session.Kind;
@@ -1285,6 +1290,10 @@ public sealed partial class PlaybackEngine : IDisposable
                 {
                     if (IsPlaying && ReferenceEquals(output, _output) && output.IsFailed)
                     {
+                        // Stop the pending splice before choosing the session/position to reopen.
+                        CancelGapless();
+                        session = _session;
+                        if (session == null) return;
                         if (IsSurroundSession(session) && output is not AsioOutput { IsRestartPending: true })
                         {
                             FailSurroundOutput(session);

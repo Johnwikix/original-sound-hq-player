@@ -10,6 +10,7 @@ internal sealed class PlaybackPeer : IAsyncDisposable
     private StreamPhase _phase = StreamPhase.Playing;
     public int Prepares;
     public long LastPreparePositionMs;
+    public Action? StopBarrier;
     public PlaybackSource? LastSource { get; private set; }
     public Guid Current;
     public PlaybackPeer() => _server = Task.Run(ServeAsync);
@@ -35,6 +36,7 @@ internal sealed class PlaybackPeer : IAsyncDisposable
     private PipeResponse Handle(CommandId id, ReadOnlySpan<byte> payload)
     {
         var command = System.Text.Json.JsonSerializer.Deserialize(payload, StreamingJson.Default.StreamCommand)!;
+        if (command.Method == "stop") Volatile.Read(ref StopBarrier)?.Invoke();
         lock (_locations)
         {
             if (command.Method == "prepare")

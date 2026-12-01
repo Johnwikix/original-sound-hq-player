@@ -63,6 +63,7 @@ namespace WinUIMusicPlayer.Model
         public bool IsDetached { get; set; }
         public bool IsMissing { get; set; }
         public string Title { get; set; } = "Song";
+        public string FolderPath { get; set; } = "";
         public string Author { get; set => SetProperty(ref field, value); } = "Artist";
         public string Album { get; set => SetProperty(ref field, value); } = "Album";
         public string AlbumArtist { get; set => SetProperty(ref field, value); } = "";
@@ -99,7 +100,7 @@ namespace WinUIMusicPlayer.Model
         }
         public bool IsPlayable => !IsDetached && (IsRemoteCached || !IsMissing && !IsRemoteOffline);
     }
-    public enum RemoteSourceKind { WebDav, Jellyfin, Navidrome }
+    public enum RemoteSourceKind { WebDav, Jellyfin, Navidrome, FeiNiu }
     public sealed record WebDavSource(int Id)
     {
         public bool Enabled => true;
@@ -209,6 +210,8 @@ namespace WinUIMusicPlayer.ViewModel
         public void BeginProgressSeek(long ms, long id) { }
         public void CancelProgressSeek(long id) { }
         public void StopProgressTimer() { }
+        public (long curMs, long totalMs) GetTimeProgressCache() => (0, 0);
+        public void MarkPlaybackEnded(long totalMs) { }
         public List<Music> LyricsLoads { get; } = [];
         public void LoadLyricsToUI(Music music) => LyricsLoads.Add(music);
         public void UpdateProgressTimerUI() { }
@@ -302,6 +305,16 @@ namespace WinUIMusicPlayer.Services
             DspStateChanged?.Invoke();
         }
         public bool TryGetProgressSnapshot(out BassPlayerIpc.Shared.ProgressSnapshot snapshot) { snapshot = Progress ?? default; return Progress.HasValue; }
+        internal bool TryGetEngineProgressSnapshot(out BassPlayerIpc.Shared.ProgressSnapshot snapshot) => TryGetProgressSnapshot(out snapshot);
+        internal async Task<(long Token, long Epoch, long PositionMs)> CancelQueuedNextAsync(long epoch, long token)
+        {
+            if (ScopedCancelReply is { } scoped) return await scoped(epoch, token);
+            var (committed, currentEpoch) = await CancelQueuedNextAsync();
+            return (committed, currentEpoch, 0);
+        }
+        public Func<long, long, Task<(long Token, long Epoch, long PositionMs)>>? ScopedCancelReply;
+        internal void ReceiveNative(BassPlayerIpc.Shared.MessageTypeId type, ReadOnlyMemory<byte> payload) =>
+            NotificationReceived?.Invoke(type, payload);
         public async Task<bool> QueueNextAsync(BassPlayerIpc.Shared.GaplessRequest request)
         {
             Queued.Add(request);
@@ -350,6 +363,7 @@ namespace WinUIMusicPlayer.Services
     {
         public int StopDelayMs;
         public int OpenDelayMs;
+        public Func<Task>? StopReply;
         public bool NeedsStart { get; set; } = true;
         public bool WantsPlay { get; private set; }
         public Task SetIntentAsync(bool? playing)
@@ -361,6 +375,24 @@ namespace WinUIMusicPlayer.Services
         public Task StopSourceAsync(int sourceId) => Task.CompletedTask;
         public event Action<Music, long, bool>? Failed;
         public event Action<Music, BassPlayerIpc.Shared.ProgressSnapshot, bool>? PlaybackStarted;
+        internal event Action<long, long, long>? TransitionCommitted { add { } remove { } }
+        internal event Func<bool>? ReconcileTransition { add { } remove { } }
+        internal sealed class StreamSession { public CandidateBridge Bridge { get; } = new(); }
+        internal sealed class CandidateBridge { public object? SourceFailure => null; }
+        internal bool IsEngineEpoch(long epoch) => false;
+        internal Task<StreamSession> OpenTransitionCandidateAsync(Music music, CancellationToken token)
+            => Task.FromException<StreamSession>(new NotSupportedException());
+        internal Task<BassPlayerIpc.Shared.StreamReply> QueueTransitionCandidateAsync(StreamSession session, long epoch, long token,
+            bool preserveAlbumBoundary, CancellationToken cancellation)
+            => Task.FromResult(new BassPlayerIpc.Shared.StreamReply());
+        internal Task<BassPlayerIpc.Shared.TransitionNowStatus> StartTransitionCandidateAsync(StreamSession session, long epoch,
+            long token, bool preserveAlbumBoundary, CancellationToken cancellation)
+            => Task.FromResult(BassPlayerIpc.Shared.TransitionNowStatus.Unavailable);
+        internal Task<BassPlayerIpc.Shared.TransitionNowStatus> PollTransitionCandidateAsync(StreamSession session, long epoch,
+            long token, CancellationToken cancellation) => Task.FromResult(BassPlayerIpc.Shared.TransitionNowStatus.Unavailable);
+        internal long CommitTransition(Music? next, StreamSession? session, BassPlayerIpc.Shared.ProgressSnapshot progress) => 0;
+        internal void StartCommittedTransition(Music music, StreamSession session, long generation) { }
+        internal Task ReleaseTransitionCandidateAsync(StreamSession session) => Task.CompletedTask;
         public void Confirm(Music music) => PlaybackStarted?.Invoke(music, new(1, _generation, 0, 10000, 0, true), false);
         private long _generation;
         public int PreservedStops { get; private set; }
@@ -371,7 +403,7 @@ namespace WinUIMusicPlayer.Services
             return ++_generation;
         }
         public void Fail(Music music, bool advance = true) => Failed?.Invoke(music, _generation, advance);
-        public Task StopAsync() => Task.Run(() => Thread.Sleep(StopDelayMs));
+        public Task StopAsync() => StopReply?.Invoke() ?? Task.Run(() => Thread.Sleep(StopDelayMs));
         public Task StopAsync(bool preserveFailedProgress)
         {
             if (preserveFailedProgress) { PreservedStops++; _generation++; }
@@ -390,6 +422,7 @@ namespace WinUIMusicPlayer.Services
         public CancellationToken StoppingToken => CancellationToken.None;
         public event Action<WebDavScanStatus>? StatusChanged;
         public event Action<int, bool>? SourceAvailabilityChanged;
+        internal event Action<int, bool>? PlaybackSourceChanged;
         public event Action? SourcesChanged;
         public HashSet<int> Offline { get; } = [];
         public WinUIMusicPlayer.Services.WebDav.WebDavAvailability Availability { get; } = new();

@@ -46,7 +46,7 @@ namespace WinUIMusicPlayer.Services
         private void IpcService_NotificationReceived(MessageTypeId typeId, ReadOnlyMemory<byte> payload)
         {
             if (!CanReceive || App.MainWindow is null) return;
-            if (_remote.IsActive && typeId is MessageTypeId.PlayState or MessageTypeId.PlayEnded or MessageTypeId.PlaybackFailed) return;
+            if (_remote.IsActive && typeId is MessageTypeId.PlayState or MessageTypeId.PlaybackFailed) return;
             if (typeId == MessageTypeId.PlayState)
             {
                 var state = BinarySerializer.ReadPlayStateResponse(payload.Span);
@@ -64,15 +64,7 @@ namespace WinUIMusicPlayer.Services
             {
                 App.MainWindow.DispatcherQueue.TryEnqueue(() =>
                 {
-                    if (!CanReceive || _remote.IsActive) return;
-                    var coordinator = App.Services.GetRequiredService<PlaybackCoordinator>();
-                    if (!coordinator.TryAcceptLocalEnd(ended)) return;
-                    AppViewModel.IsPlaying = false;
-                    AppViewModel.StopProgressTimer();
-                    var (_, total) = AppViewModel.GetTimeProgressCache();
-                    AppViewModel.MarkPlaybackEnded(total);
-                    AppViewModel.UpdateProgressTimerUI();
-                    _ = coordinator.AdvanceAfterEndAsync();
+                    if (CanReceive) App.Services.GetRequiredService<PlaybackCoordinator>().HandleLocalEnd(ended);
                 });
             }
             else if (typeId == MessageTypeId.PlaybackFailed && payload.Length == sizeof(long))
@@ -194,9 +186,14 @@ namespace WinUIMusicPlayer.Services
         public void ChangeWaveChannelTime(long positionMs)
         {
             if (!AppViewModel.CanSeekDisplayedPlayback) return;
-            if (_remote.IsActive) { _ = _remote.SeekAsync(positionMs); return; }
-            App.Services.GetRequiredService<PlaybackCoordinator>().CancelManualNext();
-            IpcService.SetPosition(positionMs);
+            var coordinator = App.Services.GetRequiredService<PlaybackCoordinator>();
+            _ = coordinator.RunTransitionControlAsync(() =>
+            {
+                if (!CanPlay) return Task.CompletedTask;
+                if (_remote.IsActive) return _remote.SeekAsync(positionMs);
+                IpcService.SetPosition(positionMs);
+                return Task.CompletedTask;
+            });
         }
 
         private void RemoteEnded() { if (CanPlay) _ = AutoPlayNextTrack(); }

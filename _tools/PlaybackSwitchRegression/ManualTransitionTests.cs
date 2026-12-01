@@ -1,6 +1,7 @@
 using AudioPlayer.Playback;
 using AudioPlayer.Interop;
 using BassPlayerIpc.Shared;
+using System.Buffers.Binary;
 
 internal static unsafe partial class Program
 {
@@ -11,6 +12,8 @@ internal static unsafe partial class Program
         Run("Manual next: cold, waiting and ready album plans use Smart energy and actual handoff identity", CheckManualEngineHandoff);
         Run("Manual next: replacement, cancellation, invalid input and unavailable plans", CheckManualCancellation);
         Run("Manual next: render commit and cancellation publish one consistent identity", CheckManualCancelAtBoundary);
+        Run("Manual next: retired stream receipt retains the incoming clock", CheckRetiredStreamPosition);
+        Run("Manual next: scoped cancellation reports the rendered position before telemetry", CheckScopedCancelPosition);
         Run("Manual next: standby underrun reports unavailable and retains the current track", CheckManualUnderrun);
         Run("Manual next: compact status query creates no plan and allocates no server bytes", CheckManualStatusQuery);
         Run("ASIO PCM rate mismatch: real decoder and transition engine with a simulated device boundary", CheckAsioPcmRateMismatch);
@@ -91,7 +94,7 @@ internal static unsafe partial class Program
                 }
                 Require(engine.TryTransitionNow(request) == TransitionNowStatus.Preparing, "Manual transition did not reserve the correct local plan");
                 var next = WaitManualReady(engine, source);
-                Require(existingPlan == null || ReferenceEquals(Preloader(engine).Request, existingPlan),
+                Require(existingPlan == null || ReferenceEquals(Preloader(engine).Request?.Request, existingPlan),
                     "Manual request replaced an identical natural plan");
                 Require(prepared == null || next == prepared, "Manual Smart reopened a prepared album successor");
                 Require(Math.Abs(next.IntroMeanSquare - .02) < 1e-8, "Manual Smart did not measure the album intro");
@@ -217,6 +220,37 @@ internal static unsafe partial class Program
             "Underrun re-armed or committed an incomplete transition");
     }
 
+    private static void CheckRetiredStreamPosition()
+    {
+        string path = Path.Combine(AppContext.BaseDirectory, "manual-transition-retired-stream.wav");
+        WriteLoudnessTone(path, .2f);
+        var (engine, source, first) = OpenManualFixture(TrackTransitionStyle.Crossfade);
+        Guid outgoing = Guid.NewGuid();
+        Set(engine, "_currentStream", outgoing);
+        try
+        {
+            var request = new GaplessRequest(first.TimelineEpoch, 39, path);
+            Require(engine.TryTransitionNow(request) == TransitionNowStatus.Preparing, "Stream transition was rejected");
+            var next = WaitManualReady(engine, source);
+            Require(SpinWait.SpinUntil(() => next.ReadyFrames >= 48000, 5000), "Full overlap was not buffered");
+            var output = new double[96000];
+            source.FillPcm(output, 48000);
+            Require(source.Current == next, "Renderer did not commit the transition");
+
+            // Old-session status can force adoption before any state-pipe capture happens.
+            var status = engine.HandleStreamCommand(new() { Method = "status", SessionId = outgoing });
+            Require(status is { Accepted: true, Phase: StreamPhase.Stopped, PositionMs: 1000 }
+                && status.TimelineEpoch == next.TimelineEpoch && status.GaplessToken == request.Token,
+                "Retired stream status lost the committed position or successor identity");
+            source.FillPcm(output, 480);
+            var stop = engine.HandleStreamCommand(new() { Method = "stop", SessionId = outgoing });
+            Require(stop is { Accepted: true, Phase: StreamPhase.Stopped } && stop.PositionMs == status.PositionMs
+                && stop.TimelineEpoch == status.TimelineEpoch && stop.GaplessToken == status.GaplessToken,
+                "Retired stream stop did not report the same handoff");
+        }
+        finally { CloseManualFixture(engine); }
+    }
+
     private static void CheckManualStatusQuery()
     {
         string path = Path.Combine(AppContext.BaseDirectory, "manual-status-intro.wav");
@@ -252,6 +286,53 @@ internal static unsafe partial class Program
             compact.Clear();
             Require(ipc.HandleCommand(CommandId.TransitionNow, compact).Type == MessageTypeId.Failed,
                 "Invalid compact identity passed protocol validation");
+        }
+        finally
+        {
+            Set(ipc, "_engine", null);
+            CloseManualFixture(engine);
+        }
+    }
+
+    private static void CheckScopedCancelPosition()
+    {
+        string path = Path.Combine(AppContext.BaseDirectory, "manual-transition-cancel-position.wav");
+        WriteLoudnessTone(path, .2f);
+        var (engine, source, first) = OpenManualFixture(TrackTransitionStyle.Crossfade);
+        using var ipc = new AudioPlayer.PlayerIpcService();
+        Set(ipc, "_engine", engine);
+        try
+        {
+            var request = new GaplessRequest(first.TimelineEpoch, 40, path);
+            Require(engine.TryTransitionNow(request) == TransitionNowStatus.Preparing, "Cancellation fixture was rejected");
+            var rejected = ipc.HandleCommand(CommandId.QueueNext, (request with { Path = "" }).Write());
+            Require(rejected.Type == MessageTypeId.Success && rejected.Payload.Length == 24
+                && BinaryPrimitives.ReadInt64LittleEndian(rejected.Payload.Span) == 0
+                && BinaryPrimitives.ReadInt64LittleEndian(rejected.Payload.Span[8..]) == first.TimelineEpoch
+                && BinaryPrimitives.ReadInt64LittleEndian(rejected.Payload.Span[16..]) == 0,
+                "Cancellation before rendering reported a committed track");
+
+            request = request with { Token = 41 };
+            Require(engine.TryTransitionNow(request) == TransitionNowStatus.Preparing, "Replacement after cancellation was rejected");
+            var next = WaitManualReady(engine, source);
+            var output = new double[960];
+            for (int block = 0; block < 100; block++)
+            {
+                Require(SpinWait.SpinUntil(() => next.ReadyFrames >= 480, 5000), "Incoming block was not buffered");
+                source.FillPcm(output, 480);
+            }
+            Require(source.Current == next, "Renderer did not commit the transition");
+
+            // The command pipe must report the successor even if the first state capture has not happened yet.
+            var committed = ipc.HandleCommand(CommandId.QueueNext, (request with { Path = "" }).Write());
+            Require(committed.Type == MessageTypeId.Success && committed.Payload.Length == 24
+                && BinaryPrimitives.ReadInt64LittleEndian(committed.Payload.Span) == request.Token
+                && BinaryPrimitives.ReadInt64LittleEndian(committed.Payload.Span[8..]) == next.TimelineEpoch
+                && BinaryPrimitives.ReadInt64LittleEndian(committed.Payload.Span[16..]) == 1000,
+                "Cancellation after rendering lost the handoff identity or position");
+            var legacy = ipc.HandleCommand(CommandId.QueueNext, new GaplessRequest(0, 0, "").Write());
+            Require(legacy.Type == MessageTypeId.Success && legacy.Payload.Length == 16,
+                "Legacy cancellation reply shape changed");
         }
         finally
         {
