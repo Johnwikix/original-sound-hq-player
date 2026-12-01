@@ -42,7 +42,7 @@ public sealed partial class PlayingDetailPage
     {
         if (_coverAttached) return;
         _coverAttached = true;
-        DetailCoverSwitcher.LayoutUpdated += OnSceneCoverLayoutUpdated;
+        DetailCoverSwitcher.LayoutUpdated += OnSceneLayoutUpdated;
         ViewModel.AppViewModel.PropertyChanged += OnSceneCoverChanged;
         UpdateSceneCoverBounds();
         RefreshSceneCover();
@@ -57,7 +57,7 @@ public sealed partial class PlayingDetailPage
     {
         if (!_coverAttached) return;
         _coverAttached = false;
-        DetailCoverSwitcher.LayoutUpdated -= OnSceneCoverLayoutUpdated;
+        DetailCoverSwitcher.LayoutUpdated -= OnSceneLayoutUpdated;
         ViewModel.AppViewModel.PropertyChanged -= OnSceneCoverChanged;
         ClearSceneCover();
         DetachSceneCoverCanvas();
@@ -98,6 +98,7 @@ public sealed partial class PlayingDetailPage
         bool coverReady = CanPresentHdrCover;
         bool preparing = _hdrEntranceFrame is not null && app.IsPlayingDetailVisible;
         bool enabled = ViewModel.UseHdrPresentation && (coverReady || preparing);
+        if (enabled) UpdateHdrTitleRegion();
         NowPlaying?.SetHdrPresentation(enabled ? app.PlaybackHdrWhiteNits : 0,
             enabled ? app.PlaybackHdrEffectivePeakNits : 0, ViewModel.IsBackgroundActive, app.PlaybackHdrDisplayId, coverReady);
     }
@@ -205,7 +206,12 @@ public sealed partial class PlayingDetailPage
         RejectHdrEntrance();
     }
 
-    private void OnSceneCoverLayoutUpdated(object? sender, object e) => UpdateSceneCoverBounds();
+    private void OnSceneLayoutUpdated(object? sender, object e)
+    {
+        UpdateSceneCoverBounds();
+        // Adding the metadata row can move the title while leaving its dimensions intact.
+        if (ViewModel.UseHdrPresentation) UpdateHdrTitleRegion();
+    }
 
     private void UpdateSceneCoverBounds()
     {

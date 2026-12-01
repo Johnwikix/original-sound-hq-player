@@ -3468,4 +3468,67 @@ SHA-256: {5}
   <data name="RemoteSyncPendingPublishHelp" xml:space="preserve">
     <value>同期の保留項目でアップロードを確認するか、サーバーにあるプレイリストと手動でペアにしてください。</value>
   </data>
+  <data name="OutputDeviceLabel" xml:space="preserve">
+    <value>出力デバイス</value>
+  </data>
+  <data name="OutputActualStatus" xml:space="preserve">
+    <value>実際の出力：{0}</value>
+  </data>
+  <data name="OutputWaiting" xml:space="preserve">
+    <value>再生待機中</value>
+  </data>
+  <data name="OutputDeviceNameUnavailable" xml:space="preserve">
+    <value>デバイス名不明</value>
+  </data>
+  <data name="OutputFormatUnavailable" xml:space="preserve">
+    <value>形式不明</value>
+  </data>
+  <data name="OutputWasapiExclusive" xml:space="preserve">
+    <value>WASAPI 排他</value>
+  </data>
+  <data name="OutputMixFormat" xml:space="preserve">
+    <value>ミックス {0}</value>
+  </data>
+  <data name="OutputSubmittedFormat" xml:space="preserve">
+    <value>送信 {0}</value>
+  </data>
+  <data name="OutputCarrier" xml:space="preserve">
+    <value>キャリア {0}</value>
+  </data>
+  <data name="OutputBitDepth" xml:space="preserve">
+    <value>{0} ビット</value>
+  </data>
+  <data name="OutputFloatBitDepth" xml:space="preserve">
+    <value>{0} ビット浮動小数点</value>
+  </data>
+  <data name="OutputContainerBitDepth" xml:space="preserve">
+    <value>{0}（{1} ビットコンテナー）</value>
+  </data>
+  <data name="OutputChannels" xml:space="preserve">
+    <value>{0} ch</value>
+  </data>
+  <data name="ShowAudioQualityBadges" xml:space="preserve">
+    <value>音質バッジ</value>
+  </data>
+  <data name="AudioQualityBadgeCd" xml:space="preserve">
+    <value>CD 音質</value>
+  </data>
+  <data name="AudioQualityBadgeHq" xml:space="preserve">
+    <value>ハイレゾ音源</value>
+  </data>
+  <data name="AudioQualityBadgeDsd" xml:space="preserve">
+    <value>DSD 音源</value>
+  </data>
+  <data name="AudioQualityBadgePcm" xml:space="preserve">
+    <value>{0} ビット / {1} kHz のロスレス音声</value>
+  </data>
+  <data name="OutputDisconnectedDevice" xml:space="preserve">
+    <value>{0}（未接続）</value>
+  </data>
+  <data name="TaskbarShowMainWindow" xml:space="preserve">
+    <value>メインウィンドウを表示</value>
+  </data>
+  <data name="TaskbarPlaybackControls" xml:space="preserve">
+    <value>再生コントロール</value>
+  </data>
 </root>

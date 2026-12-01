@@ -5,10 +5,12 @@
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
     xmlns:controls="using:CommunityToolkit.WinUI.Controls"
     xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
+    xmlns:playerControls="using:WinUIMusicPlayer.View.Controls"
     xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
     xmlns:model="using:WinUIMusicPlayer.Model"
     xmlns:tool="using:WinUIMusicPlayer.Utils"
     CornerRadius="10"
+    Opened="OnOpened"
     mc:Ignorable="d">
 
     <ContentDialog.Resources>
@@ -72,24 +74,11 @@
                     ColumnSpacing="16"
                     RowDefinitions="Auto,Auto,Auto,Auto,Auto,Auto"
                     RowSpacing="8">
-                    <StackPanel
+                    <playerControls:OutputDeviceControl
+                        x:Name="OutputDevicePicker"
                         Grid.Row="0"
                         Grid.Column="0"
-                        Spacing="4">
-                        <TextBlock x:Uid="SettingOutputDevice" FontSize="14" />
-                        <ComboBox
-                            x:Name="OutputDeviceComboBox"
-                            Width="250"
-                            VerticalAlignment="Center"
-                            ItemsSource="{x:Bind VM.BassOutputDevices, Mode=OneWay}"
-                            SelectedItem="{x:Bind VM.SelectedDevice, Mode=TwoWay}">
-                            <ComboBox.ItemTemplate>
-                                <DataTemplate x:DataType="model:BassOutputDevice">
-                                    <TextBlock Text="{x:Bind Tag}" />
-                                </DataTemplate>
-                            </ComboBox.ItemTemplate>
-                        </ComboBox>
-                    </StackPanel>
+                        ActualOutputVisibility="Collapsed" />
                     <StackPanel
                         Grid.Row="0"
                         Grid.Column="1"

@@ -131,6 +131,7 @@ public sealed partial class SettingsSnapshotFactory(AppState state)
         newSettings.DesktopLyricsFontWeight = AppSettings.DesktopLyricsFontWeight;
         newSettings.LyricsFontWeight = AppSettings.LyricsFontWeight;
         newSettings.IsMusicInfoVisible = state.Preferences.IsMusicInfoVisible;
+        newSettings.ShowAudioQualityBadges = state.Preferences.ShowAudioQualityBadges;
         return newSettings;
     }
 }

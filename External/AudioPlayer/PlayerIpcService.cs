@@ -323,7 +323,7 @@ public class PlayerIpcService : IDisposable
         int end = Math.Min(start + perPage, total);
         int count = end - start;
 
-        int maxResp = IpcConstants.MaxResponseSize;
+        int maxResp = IpcConstants.MaxDeviceResponseSize;
         Span<byte> buf = stackalloc byte[maxResp];
         int offset = BinarySerializer.WriteDeviceListPageHeader(buf, req.Page, (byte)totalPages, (byte)count);
         for (int i = start; i < end; i++)

@@ -1,4 +1,4 @@
-using AnimatedWin2dControls.Controls.AnimatedLyricsLineControl;
+﻿using AnimatedWin2dControls.Controls.AnimatedLyricsLineControl;
 using AnimatedWin2dControls.Messages;
 using BassPlayerIpc.Shared;
 using Microsoft.UI;
@@ -6,6 +6,7 @@ using Microsoft.UI.Dispatching;
 using Microsoft.UI.Input;
 using Microsoft.UI.Windowing;
 using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Controls.Primitives;
 using Microsoft.UI.Xaml.Input;
@@ -17,6 +18,7 @@ using System.Collections.Generic;
 using System.ComponentModel;
 using System.Threading;
 using System.Threading.Tasks;
+using System.Windows.Input;
 using Windows.Foundation;
 using Windows.Graphics;
 using WinUIEx;
@@ -24,6 +26,7 @@ using WinUIMusicPlayer.Helper;
 using WinUIMusicPlayer.Model;
 using WinUIMusicPlayer.Services;
 using WinUIMusicPlayer.Utils;
+using WinUIMusicPlayer.View.Controls;
 using WinUIMusicPlayer.ViewModel;
 using Windows.UI;
 
@@ -70,6 +73,7 @@ namespace WinUIMusicPlayer.DesktopLyrics
         /// <summary>任务栏模式媒体信息来源。播放命令仍由现有 PlaybackCommands 统一守卫。</summary>
         public AppViewModel AppViewModel { get; } = App.Services.GetRequiredService<AppViewModel>();
         public PlaybackCommands Playback { get; } = App.Services.GetRequiredService<PlaybackCommands>();
+        private ICommand ShowMainWindowCommand => App.Services.GetRequiredService<TrayViewModel>().ShowWindowCommand;
         private BassPlayerCommandService PlayerService { get; } = App.Services.GetRequiredService<BassPlayerCommandService>();
         private bool _locked = true;
         private bool _clickThrough;              // 当前穿透样式状态（false = 尚未设置）
@@ -103,6 +107,8 @@ namespace WinUIMusicPlayer.DesktopLyrics
         private double _taskbarSpectrumReference;
         private long _taskbarLastFftSequence;
         private bool _taskbarFftRequested;
+        private bool _taskbarSongInfoPointerOver;
+        private bool _taskbarOutputPointerOver;
 
         [Flags]
         private enum TaskbarResizeEdge
@@ -124,13 +130,15 @@ namespace WinUIMusicPlayer.DesktopLyrics
             // 显示，任务栏模式还会成为 WS_CHILD，必须主动连接命令、图标和双向绑定。
             Bindings.Initialize();
             if (_mode == DesktopLyricsMode.Taskbar)
-                InitializeTaskbarSpectrum();
-            if (_mode == DesktopLyricsMode.Taskbar)
             {
+                InitializeTaskbarSpectrum();
                 // 任务栏客户区高度很小，媒体信息和歌词共用一行时不再额外占用上下边距。
                 RootGrid.Padding = new Thickness(0);
+                TaskbarMediaPanel.Width = TaskbarDesktopLyricsHost.MediaPanelWidth;
+                TaskbarMediaPanel.Margin = new Thickness(0, 0, TaskbarDesktopLyricsHost.MediaPanelGap, 0);
+                TaskbarMediaPanel.Visibility = Visibility.Visible;
+                ConfigureTaskbarToolTips();
             }
-            ConfigureTaskbarToolTips();
             _hwnd = WinRT.Interop.WindowNative.GetWindowHandle(this);
 
             // 渲染器按"逐字效果"开关选择：CanvasLyricsRenderer（Win2D 逐字扫光）或
@@ -317,10 +325,27 @@ namespace WinUIMusicPlayer.DesktopLyrics
             }
         }
 
-        private void SetTaskbarMediaHover(bool isOver)
+        private void UpdateTaskbarMediaControls()
         {
-            TaskbarSongMetadata.Visibility = isOver ? Visibility.Collapsed : Visibility.Visible;
-            TaskbarSongControls.Visibility = isOver ? Visibility.Visible : Visibility.Collapsed;
+            if (_disposed) return;
+
+            bool showControls = _isOverlayVisible &&
+                (AppViewModel.DisplayedPlaybackMusic is null || _taskbarSongInfoPointerOver || HasTaskbarMediaKeyboardFocus());
+            TaskbarSongMetadata.Visibility = showControls ? Visibility.Collapsed : Visibility.Visible;
+            TaskbarSongControls.Visibility = showControls ? Visibility.Visible : Visibility.Collapsed;
+        }
+
+        private bool HasTaskbarMediaKeyboardFocus()
+        {
+            if (TaskbarSongInfoPanel.XamlRoot is not { } root ||
+                FocusManager.GetFocusedElement(root) is not UIElement { FocusState: FocusState.Keyboard } focused)
+                return false;
+
+            for (DependencyObject? element = focused; element is not null; element = VisualTreeHelper.GetParent(element))
+            {
+                if (element == TaskbarSongInfoPanel) return true;
+            }
+            return false;
         }
 
         private void SetTaskbarCoverHover(bool isOver)
@@ -328,8 +353,20 @@ namespace WinUIMusicPlayer.DesktopLyrics
             TaskbarCoverPlayIcon.Opacity = isOver ? 1 : 0;
         }
 
-        private void TaskbarSongInfoPanel_PointerEntered(object sender, PointerRoutedEventArgs e) => SetTaskbarMediaHover(true);
-        private void TaskbarSongInfoPanel_PointerExited(object sender, PointerRoutedEventArgs e) => SetTaskbarMediaHover(false);
+        private void TaskbarSongInfoPanel_PointerEntered(object sender, PointerRoutedEventArgs e)
+        {
+            _taskbarSongInfoPointerOver = true;
+            UpdateTaskbarMediaControls();
+        }
+
+        private void TaskbarSongInfoPanel_PointerExited(object sender, PointerRoutedEventArgs e)
+        {
+            _taskbarSongInfoPointerOver = false;
+            UpdateTaskbarMediaControls();
+        }
+
+        private void TaskbarSongInfoPanel_FocusChanged(object sender, RoutedEventArgs e) => UpdateTaskbarMediaControls();
+
         private void TaskbarCoverButtonHost_PointerEntered(object sender, PointerRoutedEventArgs e) => SetTaskbarCoverHover(true);
         private void TaskbarCoverButtonHost_PointerExited(object sender, PointerRoutedEventArgs e) => SetTaskbarCoverHover(false);
         private void TaskbarCoverPlayPauseButton_PointerEntered(object sender, PointerRoutedEventArgs e) => SetTaskbarCoverHover(true);
@@ -356,11 +393,63 @@ namespace WinUIMusicPlayer.DesktopLyrics
             e.Handled = true;
         }
 
+        private void TaskbarOutputButton_PointerEntered(object sender, PointerRoutedEventArgs e)
+        {
+            _taskbarOutputPointerOver = true;
+            UpdateTaskbarOutputVisual();
+        }
+
+        private void TaskbarOutputButton_PointerExited(object sender, PointerRoutedEventArgs e)
+        {
+            _taskbarOutputPointerOver = false;
+            UpdateTaskbarOutputVisual();
+        }
+
+        private void TaskbarOutputButton_FocusChanged(object sender, RoutedEventArgs e) =>
+            UpdateTaskbarOutputVisual();
+
+        private void TaskbarOutputFlyout_Opening(object sender, object e)
+        {
+            // 浮动歌词和未打开弹层的任务栏窗口无需创建输出选择控件。
+            TaskbarOutputFlyout.Content ??= new OutputDeviceControl(wrapDeviceNames: true) { Width = 284 };
+        }
+
+        private async void TaskbarOutputFlyout_Opened(object sender, object e)
+        {
+            UpdateTaskbarOutputVisual();
+            if (TaskbarOutputFlyout.Content is OutputDeviceControl output)
+                await output.RefreshDevicesAsync();
+        }
+
+        private void TaskbarOutputFlyout_Closed(object sender, object e) =>
+            UpdateTaskbarOutputVisual();
+
+        private void UpdateTaskbarOutputVisual()
+        {
+            if (_disposed) return;
+            bool showOutputIcon = _isOverlayVisible &&
+                (_taskbarOutputPointerOver || TaskbarOutputButton.FocusState == FocusState.Keyboard
+                    || TaskbarOutputFlyout.IsOpen);
+            TaskbarOutputIcon.Visibility = showOutputIcon ? Visibility.Visible : Visibility.Collapsed;
+            TaskbarSpectrumCanvas.Visibility = showOutputIcon ? Visibility.Collapsed : Visibility.Visible;
+        }
+
+        internal void DismissTaskbarOutputFlyout()
+        {
+            if (_mode != DesktopLyricsMode.Taskbar || _disposed) return;
+            _taskbarOutputPointerOver = false;
+            if (TaskbarOutputFlyout.IsOpen)
+                TaskbarOutputFlyout.Hide();
+            UpdateTaskbarOutputVisual();
+        }
+
         internal void AttachTaskbarHost(IDesktopLyricsBoundsHost host) => _taskbarHost = host;
 
         private void ConfigureTaskbarToolTips()
         {
-            if (_mode != DesktopLyricsMode.Taskbar) return;
+            string outputDeviceLabel = ToolUtils.GetString("OutputDeviceLabel");
+            AutomationProperties.SetName(TaskbarOutputButton, outputDeviceLabel);
+            ToolTipService.SetToolTip(TaskbarOutputButton, outputDeviceLabel);
             ToolTipService.SetToolTip(TaskbarPreviousButton, ToolUtils.GetString("DesktopLyricsPreviousButtonTooltip"));
             ToolTipService.SetToolTip(TaskbarCoverPlayPauseButton, ToolUtils.GetString("DesktopLyricsPlayPauseButtonTooltip"));
             ToolTipService.SetToolTip(TaskbarNextButton, ToolUtils.GetString("DesktopLyricsNextButtonTooltip"));
@@ -383,9 +472,11 @@ namespace WinUIMusicPlayer.DesktopLyrics
                 RootGrid.ReleasePointerCaptures();
                 if (_mode == DesktopLyricsMode.Taskbar)
                 {
-                    SetTaskbarMediaHover(false);
+                    _taskbarSongInfoPointerOver = false;
+                    UpdateTaskbarMediaControls();
                     SetTaskbarCoverHover(false);
                     SetTaskbarSpectrumTimerRunning(false);
+                    DismissTaskbarOutputFlyout();
                     WindowHelper.ShowWindow(_hwnd, WindowHelper.SW_HIDE);
                 }
                 else
@@ -398,6 +489,7 @@ namespace WinUIMusicPlayer.DesktopLyrics
             _renderer?.SetSuspended(false);
             if (_mode == DesktopLyricsMode.Taskbar)
             {
+                UpdateTaskbarMediaControls();
                 SetTaskbarSpectrumTimerRunning(true);
                 WindowHelper.ShowWindow(_hwnd, WindowHelper.SW_SHOWNOACTIVATE);
             }
@@ -651,19 +743,20 @@ namespace WinUIMusicPlayer.DesktopLyrics
             if (_mode != DesktopLyricsMode.Taskbar) return;
 
             Music? music = AppViewModel.DisplayedPlaybackMusic;
-            bool visible = music is not null;
-            TaskbarMediaPanel.Visibility = visible ? Visibility.Visible : Visibility.Collapsed;
-            if (!visible)
+            Visibility musicVisibility = music is null ? Visibility.Collapsed : Visibility.Visible;
+            TaskbarCoverButtonHost.Visibility = musicVisibility;
+            TaskbarSongInfoPanel.IsTabStop = music is not null;
+            UpdateTaskbarMediaControls();
+            if (music is null)
             {
                 TaskbarTitleText.Text = string.Empty;
                 TaskbarArtistText.Text = string.Empty;
                 RefreshTaskbarCover(null);
-                SetTaskbarMediaHover(false);
                 SetTaskbarCoverHover(false);
                 return;
             }
 
-            TaskbarTitleText.Text = music!.Title;
+            TaskbarTitleText.Text = music.Title;
             TaskbarArtistText.Text = string.IsNullOrWhiteSpace(music.Author)
                 ? music.Album
                 : string.IsNullOrWhiteSpace(music.Album)
@@ -813,6 +906,7 @@ namespace WinUIMusicPlayer.DesktopLyrics
                 StopIdleTimer();
                 ControlPanel.Opacity = _locked ? 0 : 1;
                 ControlPanel.IsHitTestVisible = !_locked;
+                ControlPanel.Visibility = _locked ? Visibility.Collapsed : Visibility.Visible;
                 return;
             }
             if (_locked && _isOverlayVisible)
@@ -970,7 +1064,8 @@ namespace WinUIMusicPlayer.DesktopLyrics
         {
             if (_mode == DesktopLyricsMode.Taskbar)
             {
-                if (_locked || !e.GetCurrentPoint(RootGrid).Properties.IsLeftButtonPressed
+                if (_locked || TaskbarOutputFlyout.IsOpen
+                    || !e.GetCurrentPoint(RootGrid).Properties.IsLeftButtonPressed
                     || IsTaskbarInteractiveSource(e.OriginalSource as DependencyObject)
                     || _taskbarHost is null || !_taskbarHost.TryGetBounds(out _taskbarStartBounds))
                     return;
@@ -1165,7 +1260,12 @@ namespace WinUIMusicPlayer.DesktopLyrics
 
         private void OnAppWindowChanged(AppWindow sender, AppWindowChangedEventArgs args)
         {
-            if (_mode == DesktopLyricsMode.Taskbar) return;
+            if (_mode == DesktopLyricsMode.Taskbar)
+            {
+                if (args.DidVisibilityChange && !sender.IsVisible)
+                    DismissTaskbarOutputFlyout();
+                return;
+            }
             // z 序变动后若被挤出置顶层（其他置顶窗口切换可致），幂等重申，防"被盖住"表现为消失
             if (_isOverlayVisible && args.DidZOrderChange) WindowHelper.EnsureTopmost(_hwnd);
             if (!args.DidPositionChange && !args.DidSizeChange) return;
@@ -1195,6 +1295,12 @@ namespace WinUIMusicPlayer.DesktopLyrics
 
         private void OnWindowClosed(object sender, WindowEventArgs args)
         {
+            if (_mode == DesktopLyricsMode.Taskbar)
+            {
+                DismissTaskbarOutputFlyout();
+                TaskbarOutputFlyout.Content = null;
+                _taskbarHost = null;
+            }
             Bindings?.StopTracking();
             if (App.MainWindow is not null)
             {

@@ -39,11 +39,6 @@ namespace WinUIMusicPlayer.Utils
         public static Visibility NonEmptyTextVisibility(string text) => string.IsNullOrWhiteSpace(text) ? Visibility.Collapsed : Visibility.Visible;
         public static Visibility EmptyCollectionVisibility(int count) => count == 0 ? Visibility.Visible : Visibility.Collapsed;
 
-        public static Visibility GetHrMusicVisibility(int sampleRate, int bitDepth)
-            => (sampleRate >= 48000 && bitDepth >= 24) || (sampleRate >= 2822400 && bitDepth == 1)
-                ? Visibility.Visible
-                : Visibility.Collapsed;
-
         public static double GetHrMusicFontSize(double baseFontSize)
             => baseFontSize * 0.7;
 

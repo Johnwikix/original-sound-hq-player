@@ -121,7 +121,7 @@ namespace WinUIMusicPlayer.ViewModel
             new SortOption("UpdateTimeASC", "SortOrderUpdateTimeASC"),
             new SortOption("UpdateTimeDESC", "SortOrderUpdateTimeDESC")
         ];
-        public string MusicInfo { get => State.Presentation.MusicInfo; set => State.Presentation.MusicInfo = value; }
+        public string SourceMusicInfo => State.Presentation.SourceMusicInfo;
         public bool IsMuted { get; set; } = false;
         public double TempVolume { get; set; } = 50;
         public string PlayTimeText { get => State.Playback.PlayTimeText; set => State.Playback.PlayTimeText = value; }

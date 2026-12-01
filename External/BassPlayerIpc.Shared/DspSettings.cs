@@ -168,7 +168,10 @@ public readonly record struct DspState(byte RenderKind, bool EqualizerActive, in
     AtmosPlaybackStatus AtmosStatus = AtmosPlaybackStatus.Off, AtmosFailure AtmosReason = AtmosFailure.None,
     long AtmosFailureSequence = 0, AtmosFailure LastAtmosFailure = AtmosFailure.None,
     bool AtmosFailureStopped = false, ActualOutputMode ActualOutput = ActualOutputMode.None,
-    SurroundPlaybackStatus SurroundStatus = SurroundPlaybackStatus.Off, long SurroundFailureSequence = 0, bool SurroundFailureStopped = false, bool CanChangePlaybackRate = true);
+    SurroundPlaybackStatus SurroundStatus = SurroundPlaybackStatus.Off, long SurroundFailureSequence = 0, bool SurroundFailureStopped = false, bool CanChangePlaybackRate = true)
+{
+    public ConfirmedAudioOutput? ConfirmedOutput { get; init; }
+}
 
 /// <summary>提供版本化 DSP 协议；独立命令保持旧设置和 EQ 载荷兼容。</summary>
 public static class DspProtocol
@@ -179,7 +182,12 @@ public static class DspProtocol
     internal const int SettingsV7Size = 1654;
     internal const int SettingsV8Size = SettingsV7Size + 2;
     /// <summary>状态载荷字节数。</summary>
-    public const int StateSize = 320;
+    private const int StateV9Size = 320;
+    private const int DeviceNameSize = 512;
+    private const int DeviceNameOffset = 346;
+    public const int StateSize = DeviceNameOffset + DeviceNameSize;
+
+    public static bool IsStateSize(int length) => length is 24 or 25 or 26 or 30 or 288 or 296 or 309 or 319 or StateV9Size or StateSize;
 
     /// <summary>写入 DSP 设置。</summary>
     public static void WriteSettings(Span<byte> data, DspSettings settings)
@@ -303,7 +311,24 @@ public static class DspProtocol
         data[0] = state.RenderKind;
         data[1] = state.EqualizerActive ? (byte)1 : (byte)0;
         data[2] = (byte)state.Loudness;
-        data[3] = 9;
+        data[3] = 10;
+        data.Slice(StateV9Size, StateSize - StateV9Size).Clear();
+        if (state.ConfirmedOutput is { } output)
+        {
+            data[320] = (byte)output.Transport;
+            data[321] = output.ExclusivePush ? (byte)1 : (byte)0;
+            BinaryPrimitives.WriteInt32LittleEndian(data[324..], output.DsdBitRate);
+            WriteOutputFormat(data[328..], output.Stream);
+            WriteOutputFormat(data[337..], output.SharedMix);
+            ReadOnlySpan<char> name = output.DeviceName.AsSpan();
+            Span<byte> encodedName = data.Slice(DeviceNameOffset, DeviceNameSize);
+            int length;
+            if (Encoding.UTF8.GetByteCount(name) <= encodedName.Length)
+                length = Encoding.UTF8.GetBytes(name, encodedName);
+            else
+                Encoding.UTF8.GetEncoder().Convert(name, encodedName, true, out _, out length, out _);
+            BinaryPrimitives.WriteUInt16LittleEndian(data[322..], (ushort)length);
+        }
         data[319] = state.CanChangePlaybackRate ? (byte)1 : (byte)0;
         data[309] = (byte)state.SurroundStatus;
         BinaryPrimitives.WriteInt64LittleEndian(data[310..], state.SurroundFailureSequence);
@@ -329,10 +354,12 @@ public static class DspProtocol
     /// <summary>读取播放端状态。</summary>
     public static DspState ReadState(ReadOnlySpan<byte> data)
     {
+        if (!IsStateSize(data.Length)) throw new ArgumentException("Invalid DSP state size.");
         bool legacy = data.Length == 24 && data[3] == 1;
         bool v2 = data.Length == 25 && data[3] == 2;
         bool v3 = data.Length == 26 && data[3] == 3;
-        bool v9 = data.Length == StateSize && data[3] == 9;
+        bool v10 = data.Length == StateSize && data[3] == 10;
+        bool v9 = (data.Length == StateV9Size && data[3] == 9) || v10;
         if (v9 && data[319] > 1) throw new ArgumentException("Invalid playback rate capability.");
         bool v8 = (data.Length == 319 && data[3] == 8) || v9;
         if (v8 && (data[309] > (byte)SurroundPlaybackStatus.Stopped || data[318] > 1)) throw new ArgumentException("Invalid surround state.");
@@ -347,7 +374,7 @@ public static class DspProtocol
             throw new ArgumentException("Invalid output device ID.");
         if ((!legacy && ((!v2 && !v3 && !v4) || data[24] > 1)) || ((v3 || v4) && data[25] > (byte)ConvolutionStatus.Unsupported))
             throw new ArgumentException("Invalid DSP state payload.");
-        return new(data[0], data[1] != 0, BinaryPrimitives.ReadInt32LittleEndian(data[4..]),
+        return new DspState(data[0], data[1] != 0, BinaryPrimitives.ReadInt32LittleEndian(data[4..]),
             (LoudnessStatus)data[2], BinaryPrimitives.ReadDoubleLittleEndian(data[8..]),
             BinaryPrimitives.ReadDoubleLittleEndian(data[16..]), legacy || data[24] != 0, v3 || v4 ? (ConvolutionStatus)data[25] : ConvolutionStatus.Off,
             v4 ? BinaryPrimitives.ReadInt32LittleEndian(data[26..]) : 0,
@@ -360,6 +387,38 @@ public static class DspProtocol
             v7 && data[307] != 0,
             v7 ? (ActualOutputMode)data[308] : ActualOutputMode.None,
             v8 ? (SurroundPlaybackStatus)data[309] : SurroundPlaybackStatus.Off,
-            v8 ? BinaryPrimitives.ReadInt64LittleEndian(data[310..]) : 0, v8 && data[318] != 0, !v9 || data[319] != 0);
+            v8 ? BinaryPrimitives.ReadInt64LittleEndian(data[310..]) : 0, v8 && data[318] != 0, !v9 || data[319] != 0)
+        {
+            ConfirmedOutput = v10 ? ReadConfirmedOutput(data) : null
+        };
+    }
+
+    private static ConfirmedAudioOutput? ReadConfirmedOutput(ReadOnlySpan<byte> data)
+    {
+        var transport = (OutputTransport)data[320];
+        var nameLength = BinaryPrimitives.ReadUInt16LittleEndian(data[322..]);
+        var dsdRate = BinaryPrimitives.ReadInt32LittleEndian(data[324..]);
+        if (transport > OutputTransport.Eac3 || data[321] > 1 || nameLength > DeviceNameSize || dsdRate < 0)
+            throw new ArgumentException("Invalid audio output details.");
+        if (transport == OutputTransport.None) return null;
+        var name = nameLength == 0 ? null : new UTF8Encoding(false, true).GetString(data.Slice(DeviceNameOffset, nameLength));
+        return new(name, transport, ReadOutputFormat(data[328..]), ReadOutputFormat(data[337..]), dsdRate, data[321] != 0);
+    }
+
+    private static void WriteOutputFormat(Span<byte> data, OutputStreamFormat format)
+    {
+        BinaryPrimitives.WriteInt32LittleEndian(data, format.SampleRate);
+        BinaryPrimitives.WriteUInt16LittleEndian(data[4..], format.Channels);
+        data[6] = format.ValidBits;
+        data[7] = format.ContainerBits;
+        data[8] = (byte)format.Encoding;
+    }
+
+    private static OutputStreamFormat ReadOutputFormat(ReadOnlySpan<byte> data)
+    {
+        var rate = BinaryPrimitives.ReadInt32LittleEndian(data);
+        if (rate < 0 || data[6] > data[7] || data[8] > (byte)OutputSampleEncoding.Float)
+            throw new ArgumentException("Invalid audio stream format.");
+        return new(rate, BinaryPrimitives.ReadUInt16LittleEndian(data[4..]), data[6], data[7], (OutputSampleEncoding)data[8]);
     }
 }

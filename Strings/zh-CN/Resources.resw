@@ -3467,4 +3467,67 @@ SHA-256：{5}
   <data name="RemoteSyncPendingPublishHelp" xml:space="preserve">
     <value>请在同步待处理项中查看这次上传，或手动配对服务端已有的歌单。</value>
   </data>
+  <data name="OutputDeviceLabel" xml:space="preserve">
+    <value>输出设备</value>
+  </data>
+  <data name="OutputActualStatus" xml:space="preserve">
+    <value>实际输出：{0}</value>
+  </data>
+  <data name="OutputWaiting" xml:space="preserve">
+    <value>等待播放</value>
+  </data>
+  <data name="OutputDeviceNameUnavailable" xml:space="preserve">
+    <value>设备名称未知</value>
+  </data>
+  <data name="OutputFormatUnavailable" xml:space="preserve">
+    <value>格式未知</value>
+  </data>
+  <data name="OutputWasapiExclusive" xml:space="preserve">
+    <value>WASAPI 独占</value>
+  </data>
+  <data name="OutputMixFormat" xml:space="preserve">
+    <value>混音 {0}</value>
+  </data>
+  <data name="OutputSubmittedFormat" xml:space="preserve">
+    <value>提交 {0}</value>
+  </data>
+  <data name="OutputCarrier" xml:space="preserve">
+    <value>载波 {0}</value>
+  </data>
+  <data name="OutputBitDepth" xml:space="preserve">
+    <value>{0} 位</value>
+  </data>
+  <data name="OutputFloatBitDepth" xml:space="preserve">
+    <value>{0} 位浮点</value>
+  </data>
+  <data name="OutputContainerBitDepth" xml:space="preserve">
+    <value>{0}（{1} 位容器）</value>
+  </data>
+  <data name="OutputChannels" xml:space="preserve">
+    <value>{0} 声道</value>
+  </data>
+  <data name="ShowAudioQualityBadges" xml:space="preserve">
+    <value>音质徽标</value>
+  </data>
+  <data name="AudioQualityBadgeCd" xml:space="preserve">
+    <value>CD 音质</value>
+  </data>
+  <data name="AudioQualityBadgeHq" xml:space="preserve">
+    <value>高解析音频</value>
+  </data>
+  <data name="AudioQualityBadgeDsd" xml:space="preserve">
+    <value>DSD 音频</value>
+  </data>
+  <data name="AudioQualityBadgePcm" xml:space="preserve">
+    <value>{0} 位 / {1} kHz 无损音频</value>
+  </data>
+  <data name="OutputDisconnectedDevice" xml:space="preserve">
+    <value>{0}（未连接）</value>
+  </data>
+  <data name="TaskbarShowMainWindow" xml:space="preserve">
+    <value>显示主窗口</value>
+  </data>
+  <data name="TaskbarPlaybackControls" xml:space="preserve">
+    <value>播放控制</value>
+  </data>
 </root>

@@ -8,10 +8,10 @@ namespace WinUIMusicPlayer.State;
 /// <summary>后端确认的输出展示状态，与用户请求的音频偏好分开。</summary>
 public sealed class OutputState : ObservableObject
 {
-    public bool IsRealDeviceChange { get; set; } = true;
-    public bool IsLoadingDevices { get; internal set; }
-    public ObservableCollection<BassOutputDevice> BassOutputDevices { get; set => SetProperty(ref field, value); } = new();
+    internal bool IsApplyingDeviceLists { get; set; }
+    public ObservableCollection<BassOutputDevice> BassOutputDevices { get; } = new();
     public BassOutputDevice SelectedDevice { get; set => SetProperty(ref field, value); } = null!;
+    public string ActualOutputText { get; internal set => SetProperty(ref field, value); } = OutputDeviceText.Waiting;
     public ObservableCollection<BassOutputDevice> AtmosDevices { get; } = new();
     internal void NotifyAtmosDevicesChanged() => OnPropertyChanged("SelectedAtmosDevice");
     public string AtmosStatusText { get; internal set => SetProperty(ref field, value); } = ToolUtils.GetString("AtmosWaiting");

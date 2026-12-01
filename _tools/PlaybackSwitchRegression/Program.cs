@@ -132,6 +132,11 @@ internal static unsafe partial class Program
         }
         if (args.Length == 2 && args[0] == "--progress-writer") return ProgressWriter(args[1]);
         if (args.Length == 1 && args[0] == "--test-progress") { RunProgressTests(); return _failures == 0 ? 0 : 1; }
+        if (args.Length == 1 && args[0] == "--test-confirmed-output")
+        {
+            RunConfirmedOutputTests();
+            return _failures == 0 ? 0 : 1;
+        }
         if (args.Length == 1 && args[0] == "--test-pipe")
         {
             RunPipeProtocolTests();
@@ -190,6 +195,7 @@ internal static unsafe partial class Program
         RunStartupTests();
         RunWavPackTests();
         RunBufferPolicyTests();
+        RunConfirmedOutputTests();
         RunAsioNotificationTests();
         RunEqualizerQTests();
         RunPcmDspUpgradeTests();

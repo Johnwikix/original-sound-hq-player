@@ -2,6 +2,7 @@ using System.Collections.Concurrent;
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using AudioPlayer.Playback;
+using BassPlayerIpc.Shared;
 namespace AudioPlayer.Interop;
 
 /// <summary>
@@ -117,7 +118,9 @@ internal sealed unsafe class AsioOutput : IAudioOutput, IDisposable
         // 驱动 Init/Start 期间会向 hwnd 发消息（FiiO 实测同步等待），
         // 调用方线程 ≠ 窗口线程时泵才能应答，同线程调用 = 自死锁
         if (!StartWindowThread()) return false;
-        return StartCore(drivers[driverIndex].Clsid, source);
+        if (!StartCore(drivers[driverIndex].Clsid, source)) return false;
+        ConfirmedOutput = ReadConfirmedOutput(drivers[driverIndex].Name, source);
+        return true;
     }
 
     private bool StartCore(Guid clsid, IRenderSource source)
@@ -283,6 +286,42 @@ internal sealed unsafe class AsioOutput : IAudioOutput, IDisposable
     public int DeviceIndex { get; private set; } = -1;
     /// <summary>稳定的 ASIO 驱动标识，不使用枚举索引匹配校正。</summary>
     public string? DeviceId { get; private set; }
+
+    public ConfirmedAudioOutput? ConfirmedOutput { get; private set; }
+
+    private ConfirmedAudioOutput ReadConfirmedOutput(string deviceName, IRenderSource source)
+    {
+        ushort channels = (ushort)_outputChannelCount;
+        if (source.Kind == RenderKind.NativeDsd)
+            return new(deviceName, OutputTransport.NativeDsd, new(0, channels, 0, 0, OutputSampleEncoding.Unknown),
+                DsdBitRate: source.SampleRate);
+
+        var sample = GetSampleFormat(_channelInfos[_outputChannelOffset].Type);
+        for (int channel = 1; channel < _outputChannelCount; channel++)
+        {
+            if (sample == GetSampleFormat(_channelInfos[_outputChannelOffset + channel].Type)) continue;
+            sample = default;
+            break;
+        }
+        bool dop = source.Kind == RenderKind.Dop;
+        return new(deviceName, dop ? OutputTransport.Dop : OutputTransport.Pcm,
+            new(_dsdRateDomain, channels, sample.ValidBits, sample.ContainerBits, sample.Encoding),
+            DsdBitRate: dop ? source.SampleRate * 16 : 0);
+    }
+
+    private static (byte ValidBits, byte ContainerBits, OutputSampleEncoding Encoding) GetSampleFormat(int type) => type switch
+    {
+        AsioConstants.AsioStInt16Lsb or AsioConstants.AsioStInt16Msb => (16, 16, OutputSampleEncoding.Integer),
+        AsioConstants.AsioStInt24Lsb or AsioConstants.AsioStInt24Msb => (24, 24, OutputSampleEncoding.Integer),
+        AsioConstants.AsioStInt32Lsb or AsioConstants.AsioStInt32Msb => (32, 32, OutputSampleEncoding.Integer),
+        AsioConstants.AsioStInt32Lsb16 or AsioConstants.AsioStInt32Msb16 => (16, 32, OutputSampleEncoding.Integer),
+        AsioConstants.AsioStInt32Lsb18 or AsioConstants.AsioStInt32Msb18 => (18, 32, OutputSampleEncoding.Integer),
+        AsioConstants.AsioStInt32Lsb20 or AsioConstants.AsioStInt32Msb20 => (20, 32, OutputSampleEncoding.Integer),
+        AsioConstants.AsioStInt32Lsb24 or AsioConstants.AsioStInt32Msb24 => (24, 32, OutputSampleEncoding.Integer),
+        AsioConstants.AsioStFloat32Lsb or AsioConstants.AsioStFloat32Msb => (32, 32, OutputSampleEncoding.Float),
+        AsioConstants.AsioStFloat64Lsb or AsioConstants.AsioStFloat64Msb => (64, 64, OutputSampleEncoding.Float),
+        _ => default
+    };
 
     /// <summary>同率换源（PCM↔PCM 复用）：纯引用替换，零驱动交互。
     /// 新环预缓冲期回静音，交接间隙自然被盖住。</summary>

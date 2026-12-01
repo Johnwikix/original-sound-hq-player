@@ -53,6 +53,7 @@ public sealed class AppearancePreferencesState : ObservableObject
     public bool EnableLightWave { get; set => SetProperty(ref field, value); } = true;
     public EffectComboBoxItem Win2dTextEffectType { get; set => SetProperty(ref field, value); } = new EffectComboBoxItem { DisplayName = ToolUtils.GetString("TextDefaultEffect"), Value = AnimatedTextEffect.TextDefaultEffect };
     public bool IsMusicInfoVisible { get; set => SetProperty(ref field, value); } = true;
+    public bool ShowAudioQualityBadges { get; set => SetProperty(ref field, value); } = true;
     public AnimatedWin2dControls.Impressionist.PaletteAlgorithm PaletteAlgorithm { get; set => SetProperty(ref field, value); } = AnimatedWin2dControls.Impressionist.PaletteAlgorithm.KMeansPP;
     public AnimatedWin2dControls.BackgroundShaderMode BackgroundShader { get; set => SetProperty(ref field, value); } = AnimatedWin2dControls.BackgroundShaderMode.FluidBackground;
     public int CoverSize { get; set => SetProperty(ref field, value); } = 0;

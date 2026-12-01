@@ -3,6 +3,7 @@ using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using AudioPlayer.Interop;
 using AudioPlayer.Playback;
+using BassPlayerIpc.Shared;
 
 internal static unsafe partial class Program
 {
@@ -30,7 +31,7 @@ internal static unsafe partial class Program
         native.Table[3] = (void*)(delegate* unmanaged[Stdcall]<IntPtr, int, int, long, long, WAVEFORMATEX*, Guid*, int>)&InitializeSharedClient;
         native.Table[4] = (void*)(delegate* unmanaged[Stdcall]<IntPtr, uint*, int>)&SharedBufferSize;
         native.Table[8] = (void*)(delegate* unmanaged[Stdcall]<IntPtr, WAVEFORMATEX**, int>)&SharedMixFormat;
-        using var source = Source(Engine("WasapiShared"), RenderKind.Pcm, 48000);
+        using var source = Source(Engine("WasapiShared"), RenderKind.Pcm, fallback ? 48000 : 44100);
         var output = new WasapiOutput(false, false);
         Set(output, "_source", source);
         Set(output, "_clientPtr", native.Pointer);
@@ -41,6 +42,10 @@ internal static unsafe partial class Program
         Require(SharedBufferDurations.Count == (fallback ? 2 : 1), "wrong initialization path");
         Require(SharedBufferDurations.All(duration => duration == latencyMs * 10000L),
             $"requested {latencyMs}ms, native durations={string.Join(',', SharedBufferDurations)} hns");
+        var submitted = (OutputStreamFormat)typeof(WasapiOutput).GetField("_streamFormat", Private)!.GetValue(output)!;
+        var mix = (OutputStreamFormat)typeof(WasapiOutput).GetField("_mixFormat", Private)!.GetValue(output)!;
+        Require(submitted.SampleRate == source.SampleRate && mix.SampleRate == 48000,
+            "shared submitted format and mix format were conflated");
     }
 
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvStdcall)])]

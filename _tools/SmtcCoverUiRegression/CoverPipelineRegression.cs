@@ -229,7 +229,7 @@ internal static class CoverPipelineRegression
             await WaitForDisplayedCoverAsync(outgoing.ImageHash, requirePalette: true);
             state.Playback.CurrentPlayingMusic = null;
             Check(presentation.LyricPageBackgroundHash.Length == 0 && presentation.LyricPageBackdrop.Palette is null
-                && presentation.LyricPageBackdrop.Artwork is null && presentation.MusicInfo.Length == 0,
+                && presentation.LyricPageBackdrop.Artwork is null && presentation.SourceMusicInfo.Length == 0,
                 "Removing the displayed track did not clear its presentation");
             state.Preferences.BackgroundShader = default;
             await ShowAsync(outgoing, 1536, 1536);

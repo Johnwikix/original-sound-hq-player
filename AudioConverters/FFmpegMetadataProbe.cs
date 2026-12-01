@@ -52,10 +52,13 @@ namespace WinUIMusicPlayer.AudioConverters
                 AVStream* stream = fmt->streams[si];
                 AVCodecParameters* par = stream->codecpar;
 
-                int sampleRate = par->sample_rate;
+                bool isDsd = par->codec_id is AVCodecID.AV_CODEC_ID_DSD_LSBF or AVCodecID.AV_CODEC_ID_DSD_MSBF
+                    or AVCodecID.AV_CODEC_ID_DSD_LSBF_PLANAR or AVCodecID.AV_CODEC_ID_DSD_MSBF_PLANAR;
+                int sampleRate = isDsd && (uint)par->sample_rate <= int.MaxValue / 8
+                    ? par->sample_rate * 8 : par->sample_rate;
                 int channels = par->ch_layout.nb_channels;
                 // 有损流常无 raw sample 信息，保持 0 让调用方沿用现有默认，不猜值
-                int bitDepth = par->bits_per_raw_sample > 0 ? par->bits_per_raw_sample
+                int bitDepth = isDsd ? 1 : par->bits_per_raw_sample > 0 ? par->bits_per_raw_sample
                     : ffmpeg.av_get_bits_per_sample(par->codec_id);
                 long containerBitRate = fmt->bit_rate > 0 ? fmt->bit_rate : par->bit_rate;
                 int bitRateKbps = containerBitRate > 0 ? (int)Math.Min(int.MaxValue, Math.Round(containerBitRate / 1000.0)) : 0;

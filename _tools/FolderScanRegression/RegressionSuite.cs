@@ -278,7 +278,12 @@ internal static class RegressionSuite
             var stray = new Music { Path = strayPath, FolderPath = strayDir, Title = "stray.mp3" };
             await database.Connection.InsertAsync(stray);
             await database.Connection.InsertOrReplaceAsync(new MusicLyrics { MusicId = stray.Id, Lyrics = "x" });
+            int reads = ToolUtils.Reads;
             Check(!await database.ReconcileExternalImportsAsync(), "present import reported deletion");
+            Check(ToolUtils.Reads == reads, "ordinary external reconciliation does not reopen an unchanged file");
+            await database.RescanFolder((await database.GetFolders()).Single(f => f.IsExternalImport).Id);
+            Check(ToolUtils.Reads == reads && (await database.Connection.FindAsync<MusicLyrics>(stray.Id)).Lyrics == "x",
+                "explicit external rescan does not reopen an unchanged file and retains lyrics stored by the app");
             File.Delete(strayPath);
             Check(await database.ReconcileExternalImportsAsync(), "missing import kept");
             Check(await database.Connection.FindAsync<Music>(stray.Id) is null, "missing import row survived");

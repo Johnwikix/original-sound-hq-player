@@ -68,6 +68,7 @@ public sealed partial class PlaybackEngine : IDisposable
     }
 
     private IAudioOutput? _output;
+    private bool _outputEnded;
     private Timer? _endedWatchdog;
     private int _disposed;
     private int _fadeBusy; // 使用 Interlocked 原子访问：换曲淡出任务单飞行
@@ -351,7 +352,11 @@ public sealed partial class PlaybackEngine : IDisposable
             IsPlaying = true;
             _ipc.PlayStateUpdate(true);
         }
-        if (IsPlaying) _output?.Resume();
+        if (IsPlaying)
+        {
+            _output?.Resume();
+            _outputEnded = false;
+        }
         ApplyEqToSession();
         ApplyVolumeToOutput();
         _outputStartedTick = Environment.TickCount64;
@@ -546,6 +551,7 @@ public sealed partial class PlaybackEngine : IDisposable
         }
         if (output == null) { StopAndNotifyLocked(); return; }
         _output = output;
+        _outputEnded = false;
         CompleteAtmosStart(true);
         CompleteSurroundStart(true);
         QueueDspState();
@@ -643,12 +649,13 @@ public sealed partial class PlaybackEngine : IDisposable
         CancelGapless();
         try { _output?.Dispose(); } catch { }
         _output = null;
+        QueueDspState();
         var session = _session;
         if (session == null) return false;
         var output = CreateSharedOutput(session);
         if (output == null) return false;
         _output = output;
-        QueueDspState();
+        _outputEnded = false;
         ApplyEqToSession();
         ApplyVolumeToOutput();
         return true;
@@ -721,6 +728,7 @@ public sealed partial class PlaybackEngine : IDisposable
                     if (!IsPlaying && _session != null)
                     {
                         _output?.Pause();
+                        QueueDspState();
                         RetireInactiveEffects();
                     }
                 }
@@ -730,6 +738,7 @@ public sealed partial class PlaybackEngine : IDisposable
         {
             _output?.Pause();
             IsPlaying = false;
+            QueueDspState();
             RetireInactiveEffects();
             _ipc.PlayStateUpdate(false);
         }
@@ -769,6 +778,8 @@ public sealed partial class PlaybackEngine : IDisposable
         {
             if (_activeInput is { SampleRange: not null } && _session.IsDrained) _session.RequestSeek(0);
             _output.Resume();
+            _outputEnded = false;
+            QueueDspState();
             if (IsFadingEnabled && _session is { Kind: RenderKind.Pcm, Gain: not null })
                 _session.Gain.RampTo(GainVolumeTarget, FadeMs);
         }
@@ -874,6 +885,7 @@ public sealed partial class PlaybackEngine : IDisposable
             }
             catch { }
             IsPlaying = false;
+            InvalidateConfirmedOutput();
             RetireInactiveEffects();
         }
     }
@@ -894,7 +906,11 @@ public sealed partial class PlaybackEngine : IDisposable
                 if (restartCarrier) { _output!.Dispose(); _output = null; }
                 _session?.RequestSeek(positionMs, seekId);
                 // 开始不同的突发包序列前，先排空接收器的旧载波。
-                if (restartCarrier && IsPlaying) StartOutputAndPlay();
+                if (restartCarrier)
+                {
+                    if (IsPlaying) StartOutputAndPlay();
+                    else InvalidateConfirmedOutput();
+                }
             }
             catch { }
             var plan = _recovery; // 失效暂停期间手动 seek：恢复时落到新位置
@@ -1212,18 +1228,20 @@ public sealed partial class PlaybackEngine : IDisposable
             bool eq = enabled && kind == 0 && IsEqualizerEnabled && (_session == null || _session.Channels <= 2);
             var state = _session?.Effects?.GetState(kind, eq)
                 ?? new DspState(kind, eq, _session?.Channels ?? 0, LoudnessStatus.Off, 0, double.NaN, enabled);
+            var output = _output is { IsFailed: false } live ? live : null;
             return state with
             {
                 CanChangePlaybackRate = _session == null || _session.Kind == RenderKind.Pcm && _session.CanSeek,
                 OutputGeneration = _outputGeneration,
-                OutputDeviceId = _output is { IsFailed: false } output ? output.DeviceId ?? "" : "",
+                OutputDeviceId = output?.DeviceId ?? "",
+                ConfirmedOutput = _outputEnded ? null : output?.ConfirmedOutput,
                 AtmosStatus = !ExperimentalAtmosPassthrough ? AtmosPlaybackStatus.Off
                     : _atmosStatus == AtmosPlaybackStatus.Off ? AtmosPlaybackStatus.Waiting : _atmosStatus,
                 SurroundStatus = GetSurroundStatus(), SurroundFailureSequence = _surroundFailureSequence,
                 SurroundFailureStopped = _surroundFailureStopped,
                 AtmosReason = _atmosReason, AtmosFailureSequence = _atmosFailureSequence,
                 LastAtmosFailure = _lastAtmosFailure, AtmosFailureStopped = _atmosFailureStopped,
-                ActualOutput = _output is { IsFailed: false } ? _output switch
+                ActualOutput = !_outputEnded ? output switch
                 {
                     WasapiOutput { IsExclusive: true } => ActualOutputMode.Exclusive,
                     WasapiOutput => ActualOutputMode.Shared,
@@ -1257,7 +1275,17 @@ public sealed partial class PlaybackEngine : IDisposable
             SynchronizeGapless();
             HandleEndpointEvents();
             PrepareGaplessIfDue();
-            if (!IsPlaying) return;
+            if (!IsPlaying)
+            {
+                if (_output is { IsFailed: true } failed)
+                {
+                    lock (_streamLock)
+                    {
+                        if (!IsPlaying && ReferenceEquals(failed, _output)) InvalidateConfirmedOutput();
+                    }
+                }
+                return;
+            }
             var session = _session;
             var output = _output;
             if (session == null) return;
@@ -1285,7 +1313,14 @@ public sealed partial class PlaybackEngine : IDisposable
             }
             if (output is { IsFailed: true })
             {
-                if (output is AsioOutput { IsRestartPending: true, IsRestartReady: false }) return;
+                if (output is AsioOutput { IsRestartPending: true, IsRestartReady: false })
+                {
+                    lock (_streamLock)
+                    {
+                        if (ReferenceEquals(output, _output)) InvalidateConfirmedOutput();
+                    }
+                    return;
+                }
                 lock (_streamLock)
                 {
                     if (IsPlaying && ReferenceEquals(output, _output) && output.IsFailed)
@@ -1325,6 +1360,7 @@ public sealed partial class PlaybackEngine : IDisposable
                             // 解码会话/进度保留，用户暂停或换曲会取消这份计划。
                             output.Dispose();
                             _output = null;
+                            InvalidateConfirmedOutput();
                             _recovery = new RecoveryPlan
                             {
                                 Gen = Volatile.Read(ref _playGen), PositionMs = pos,
@@ -1339,6 +1375,7 @@ public sealed partial class PlaybackEngine : IDisposable
                             _outputStartedTick = Environment.TickCount64;
                             return;
                         }
+                        InvalidateConfirmedOutput();
                         _recovery = new RecoveryPlan
                         {
                             Gen = Volatile.Read(ref _playGen),
@@ -1363,6 +1400,7 @@ public sealed partial class PlaybackEngine : IDisposable
                         if (!ReferenceEquals(session, _session)) return; // 渲染仍可能在最后一次检查之后完成交接。
                         output.Pause();
                         IsPlaying = false;
+                        InvalidateConfirmedOutput();
                         // 网络会话通过带 SessionId 的 status 结束，避免旧无身份通知重复切歌。
                         if (_currentStream == Guid.Empty) _ipc.PlayBackEnded(new(_activePlaybackId, session.TimelineEpoch));
                     }
@@ -1393,7 +1431,7 @@ public sealed partial class PlaybackEngine : IDisposable
             foreach (var (kind, deviceId) in events)
             {
                 if (!string.Equals(deviceId, wasapi.DeviceId, StringComparison.OrdinalIgnoreCase)) continue;
-                if (kind != EndpointEventKind.StateChanged) relevant = true; // 设备移除或格式改变。
+                if (kind != EndpointEventKind.StateChanged || !IsPlaying) relevant = true;
             }
             if (IsSurroundSession(_session) || _surroundFallback)
             {
@@ -1419,7 +1457,7 @@ public sealed partial class PlaybackEngine : IDisposable
                 return;
             }
             if (!relevant) return;
-            if (_session.Kind != RenderKind.Pcm) return;
+            if (_session.Kind != RenderKind.Pcm && IsPlaying) return;
             if (IsPlaying)
             {
                 Console.WriteLine("[engine] endpoint changed, silent output swap");
@@ -1430,6 +1468,7 @@ public sealed partial class PlaybackEngine : IDisposable
                     _fastFailStreak = 0;
                     return;
                 }
+                InvalidateConfirmedOutput();
                 _recovery = new RecoveryPlan
                 {
                     Gen = Volatile.Read(ref _playGen),
@@ -1448,6 +1487,13 @@ public sealed partial class PlaybackEngine : IDisposable
         }
     }
 
+    private void InvalidateConfirmedOutput()
+    {
+        if (_outputEnded) return;
+        _outputEnded = true;
+        QueueDspState();
+    }
+
     /// <summary>停机并如实上报（持锁）：静默恢复穷尽/快速失败抖动后的最终让位。</summary>
     private void StopAndNotifyLocked(Session? failedSession = null)
     {
@@ -1456,6 +1502,7 @@ public sealed partial class PlaybackEngine : IDisposable
         CompleteSurroundStart(false);
         CompleteAtmosStart(false);
         try { _output?.Pause(); } catch { }
+        InvalidateConfirmedOutput();
         if (IsPlaying)
         {
             IsPlaying = false;

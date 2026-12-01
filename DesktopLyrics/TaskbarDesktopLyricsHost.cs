@@ -14,11 +14,10 @@ namespace WinUIMusicPlayer.DesktopLyrics;
 /// </summary>
 internal sealed class TaskbarDesktopLyricsHost : IDesktopLyricsHost, IDesktopLyricsBoundsHost
 {
-    // The taskbar media strip is the compact cover + metadata + spectrum row in
-    // DesktopLyricsWindow.xaml. Keep the host geometry in the same unit as the
-    // visual tree so lyrics do not jump when the mode is first attached.
-    private const int MediaPanelWidth = 280;
-    private const int MediaPanelGap = 8;
+    // The XAML media column and the native host share these DIP dimensions.
+    internal const int MediaPanelWidth = 296;
+    internal const int MediaPanelGap = 8;
+    private const int MinimumMediaHeight = 32;
     private const int MinimumLyricsWidth = 240;
     private const int MaximumLyricsWidth = 2400;
 
@@ -56,14 +55,17 @@ internal sealed class TaskbarDesktopLyricsHost : IDesktopLyricsHost, IDesktopLyr
     private readonly SaveDesktopLyricsState _savedBounds;
     private readonly Func<bool> _isLocked;
     private readonly Func<int> _getLyricsWidth;
+    private readonly Action _dismissOutputFlyout;
     private TaskbarWindowBounds _currentBounds;
     private bool _hasCurrentBounds;
 
-    public TaskbarDesktopLyricsHost(SaveDesktopLyricsState savedBounds, Func<bool> isLocked, Func<int> getLyricsWidth)
+    public TaskbarDesktopLyricsHost(SaveDesktopLyricsState savedBounds, Func<bool> isLocked,
+        Func<int> getLyricsWidth, Action dismissOutputFlyout)
     {
         _savedBounds = savedBounds;
         _isLocked = isLocked;
         _getLyricsWidth = getLyricsWidth;
+        _dismissOutputFlyout = dismissOutputFlyout;
     }
 
     public DesktopLyricsMode Mode => DesktopLyricsMode.Taskbar;
@@ -82,12 +84,20 @@ internal sealed class TaskbarDesktopLyricsHost : IDesktopLyricsHost, IDesktopLyr
 
     public void Refresh()
     {
-        if (_disposed || !_visible || _lyricsHwnd == IntPtr.Zero || !WindowHelper.IsWindow(_lyricsHwnd)) return;
+        if (_disposed || !_visible || _lyricsHwnd == IntPtr.Zero) return;
 
         try
         {
             IntPtr taskbar = FindWindow("Shell_TrayWnd", null);
-            if (taskbar == IntPtr.Zero || !WindowHelper.IsWindow(taskbar)) return;
+            if (taskbar == IntPtr.Zero || !WindowHelper.IsWindow(taskbar) || !WindowHelper.IsWindow(_lyricsHwnd))
+            {
+                _dismissOutputFlyout();
+                return;
+            }
+
+            bool reattach = _taskbarHwnd != taskbar || GetParent(_lyricsHwnd) != taskbar;
+            if (reattach || !WindowHelper.IsWindowVisible(_lyricsHwnd))
+                _dismissOutputFlyout();
             // Explorer may hide/recreate child windows while rebuilding the taskbar.
             // Reassert visibility independently of geometry so a cached layout cannot
             // prevent recovery after that transition.
@@ -98,7 +108,7 @@ internal sealed class TaskbarDesktopLyricsHost : IDesktopLyricsHost, IDesktopLyr
             int clientHeight = Math.Max(1, client.Bottom - client.Top);
             bool horizontal = clientWidth >= clientHeight;
 
-            if (_taskbarHwnd != taskbar)
+            if (reattach)
             {
                 AttachToTaskbar(taskbar);
                 _taskbarHwnd = taskbar;
@@ -161,7 +171,6 @@ internal sealed class TaskbarDesktopLyricsHost : IDesktopLyricsHost, IDesktopLyr
     {
         if (_disposed) return;
 
-        width = Math.Clamp(width, MinimumLyricsWidth, MaximumLyricsWidth);
         // 没有用户自定义边界时，重新计算默认居中布局，不把设置变化误记成拖动。
         if (!_savedBounds.TaskbarHasBounds)
         {
@@ -190,7 +199,7 @@ internal sealed class TaskbarDesktopLyricsHost : IDesktopLyricsHost, IDesktopLyr
             Refresh();
         if (!_hasCurrentBounds) return;
 
-        int totalWidth = ScaleLayoutLength(MediaPanelWidth + MediaPanelGap + width);
+        int totalWidth = GetWidthForLyrics(width);
         TaskbarWindowBounds resized = ClampBounds(
             new TaskbarWindowBounds(_currentBounds.X, _currentBounds.Y, totalWidth, _currentBounds.Height),
             clientWidth, clientHeight, horizontal);
@@ -209,9 +218,8 @@ internal sealed class TaskbarDesktopLyricsHost : IDesktopLyricsHost, IDesktopLyr
         }
 
         // 默认只占任务栏中段；用户解锁后可通过拖动和边缘缩放改变此布局。
-        int lyricsWidth = ScaleLayoutLength(Math.Clamp(_getLyricsWidth(), MinimumLyricsWidth, MaximumLyricsWidth));
         int width = horizontal
-            ? Math.Min(clientWidth, ScaleLayoutLength(MediaPanelWidth + MediaPanelGap) + lyricsWidth)
+            ? Math.Min(clientWidth, GetWidthForLyrics(_getLyricsWidth()))
             : clientWidth;
         int height = horizontal ? clientHeight : Math.Min(clientHeight, 260);
         int x = horizontal ? Math.Max(0, (clientWidth - width) / 2) : 0;
@@ -222,16 +230,19 @@ internal sealed class TaskbarDesktopLyricsHost : IDesktopLyricsHost, IDesktopLyr
     private TaskbarWindowBounds ClampBounds(TaskbarWindowBounds bounds, int clientWidth, int clientHeight, bool horizontal)
     {
         int requestedMinimumWidth = horizontal
-            ? ScaleLayoutLength(MediaPanelWidth + MediaPanelGap + MinimumLyricsWidth)
-            : 240;
+            ? GetWidthForLyrics(MinimumLyricsWidth)
+            : ScaleLayoutLength(MediaPanelWidth + MediaPanelGap);
         int minWidth = Math.Min(clientWidth, requestedMinimumWidth);
-        int minHeight = Math.Min(clientHeight, 32);
+        int minHeight = Math.Min(clientHeight, ScaleLayoutLength(MinimumMediaHeight));
         int width = Math.Clamp(bounds.Width, minWidth, clientWidth);
         int height = Math.Clamp(bounds.Height, minHeight, clientHeight);
         int x = Math.Clamp(bounds.X, 0, Math.Max(0, clientWidth - width));
         int y = Math.Clamp(bounds.Y, 0, Math.Max(0, clientHeight - height));
         return new TaskbarWindowBounds(x, y, width, height);
     }
+
+    private int GetWidthForLyrics(int lyricsWidth) =>
+        ScaleLayoutLength(MediaPanelWidth + MediaPanelGap + Math.Clamp(lyricsWidth, MinimumLyricsWidth, MaximumLyricsWidth));
 
     private int ScaleLayoutLength(int dipLength)
     {
@@ -285,22 +296,33 @@ internal sealed class TaskbarDesktopLyricsHost : IDesktopLyricsHost, IDesktopLyr
     {
         if (_disposed) return;
         _disposed = true;
-        _refreshTimer?.Stop();
-        _refreshTimer = null;
-        if (_lyricsHwnd != IntPtr.Zero && WindowHelper.IsWindow(_lyricsHwnd))
+        if (_refreshTimer is { } timer)
         {
-            try
-            {
-                SetParent(_lyricsHwnd, IntPtr.Zero);
-                ShowWindow(_lyricsHwnd, SW_HIDE);
-            }
-            catch (Exception ex)
-            {
-                Debug.WriteLine($"[TaskbarDesktopLyricsHost] detach failed: {ex}");
-            }
+            timer.Stop();
+            timer.Tick -= OnRefreshTimerTick;
+            _refreshTimer = null;
         }
-        _taskbarHwnd = IntPtr.Zero;
-        _lyricsHwnd = IntPtr.Zero;
+        try
+        {
+            _dismissOutputFlyout();
+        }
+        finally
+        {
+            if (_lyricsHwnd != IntPtr.Zero && WindowHelper.IsWindow(_lyricsHwnd))
+            {
+                try
+                {
+                    SetParent(_lyricsHwnd, IntPtr.Zero);
+                    ShowWindow(_lyricsHwnd, SW_HIDE);
+                }
+                catch (Exception ex)
+                {
+                    Debug.WriteLine($"[TaskbarDesktopLyricsHost] detach failed: {ex}");
+                }
+            }
+            _taskbarHwnd = IntPtr.Zero;
+            _lyricsHwnd = IntPtr.Zero;
+        }
     }
 
     [StructLayout(LayoutKind.Sequential)]

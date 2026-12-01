@@ -30,7 +30,7 @@ public partial class AppViewModel
         }
         set
         {
-            if (!State.Output.IsLoadingDevices && value != null) AtmosEndpointId = value.EndpointId ?? "";
+            if (!State.Output.IsApplyingDeviceLists && value != null) AtmosEndpointId = value.EndpointId ?? "";
         }
     }
 

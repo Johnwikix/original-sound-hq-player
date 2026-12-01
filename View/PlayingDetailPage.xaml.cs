@@ -291,20 +291,6 @@ namespace WinUIMusicPlayer.View
             ScheduleLyricsRegionUpdate();
         }
 
-        private void AnimatedPlayingDetailTextBlock_SizeChanged(object sender, SizeChangedEventArgs e)
-            => UpdateHdrTitleRegion();
-
-        private void UpdateHdrTitleRegion()
-        {
-            if (NowPlaying is not { IsLoaded: true } canvas || AnimatedPlayingDetailTextBlock is not { } title)
-                return;
-
-            var bounds = TitleSpatialAnchor.IsLoaded && title.ActualWidth > 0 && title.ActualHeight > 0
-                ? TitleSpatialAnchor.TransformToVisual(canvas).TransformBounds(new Windows.Foundation.Rect(0, 0, title.ActualWidth, title.ActualHeight))
-                : default;
-            canvas.SetHdrTitle(title, bounds);
-        }
-
         private void ControlsStack_PointerEntered(object sender, PointerRoutedEventArgs e)
         {
             ViewModel.AppViewModel.ControlsStackOpacity = 1.0f;

@@ -134,6 +134,67 @@ internal static class MigrationBackupChecks
         await resumed.CloseAsync();
         await CheckCueUpgradeAsync(root, check);
         await CheckRetainedV8Async(root, check);
+        await CheckRemovedLyricsBadgeAsync(root, check);
+    }
+
+    private static async Task CheckRemovedLyricsBadgeAsync(string root, Action<bool, string> check)
+    {
+        foreach (int version in new[] { 15, 16 })
+        {
+            string directory = Directory.CreateDirectory(Path.Combine(root, $"lyrics-badge-v{version}")).FullName;
+            string active = Path.Combine(directory, LibraryDatabaseMigration.ActiveFile);
+            using (var source = new SQLiteConnection(active))
+            {
+                source.CreateTable<Music>();
+                source.CreateTable<MusicLyrics>();
+                source.Insert(new Music { Id = 1, Title = "Original track" });
+                source.Insert(new MusicLyrics { MusicId = 1, Lyrics = "[00:01.000]Original lyrics" });
+                if (version == 16)
+                {
+                    source.Execute("ALTER TABLE Music ADD COLUMN EmbeddedLyricsStatus INTEGER");
+                    source.Execute("UPDATE Music SET EmbeddedLyricsStatus=3 WHERE Id=1");
+                }
+                source.Execute($"PRAGMA main.user_version={version}");
+            }
+            var backups = new List<string>();
+            var database = await LibraryDatabaseMigration.OpenAsync(null, directory, (db, upgrading) =>
+            {
+                check(upgrading == (version == 15), $"v{version} requests the expected migration");
+                return db.CreateTableAsync<Music>();
+            }, backups.Add);
+            try
+            {
+                var song = await database.FindAsync<Music>(1);
+                check(song.Title == "Original track" &&
+                    (await database.FindAsync<MusicLyrics>(1)).Lyrics == "[00:01.000]Original lyrics" &&
+                    await database.ExecuteScalarAsync<int>("PRAGMA main.user_version") == 16,
+                    $"v{version} opens at v16 and preserves existing tracks and lyrics");
+                song.Title = "Updated track";
+                await database.UpdateAsync(song);
+                check(version == 16
+                        ? await database.ExecuteScalarAsync<int>("SELECT EmbeddedLyricsStatus FROM Music WHERE Id=1") == 3
+                        : await database.ExecuteScalarAsync<int>("SELECT count(*) FROM pragma_table_info('Music') WHERE name='EmbeddedLyricsStatus'") == 0,
+                    version == 16 ? "obsolete badge column is retained during normal updates" : "v15 upgrade does not add the obsolete badge column");
+            }
+            finally { await database.CloseAsync(); }
+
+            if (version == 15)
+            {
+                using var snapshot = new SQLiteConnection(backups.Single(), SQLiteOpenFlags.ReadOnly);
+                check(snapshot.ExecuteScalar<int>("PRAGMA main.user_version") == version &&
+                    snapshot.ExecuteScalar<string>("PRAGMA quick_check") == "ok" &&
+                    snapshot.Find<Music>(1).Title == "Original track",
+                    "v15 backup independently restores pre-upgrade data");
+            }
+            else check(backups.Count == 0, "existing v16 does not create a backup");
+
+            var reopened = await LibraryDatabaseMigration.OpenAsync(null, directory, (db, upgrading) =>
+            {
+                check(!upgrading, $"v{version} fixture reopens at the same generation");
+                return db.CreateTableAsync<Music>();
+            }, _ => throw new Exception("Unexpected badge compatibility backup"));
+            await reopened.CloseAsync();
+        }
     }
 
     private static async Task CheckRetainedV8Async(string root, Action<bool, string> check)
