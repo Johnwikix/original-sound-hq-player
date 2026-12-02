@@ -11,7 +11,7 @@ public sealed class OutputState : ObservableObject
     internal bool IsApplyingDeviceLists { get; set; }
     public ObservableCollection<BassOutputDevice> BassOutputDevices { get; } = new();
     public BassOutputDevice SelectedDevice { get; set => SetProperty(ref field, value); } = null!;
-    public string ActualOutputText { get; internal set => SetProperty(ref field, value); } = OutputDeviceText.Waiting;
+    public ActualOutputPresentation ActualOutput { get; internal set => SetProperty(ref field, value); } = OutputDeviceText.Waiting;
     public ObservableCollection<BassOutputDevice> AtmosDevices { get; } = new();
     internal void NotifyAtmosDevicesChanged() => OnPropertyChanged("SelectedAtmosDevice");
     public string AtmosStatusText { get; internal set => SetProperty(ref field, value); } = ToolUtils.GetString("AtmosWaiting");

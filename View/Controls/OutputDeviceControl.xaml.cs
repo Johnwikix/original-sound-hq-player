@@ -24,10 +24,18 @@ public sealed partial class OutputDeviceControl : UserControl
         InitializeComponent();
     }
 
-    internal OutputDeviceControl(bool wrapDeviceNames) : this()
+    internal OutputDeviceControl(bool compact) : this()
     {
-        if (wrapDeviceNames)
-            OutputDeviceComboBox.ItemTemplate = (DataTemplate)Resources["WrappingDeviceTemplate"];
+        if (!compact) return;
+
+        Grid.SetColumnSpan(OutputDeviceLabel, 1);
+        OutputDeviceLabel.Style = (Style)Resources["TaskbarDeviceLabelStyle"];
+
+        Grid.SetRow(OutputDeviceComboBox, 0);
+        Grid.SetColumnSpan(OutputDeviceComboBox, 1);
+        Grid.SetColumn(OutputDeviceComboBox, 1);
+        OutputDeviceComboBox.Style = (Style)Resources["TaskbarDevicePickerStyle"];
+        OutputDeviceComboBox.ItemTemplate = (DataTemplate)Resources["TaskbarDeviceTemplate"];
     }
 
     internal Task RefreshDevicesAsync() => ViewModel.GetWasapiDeviceAsync();

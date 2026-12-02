@@ -411,7 +411,7 @@ namespace WinUIMusicPlayer.DesktopLyrics
         private void TaskbarOutputFlyout_Opening(object sender, object e)
         {
             // 浮动歌词和未打开弹层的任务栏窗口无需创建输出选择控件。
-            TaskbarOutputFlyout.Content ??= new OutputDeviceControl(wrapDeviceNames: true) { Width = 284 };
+            TaskbarOutputFlyout.Content ??= new OutputDeviceControl(compact: true) { Width = 284 };
         }
 
         private async void TaskbarOutputFlyout_Opened(object sender, object e)

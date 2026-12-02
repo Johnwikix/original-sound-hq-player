@@ -91,7 +91,7 @@ namespace WinUIMusicPlayer.ViewModel
                     State.Output.SelectedDevice = value;
             }
         }
-        public string ActualOutputText => State.Output.ActualOutputText;
+        public ActualOutputPresentation ActualOutput => State.Output.ActualOutput;
 
         public string BackdropType { get => State.Preferences.BackdropType; set => State.Preferences.BackdropType = value; }
 
