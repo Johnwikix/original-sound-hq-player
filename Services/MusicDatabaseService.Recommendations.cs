@@ -49,7 +49,8 @@ public partial class MusicDatabaseService
     public async Task<List<HomeListening>> GetHomeListeningAsync(DateTime nowUtc, CancellationToken token)
     {
         await WhenInitialized.WaitAsync(token);
-        return await HomeListeningQuery.ReadAsync(_dbConnection, nowUtc, PlaybackStatsService.QualifiedRatio, token);
+        return await HomeListeningQuery.ReadAsync(_dbConnection, nowUtc, PlaybackStatsService.QualifiedRatio, token,
+            endedByUtc: nowUtc);
     }
     /// <summary>收藏、用户歌单和有效收听共用正向偏好，选择最多八位不同艺术家。</summary>
     public async Task<List<CommunitySeed>> GetRecommendationSeedsAsync()

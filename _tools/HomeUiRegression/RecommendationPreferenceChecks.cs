@@ -2,8 +2,8 @@ using Microsoft.UI.Dispatching;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using SQLite;
+using System.Reflection;
 using WinUIMusicPlayer.Services;
-using WinUIMusicPlayer.Services.Recommendations;
 using WinUIMusicPlayer.ViewModel;
 using WinUIMusicPlayer.View;
 using WinUIMusicPlayer.View.Controls;
@@ -22,7 +22,7 @@ internal sealed partial class RegressionApplication
         database.Tracer = sql =>
         {
             if (originalTrace) originalTracer?.Invoke(sql);
-            if (!sql.Contains(HomeListeningQuery.AggregateSql, StringComparison.Ordinal)) return;
+            if (!sql.Contains("FROM PlaybackHistory WHERE StartedAt >= ?", StringComparison.Ordinal)) return;
             Interlocked.Increment(ref historyReads);
             if (Interlocked.Exchange(ref failNextHistoryRead, 0) != 0) throw new IOException("fixture history read failure");
         };
@@ -31,10 +31,11 @@ internal sealed partial class RegressionApplication
         int Reads() => Volatile.Read(ref historyReads);
         int Listens() => analysis.LastHistory.Single(row => row.MusicId == musicId).Count;
         Task WaitForRefreshAsync() => Wait(() => !Field<bool>(home, "_running"));
-        async Task AddPlayAsync()
+        async Task AddPlayAsync(DateTime? endedAfterRequest = null)
         {
-            long ticks = DateTime.UtcNow.AddHours(-1).Ticks;
-            await database.ExecuteAsync("INSERT INTO PlaybackHistory VALUES (?, ?, 100000, 90000)", musicId, ticks);
+            DateTime endedAt = endedAfterRequest ?? DateTime.UtcNow;
+            long ticks = endedAt.AddHours(-1).Ticks;
+            await database.ExecuteAsync("INSERT INTO PlaybackHistory VALUES (?, ?, 100000, 90000, ?)", musicId, ticks, endedAt.Ticks);
             insertedPlays.Add(ticks);
             statistics.Notify();
             await Wait(() => Field<bool>(home, "_deferredRefresh"));
@@ -47,6 +48,37 @@ internal sealed partial class RegressionApplication
             await WaitForRefreshAsync();
         }
 
+        async Task CheckCutoffAsync(string phase, int expectedReads, int expectedListens, bool duringScoring = false, bool duringDebounce = false)
+        {
+            int beforeReads = Reads(), beforeScores = analysis.ScoreRequests;
+            int beforeDatabaseWaits = data.QueriesStarted;
+            var gate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            if (duringScoring) analysis.ScoreGate = gate.Task;
+            else data.WhenInitialized = gate.Task;
+            try
+            {
+                home.RefreshCommand.Execute(null);
+                // Distinguish the session end from request acceptance even on machines with a coarse UTC clock.
+                if (duringDebounce) await AddPlayAsync(DateTime.UtcNow.AddTicks(1));
+                await Wait(() => duringScoring ? analysis.ScoreRequests > beforeScores : data.QueriesStarted > beforeDatabaseWaits);
+                if (!duringDebounce) await AddPlayAsync();
+            }
+            finally
+            {
+                data.WhenInitialized = Task.CompletedTask;
+                analysis.ScoreGate = Task.CompletedTask;
+                gate.TrySetResult();
+            }
+
+            await WaitForRefreshAsync();
+            Check(Reads() == beforeReads + expectedReads && analysis.ScoreRequests == beforeScores + 1 && Listens() == expectedListens
+                && Field<bool>(home, "_deferredRefresh"),
+                $"a play ended {phase} stays deferred (history reads +{Reads() - beforeReads}, scores +{analysis.ScoreRequests - beforeScores}, plays {Listens()} expected {expectedListens})");
+            await ReenterAsync();
+            Check(Reads() == beforeReads + expectedReads + 1 && analysis.ScoreRequests == beforeScores + 2 && Listens() == expectedListens + 1
+                && !Field<bool>(home, "_deferredRefresh"), $"reentering applies the play that ended {phase}");
+        }
+
         try
         {
             await WaitForRefreshAsync();
@@ -55,35 +87,18 @@ internal sealed partial class RegressionApplication
             Check(Field<DateTime>(home, "_historyDay") == DateTime.UtcNow.Date && Listens() > 0,
                 "deferred history checks start with a populated same-day SQLite history cache");
 
-            foreach (bool beforePlaylistRead in new[] { true, false })
-            {
-                int beforeReads = Reads(), beforeScores = analysis.ScoreRequests, beforeListens = Listens();
-                int beforeDatabaseWaits = data.QueriesStarted;
-                var gate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-                if (beforePlaylistRead) data.WhenInitialized = gate.Task;
-                else analysis.ScoreGate = gate.Task;
-                try
-                {
-                    home.RefreshCommand.Execute(null);
-                    await Wait(() => beforePlaylistRead ? data.QueriesStarted > beforeDatabaseWaits : analysis.ScoreRequests > beforeScores);
-                    await AddPlayAsync();
-                }
-                finally
-                {
-                    data.WhenInitialized = Task.CompletedTask;
-                    analysis.ScoreGate = Task.CompletedTask;
-                    gate.TrySetResult();
-                }
+            await CheckCutoffAsync("before playlist lookup completes", expectedReads: 0, expectedListens: Listens());
+            await CheckCutoffAsync("during scoring", expectedReads: 0, expectedListens: Listens(), duringScoring: true);
 
-                await WaitForRefreshAsync();
-                string phase = beforePlaylistRead ? "before playlist lookup completes" : "during scoring";
-                Check(Reads() == beforeReads && analysis.ScoreRequests == beforeScores + 1 && Listens() == beforeListens
-                    && Field<bool>(home, "_deferredRefresh"),
-                    $"history changes {phase} stay deferred (history reads +{Reads() - beforeReads}, scores +{analysis.ScoreRequests - beforeScores}, plays {beforeListens} to {Listens()})");
-                await ReenterAsync();
-                Check(Reads() == beforeReads + 1 && analysis.ScoreRequests == beforeScores + 2 && Listens() == beforeListens + 1
-                    && !Field<bool>(home, "_deferredRefresh"), $"reentering reads and applies the history change received {phase}");
-            }
+            await AddPlayAsync();
+            await CheckCutoffAsync("while a previous play already requires a database read", expectedReads: 1, expectedListens: Listens() + 1);
+
+            typeof(HomeViewModel).GetField("_historyDay", BindingFlags.NonPublic | BindingFlags.Instance)!
+                .SetValue(home, DateTime.UtcNow.Date.AddDays(-1));
+            await CheckCutoffAsync("while reloading an expired UTC-day cache", expectedReads: 1, expectedListens: Listens());
+
+            await AddPlayAsync();
+            await CheckCutoffAsync("during the request debounce", expectedReads: 1, expectedListens: Listens() + 1, duringDebounce: true);
 
             int failedReads = Reads(), failedScores = analysis.ScoreRequests, failedListens = Listens();
             var displayed = home.Songs;

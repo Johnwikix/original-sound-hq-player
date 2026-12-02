@@ -69,9 +69,9 @@ string path = Path.Combine(Path.GetTempPath(), "home-recommendation-" + Guid.New
 var db = new SQLiteAsyncConnection(path);
 try
 {
-    await db.ExecuteAsync("CREATE TABLE PlaybackHistory (MusicId INTEGER, StartedAt INTEGER, TotalDurationMs REAL, DurationPlayedMs REAL)");
-    async Task Insert(int id, double days, double duration, double played) =>
-        _ = await db.ExecuteAsync("INSERT INTO PlaybackHistory VALUES (?,?,?,?)", id, now.AddDays(-days).Ticks, duration, played);
+    await db.ExecuteAsync("CREATE TABLE PlaybackHistory (MusicId INTEGER, StartedAt INTEGER, TotalDurationMs REAL, DurationPlayedMs REAL, EndedAt INTEGER)");
+    async Task Insert(int id, double days, double duration, double played, long? endedAt = null) =>
+        _ = await db.ExecuteAsync("INSERT INTO PlaybackHistory VALUES (?,?,?,?,?)", id, now.AddDays(-days).Ticks, duration, played, endedAt);
     await Insert(1, 0, 100000, 100000);
     await Insert(1, 30, 100000, 100000);
     await Insert(2, 1, 100000, 49999);
@@ -85,6 +85,13 @@ try
     Check(signal.Count == 2 && Math.Abs(signal.Weight - 1.5) < .00001 && signal.LastPlayedTicks == now.Ticks,
         "real SQLite aggregation preserves counts and thirty-day decay");
     Check(Math.Abs(signals.Single(x => x.MusicId == 6).Weight - .5) < .00001, "exactly fifty percent is a qualified positive signal");
+    await Insert(7, 1, 100000, 100000, now.AddTicks(1).Ticks);
+    await Insert(8, 1, 100000, 100000, 0);
+    await Insert(9, 1, 100000, 100000, now.Ticks);
+    var bounded = await HomeListeningQuery.ReadAsync(db, now, .5, default, endedByUtc: now);
+    Check(bounded.Select(row => row.MusicId).Order().SequenceEqual([1, 6, 8, 9]) &&
+        bounded.Single(row => row.MusicId == 1).Count == signal.Count,
+        "the ending cutoff includes the boundary and legacy null or zero values while excluding a later end with an earlier start");
 }
 finally { await db.CloseAsync(); File.Delete(path); }
 var combined = personalized.Songs.Concat(personalized.Familiar).Concat(personalized.Discovery).Concat(personalized.Featured ?? []).Concat(personalized.Cards ?? []).ToArray();
