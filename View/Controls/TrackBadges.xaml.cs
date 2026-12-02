@@ -1,4 +1,3 @@
-using System.Globalization;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
@@ -31,13 +30,13 @@ public sealed partial class TrackBadges : UserControl
     private string QualityBadge(string? extension, string? codec, int encoding, int sampleRate, int bitDepth, int channels)
         => SourceAudioFormat.QualityBadge(extension, codec, encoding, sampleRate, bitDepth, channels);
 
-    private string QualityLabel(string quality, int sampleRate, int bitDepth) => quality switch
+    private string QualityLabel(string quality) => quality switch
     {
         "CD" => ToolUtils.GetString("AudioQualityBadgeCd"),
-        "HQ" => ToolUtils.GetString("AudioQualityBadgeHq"),
+        "HR" => ToolUtils.GetString("AudioQualityBadgeHr"),
+        "SQ" => ToolUtils.GetString("AudioQualityBadgeSq"),
         "DSD" => ToolUtils.GetString("AudioQualityBadgeDsd"),
-        "" => "",
-        _ => string.Format(CultureInfo.CurrentCulture, ToolUtils.GetString("AudioQualityBadgePcm"), bitDepth, sampleRate / 1000m)
+        _ => ""
     };
 
     private Visibility QualityVisibility(bool enabled, string quality)

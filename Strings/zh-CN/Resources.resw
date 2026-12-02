@@ -3512,14 +3512,14 @@ SHA-256：{5}
   <data name="AudioQualityBadgeCd" xml:space="preserve">
     <value>CD 音质</value>
   </data>
-  <data name="AudioQualityBadgeHq" xml:space="preserve">
+  <data name="AudioQualityBadgeHr" xml:space="preserve">
     <value>高解析音频</value>
   </data>
   <data name="AudioQualityBadgeDsd" xml:space="preserve">
     <value>DSD 音频</value>
   </data>
-  <data name="AudioQualityBadgePcm" xml:space="preserve">
-    <value>{0} 位 / {1} kHz 无损音频</value>
+  <data name="AudioQualityBadgeSq" xml:space="preserve">
+    <value>标准音质无损音频</value>
   </data>
   <data name="OutputDisconnectedDevice" xml:space="preserve">
     <value>{0}（未连接）</value>

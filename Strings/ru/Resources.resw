@@ -3513,14 +3513,14 @@ SHA-256: {5}
   <data name="AudioQualityBadgeCd" xml:space="preserve">
     <value>Качество CD</value>
   </data>
-  <data name="AudioQualityBadgeHq" xml:space="preserve">
+  <data name="AudioQualityBadgeHr" xml:space="preserve">
     <value>Аудио высокого разрешения</value>
   </data>
   <data name="AudioQualityBadgeDsd" xml:space="preserve">
     <value>Аудио DSD</value>
   </data>
-  <data name="AudioQualityBadgePcm" xml:space="preserve">
-    <value>Аудио без потерь: {0} бит / {1} кГц</value>
+  <data name="AudioQualityBadgeSq" xml:space="preserve">
+    <value>Аудио стандартного качества без потерь</value>
   </data>
   <data name="OutputDisconnectedDevice" xml:space="preserve">
     <value>{0} (отключено)</value>
