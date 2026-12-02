@@ -3513,14 +3513,14 @@ SHA-256: {5}
   <data name="AudioQualityBadgeCd" xml:space="preserve">
     <value>CD 音質</value>
   </data>
-  <data name="AudioQualityBadgeHq" xml:space="preserve">
+  <data name="AudioQualityBadgeHr" xml:space="preserve">
     <value>ハイレゾ音源</value>
   </data>
   <data name="AudioQualityBadgeDsd" xml:space="preserve">
     <value>DSD 音源</value>
   </data>
-  <data name="AudioQualityBadgePcm" xml:space="preserve">
-    <value>{0} ビット / {1} kHz のロスレス音声</value>
+  <data name="AudioQualityBadgeSq" xml:space="preserve">
+    <value>標準音質のロスレス音源</value>
   </data>
   <data name="OutputDisconnectedDevice" xml:space="preserve">
     <value>{0}（未接続）</value>

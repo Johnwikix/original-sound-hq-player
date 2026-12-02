@@ -56,11 +56,9 @@ internal static class SourceAudioFormat
         if (encodingKind == 2 || IsLossyCodec(codec)) return "";
         if (IsDsd(format, codec, bitDepth)) return "DSD";
         if (sampleRate <= 0 || bitDepth <= 0 || !IsLossless(format, codec, encodingKind)) return "";
-        if (sampleRate >= 48000 && bitDepth >= 24) return "HQ";
+        if (sampleRate >= 48000 && bitDepth >= 24) return "HR";
         if (sampleRate == 44100 && bitDepth == 16 && channels == 2) return "CD";
-        if (sampleRate % 1000 == 0 && sampleRate <= 99000)
-            return string.Create(CultureInfo.InvariantCulture, $"{sampleRate / 1000}k");
-        return bitDepth < 100 ? string.Create(CultureInfo.InvariantCulture, $"{bitDepth}b") : "PCM";
+        return "SQ";
     }
 
     private static bool IsDsd(ReadOnlySpan<char> extension, ReadOnlySpan<char> codec, int bitDepth)

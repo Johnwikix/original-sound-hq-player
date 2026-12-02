@@ -30,13 +30,13 @@
         VerticalAlignment="Center"
         Background="{ThemeResource QualityBadgeBackgroundBrush}"
         CornerRadius="2"
-        ToolTipService.ToolTip="{x:Bind QualityLabel(QualityText.Text, Music.SampleRate, Music.BitDepth), Mode=OneWay}"
+        ToolTipService.ToolTip="{x:Bind QualityLabel(QualityText.Text), Mode=OneWay}"
         Visibility="{x:Bind QualityVisibility(Settings.ShowAudioQualityBadges, QualityText.Text), Mode=OneWay}">
         <TextBlock
             x:Name="QualityText"
             HorizontalAlignment="Center"
             VerticalAlignment="Center"
-            AutomationProperties.Name="{x:Bind QualityLabel(QualityText.Text, Music.SampleRate, Music.BitDepth), Mode=OneWay}"
+            AutomationProperties.Name="{x:Bind QualityLabel(QualityText.Text), Mode=OneWay}"
             FontSize="{x:Bind FontSize, Mode=OneWay}"
             FontWeight="Bold"
             Foreground="{ThemeResource QualityBadgeForegroundBrush}"

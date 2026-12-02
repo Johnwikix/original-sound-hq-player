@@ -3513,14 +3513,14 @@ Server: {1}</value>
   <data name="AudioQualityBadgeCd" xml:space="preserve">
     <value>CD-Qualität</value>
   </data>
-  <data name="AudioQualityBadgeHq" xml:space="preserve">
+  <data name="AudioQualityBadgeHr" xml:space="preserve">
     <value>Hochauflösendes Audio</value>
   </data>
   <data name="AudioQualityBadgeDsd" xml:space="preserve">
     <value>DSD-Audio</value>
   </data>
-  <data name="AudioQualityBadgePcm" xml:space="preserve">
-    <value>Verlustfreies Audio mit {0} Bit / {1} kHz</value>
+  <data name="AudioQualityBadgeSq" xml:space="preserve">
+    <value>Verlustfreies Audio in Standardqualität</value>
   </data>
   <data name="OutputDisconnectedDevice" xml:space="preserve">
     <value>{0} (getrennt)</value>

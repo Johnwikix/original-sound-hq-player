@@ -51,12 +51,12 @@ internal static class WaveSourceChecks
             Require(depth == 0 ? !summary.Contains(" bit") : summary.Contains($"{depth} bit"), summary);
         }
 
-        Require(SourceAudioFormat.QualityBadge("FLAC", "flac", 1, 48000, 16, 2) == "48k", "FLAC 16/48");
-        Require(SourceAudioFormat.QualityBadge("WAV", "pcm_s16le", 1, 48000, 16, 2) == "48k", "PCM 16/48");
-        Require(SourceAudioFormat.QualityBadge("WAV", "pcm_s24le", 1, 44100, 24, 2) == "24b", "fractional kHz");
-        Require(SourceAudioFormat.QualityBadge("FLAC", "flac", 1, 128000, 16, 2) == "16b", "four-character kHz");
+        Require(SourceAudioFormat.QualityBadge("FLAC", "flac", 1, 48000, 16, 2) == "SQ", "FLAC 16/48");
+        Require(SourceAudioFormat.QualityBadge("WAV", "pcm_s16le", 1, 48000, 16, 2) == "SQ", "PCM 16/48");
+        Require(SourceAudioFormat.QualityBadge("WAV", "pcm_s24le", 1, 44100, 24, 2) == "SQ", "PCM 24/44.1");
+        Require(SourceAudioFormat.QualityBadge("FLAC", "flac", 1, 128000, 16, 2) == "SQ", "FLAC 16/128");
         Require(SourceAudioFormat.QualityBadge("FLAC", "flac", 1, 44100, 16, 2) == "CD", "CD priority");
-        Require(SourceAudioFormat.QualityBadge("WAV", "pcm_s24le", 1, 48000, 24, 2) == "HQ", "HQ priority");
+        Require(SourceAudioFormat.QualityBadge("WAV", "pcm_s24le", 1, 48000, 24, 2) == "HR", "HR priority");
         Require(SourceAudioFormat.QualityBadge("DSF", "dsf", 1, 2822400, 1, 2) == "DSD", "DSD priority");
         Require(SourceAudioFormat.QualityBadge("WAV", "pcm_alaw", 1, 48000, 8, 2) == "", "A-law is not linear PCM");
         Console.WriteLine("PASS: WAV source fmt, true valid bits and exact quality badges.");
