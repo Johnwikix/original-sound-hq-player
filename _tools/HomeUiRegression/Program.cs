@@ -793,19 +793,28 @@ internal sealed partial class RegressionApplication : Application, IXamlMetadata
             await Capture(page, "home-shelves.png");
             ((ScrollViewer)page.FindName("ContentScroll")).ChangeView(null, 0, null, true);
             var queueBefore = app.SequentialPlayingList;
-            int queriesBeforeRefresh = data.QueriesStarted;
-            var queryGate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-            data.WhenInitialized = queryGate.Task;
-            home.RefreshCommand.Execute(null);
-            await Wait(() => data.QueriesStarted > queriesBeforeRefresh);
-            statistics.Notify();
-            await Task.Delay(40);
-            queryGate.SetResult();
-            data.WhenInitialized = Task.CompletedTask;
-            await Wait(() => !ReferenceEquals(initialSongs, home.Songs));
-            await Task.Delay(150);
-            Check(data.QueriesStarted == queriesBeforeRefresh + 1,
-                "listening updates during an in-flight refresh stay deferred without another immediate query");
+            await Wait(() => !Field<bool>(home, "_running"));
+            int scoresBeforeRefresh = analysis.ScoreRequests;
+            int readsDuringScoring;
+            var scoreGate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            analysis.ScoreGate = scoreGate.Task;
+            try
+            {
+                home.RefreshCommand.Execute(null);
+                await Wait(() => analysis.ScoreRequests > scoresBeforeRefresh);
+                readsDuringScoring = data.QueriesStarted;
+                statistics.Notify();
+                await Wait(() => Field<bool>(home, "_deferredRefresh"));
+            }
+            finally
+            {
+                analysis.ScoreGate = Task.CompletedTask;
+                scoreGate.TrySetResult();
+            }
+            await Wait(() => !Field<bool>(home, "_running"));
+            Check(!ReferenceEquals(initialSongs, home.Songs) && analysis.ScoreRequests == scoresBeforeRefresh + 1
+                && data.QueriesStarted == readsDuringScoring && Field<bool>(home, "_deferredRefresh"),
+                "the in-flight refresh publishes once and defers the listening update to the next visit");
             Check(ReferenceEquals(queueBefore, app.SequentialPlayingList), "refresh does not rewrite an already selected playback queue");
             var collage = (Grid)carousel.FindName("ThumbnailGrid");
             Check(Grid.GetColumn(collage) == 1 && Grid.GetColumnSpan((ContentPresenter)carousel.FindName("PrimaryThumbnail")) == 2
@@ -1156,7 +1165,13 @@ internal sealed partial class RegressionApplication : Application, IXamlMetadata
             editorFactory.CoverGate = Task.CompletedTask;
             Check(closingCoverEditor.CoverPreview is null && home.DetailEditor is null,
                 "late cover results cannot reattach an image after navigation has released the editor");
-            window.AppWindow.Resize(new Windows.Graphics.SizeInt32(500, 740));
+            const int narrowClientWidth = 500;
+            double narrowScale = page.XamlRoot.RasterizationScale;
+            window.AppWindow.ResizeClient(new Windows.Graphics.SizeInt32(
+                (int)Math.Round(narrowClientWidth * narrowScale), (int)Math.Round(620 * narrowScale)));
+            await Wait(() => Math.Abs(page.ActualWidth - narrowClientWidth) < 2 && contentScroll.ViewportHeight >= 420);
+            contentScroll.ChangeView(null, 0, null, true);
+            await Wait(() => contentScroll.VerticalOffset < 1);
             await Task.Delay(820);
             var card = Descendants<HomeHeroCard>(page).First();
             Check(((MusicCoverControl)card.FindName("Artwork")).Visibility == Visibility.Visible
@@ -1173,7 +1188,7 @@ internal sealed partial class RegressionApplication : Application, IXamlMetadata
             Check(previewPoint.X >= 11 && previewPoint.Y >= 11
                 && previewPoint.X + preview.ActualWidth <= contentScroll.ViewportWidth - 11
                 && previewPoint.Y + preview.ActualHeight <= contentScroll.ViewportHeight - 11,
-                "wider details still fit the visible viewport in a 500-pixel narrow window");
+                $"wider details fit the visible viewport in a 500-DIP client ({contentScroll.ViewportWidth:F0}×{contentScroll.ViewportHeight:F0} DIP)");
             await Capture(page, "home-narrow-detail.png");
             home.DismissPreview();
             var narrowHost = Descendants<HomeSongItem>((ContentPresenter)carousel.FindName("PrimaryThumbnail")).Single();
