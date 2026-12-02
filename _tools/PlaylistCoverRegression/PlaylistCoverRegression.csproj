@@ -28,7 +28,7 @@
     <Compile Include="../../Services/SongVersionPolicy.cs" />
     <Compile Include="../../State/LibraryState.cs" Link="LibraryState.cs" />
     <Compile Include="../../Behaviors/AlbumCoverBehavior.cs" Link="AlbumCoverBehavior.cs" />
-    <Compile Include="../../Behaviors/CoverGridItemHoverBehavior.cs" Link="CoverGridItemHoverBehavior.cs" />
+    <Compile Include="../../Behaviors/CoverGridItemHover.cs" Link="CoverGridItemHover.cs" />
     <Page Include="../../Style/CoverGridItemHover.xaml" Link="Style/CoverGridItemHover.xaml" />
     <Page Include="$(PlaylistPageXaml)" Link="View/PlayListPage.xaml" />
   </ItemGroup>

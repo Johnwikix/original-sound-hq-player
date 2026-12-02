@@ -192,7 +192,7 @@ internal sealed partial class JellyfinProvider
         var wire = JellyfinJsonContext.Default;
         string playlistPath = $"Playlists/{id}";
         var details = await ReadSyncAsync(session, playlistPath, wire.JellyfinSyncPlaylistDetails, token).ConfigureAwait(false);
-        if (details.OpenAccess is not bool openAccess || details.Shares is null) throw RemoteSyncHttp.InvalidResponse();
+        if (details.OpenAccess is null || details.Shares is null) throw RemoteSyncHttp.InvalidResponse();
         bool? sharedEdit = null;
         foreach (var share in details.Shares)
         {
@@ -201,9 +201,8 @@ internal sealed partial class JellyfinProvider
             sharedEdit = share.CanEdit;
         }
 
-        // 公开访问和管理员权限都无法证明归属。共享列表入口对所有者单独授权。
-        bool owned = !openAccess && sharedEdit is null ||
-            openAccess && sharedEdit is null && await IsSyncPlaylistOwnerAsync(session, playlistPath, token).ConfigureAwait(false);
+        // 播放列表可见性和共享权限都独立于所有者身份。Users 端点只对所有者开放。
+        bool owned = await IsSyncPlaylistOwnerAsync(session, playlistPath, token).ConfigureAwait(false);
         bool canEdit = owned || sharedEdit == true;
         var item = listedItem;
         // 12.4 的列表 CanDelete 可能高估权限。所有者的删除能力以单项端点为准。

@@ -325,8 +325,20 @@ internal sealed partial class RegressionApplication : Application, IXamlMetadata
             var shelfScroll = Descendants<ScrollView>((RecommendationShelf)page.FindName("SongsShelf")).First();
             shelfScroll.ScrollTo(140, 0, new ScrollingScrollOptions(ScrollingAnimationMode.Disabled));
             await Task.Delay(100);
-            foreach (var list in Descendants<RecommendationShelf>(page).Select(item => (ItemsRepeater)item.FindName("Items")))
+            foreach (var (name, songsForShelf) in new[]
             {
+                ("SongsShelf", home.Songs), ("FamiliarShelf", home.Familiar), ("DiscoveryShelf", home.Discovery),
+                ("SoundalikesShelf", home.Soundalikes), ("RediscoverShelf", home.Rediscover)
+            })
+            {
+                var currentShelf = (RecommendationShelf)page.FindName(name);
+                bool populated = songsForShelf.Count > 0;
+                Check(ReferenceEquals(currentShelf.ItemsSource, songsForShelf) &&
+                    currentShelf.Visibility == (populated ? Visibility.Visible : Visibility.Collapsed),
+                    $"{name} binds the expected tracks and shows only populated shelves ({songsForShelf.Count} tracks)");
+                if (!populated) continue;
+
+                var list = (ItemsRepeater)currentShelf.FindName("Items");
                 list.StartBringIntoView(new BringIntoViewOptions { AnimationDesired = false });
                 await Wait(() => Descendants<ContentControl>(list).Any(item => item.Tag is HomeSong));
                 var cards = Descendants<ContentControl>(list).Where(item => item.Tag is HomeSong).ToArray();
@@ -509,7 +521,8 @@ internal sealed partial class RegressionApplication : Application, IXamlMetadata
             app.AllPlayList.Add(new PlayList { Id = 2, Name = "Second playlist" });
             playlistMenu.ShowAt(playlistButton);
             await Wait(() => preview.IsPlaylistMenuOpen && playlistMenu.Items.Count == 2);
-            typeof(HomePage).GetMethod("Song_PointerExited", BindingFlags.NonPublic | BindingFlags.Instance)!.Invoke(page, [previewSource, null]);
+            typeof(HomePage).GetMethod("LeavePreviewSource", BindingFlags.NonPublic | BindingFlags.Instance)!
+                .Invoke(page, [previewSource, new Windows.Foundation.Point(-1, -1)]);
             typeof(HomePage).GetMethod("Preview_PointerExited", BindingFlags.NonPublic | BindingFlags.Instance)!.Invoke(page, [null, null]);
             await Task.Delay(400);
             Check(ReferenceEquals(home.PreviewSong, selected) && preview.Visibility == Visibility.Visible,
@@ -622,10 +635,15 @@ internal sealed partial class RegressionApplication : Application, IXamlMetadata
             Check(Descendants<Canvas>((ScrollViewer)page.FindName("ContentScroll")).Contains(overlayParent),
                 "detail overlay shares the page scroll ancestor so wheel input over details can bubble natively");
             double beforePaging = shelfScroll.HorizontalOffset;
-            pagedShelf.Move(1);
-            await Wait(() => shelfScroll.HorizontalOffset > beforePaging + 100);
-            Check(home.PreviewSong is null && preview.Visibility == Visibility.Collapsed,
-                "paging dismisses the overlay before its source card moves");
+            bool closeStartedBeforeScroll = false;
+            void ObservePaging(object? sender, EventArgs args) => closeStartedBeforeScroll |=
+                Field<bool>(page, "_collapsingPreview") && Math.Abs(shelfScroll.HorizontalOffset - beforePaging) < .5;
+            pagedShelf.Paging += ObservePaging;
+            try { pagedShelf.Move(1); }
+            finally { pagedShelf.Paging -= ObservePaging; }
+            Check(closeStartedBeforeScroll, "paging starts the overlay close before moving its source card");
+            await Wait(() => shelfScroll.HorizontalOffset > beforePaging + 100 && home.PreviewSong is null);
+            Check(preview.Visibility == Visibility.Collapsed, "paging completes the native overlay close while advancing the shelf");
             pagedShelf.Move(1);
             pagedShelf.Move(1);
             pagedShelf.Move(1);

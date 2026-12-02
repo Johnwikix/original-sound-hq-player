@@ -117,10 +117,6 @@ namespace WinUIMusicPlayer.View
         private void AddPlayList_Click(object sender, RoutedEventArgs e) { }
         private void PlayListGridView_ItemClick(object sender, ItemClickEventArgs e) { }
         private void PlayListGridView_RightTapped(object sender, RightTappedRoutedEventArgs e) { }
-        private void OnCoverPointerEntered(object sender, PointerRoutedEventArgs e) { }
-        private void OnCoverPointerExited(object sender, PointerRoutedEventArgs e) { }
-        private void OnCoverPointerCaptureLost(object sender, PointerRoutedEventArgs e) { }
-        private void OnPlaylistCardUnloaded(object sender, RoutedEventArgs e) { }
         private void OnPlaylistActionsOpening(object sender, object args) { }
         private void OnPlaylistActionsClosed(object sender, object args) { }
         private void PlayPlayList_Click(object sender, RoutedEventArgs e) { }

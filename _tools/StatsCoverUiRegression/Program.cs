@@ -78,6 +78,7 @@ public sealed partial class App : Application
             await db.InsertAsync(surviving);
             var app = new AppViewModel();
             var service = new PlaybackStatsService(app, new MusicDatabaseService(db), NullLogger<PlaybackStatsService>.Instance);
+            await CheckHistoryNotificationsAsync(db, service, surviving);
             stats = new StatsViewModel(app, service, NullLogger<StatsViewModel>.Instance,
                 new ShutdownCoordinator(new AppLifecycle(), NullLogger<ShutdownCoordinator>.Instance));
             var remote = new WebDavLibraryService();
@@ -93,7 +94,7 @@ public sealed partial class App : Application
             MainWindow.AppWindow.ResizeClient(new Windows.Graphics.SizeInt32(1000, 720));
             MainWindow.AppWindow.Move(new Windows.Graphics.PointInt32(-10000, -10000));
             MainWindow.AppWindow.Show(false);
-            await CheckHeatmapAsync(frame, db, stats);
+            await CheckHeatmapAsync(frame, db, stats, service, surviving);
             await db.InsertAsync(new PlaybackHistory
             {
                 MusicId = 999, SongIdAtPlay = 1, Title = "Song", Author = "Artist", Album = "Album",
@@ -185,7 +186,7 @@ public sealed partial class App : Application
         }
     }
 
-    private async Task CheckHeatmapAsync(Frame frame, SQLiteAsyncConnection db, StatsViewModel stats)
+    private async Task CheckHeatmapAsync(Frame frame, SQLiteAsyncConnection db, StatsViewModel stats, PlaybackStatsService service, Music track)
     {
         frame.Navigate(typeof(StatsPage));
         var page = (StatsPage)frame.Content;
@@ -201,14 +202,14 @@ public sealed partial class App : Application
             emptyHint is { Visibility: Visibility.Visible, Text: "No listening activity in the past year." },
             "empty past-week heatmap shows its localized annual empty state");
 
-        var start = DateTime.UtcNow.AddDays(-45);
-        var record = new PlaybackHistory
+        var start = DateTime.Now.Date.AddDays(-45).AddHours(12).ToUniversalTime();
+        PlaybackHistory CreatePlay(DateTime playedAt) => new()
         {
-            MusicId = 1, SongIdAtPlay = 1, Title = "Song", Author = "Artist", Album = "Album",
-            StartedAt = start, EndedAt = start.AddMinutes(3),
+            MusicId = track.Id, SongIdAtPlay = track.SongId, Title = track.Title, Author = track.Author, Album = track.Album,
+            StartedAt = playedAt, EndedAt = playedAt.AddMinutes(3),
             TotalDurationMs = 180000, DurationPlayedMs = 150000
         };
-        await db.InsertAsync(record);
+        await db.InsertAsync(CreatePlay(start));
         stats.SelectedTimeRangeIndex = (int)StatsRange.PastMonth;
         await Until(() => !stats.IsLoading, "past-month statistics refresh with an older play");
         page.UpdateLayout();
@@ -218,7 +219,64 @@ public sealed partial class App : Application
             emptyHint.Visibility == Visibility.Collapsed,
             "the annual heatmap renders older activity outside the selected summary range");
 
-        await db.DeleteAsync<PlaybackHistory>(record.Id);
+        var nodes = stats.HeatmapData!;
+        var months = stats.MonthLabels;
+        int updatedCollections = 0;
+        int completedLoads = 0;
+        void StatsChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs args)
+        {
+            if (args.PropertyName is nameof(StatsViewModel.HeatmapData) or nameof(StatsViewModel.MonthLabels)) updatedCollections++;
+            if (args.PropertyName == nameof(StatsViewModel.IsLoading) && !stats.IsLoading) completedLoads++;
+        }
+
+        stats.PropertyChanged += StatsChanged;
+        try
+        {
+            stats.SelectedTimeRangeIndex = (int)StatsRange.PastQuarter;
+            await Until(() => !stats.IsLoading, "past-quarter statistics refresh with unchanged annual counts");
+            Check(stats.TracksPlayedCount == 1 && ReferenceEquals(nodes, stats.HeatmapData) &&
+                ReferenceEquals(months, stats.MonthLabels) && updatedCollections == 0,
+                "changing summary ranges preserves the annual heatmap collections and templates");
+
+            int priorLoads = completedLoads;
+            StartQualifiedPlayback(service, track).StartedAt = start.AddYears(-2);
+            await service.FlushSessionAsync();
+            await Until(() => completedLoads > priorLoads, "statistics update after writing an older playback");
+            Check(ReferenceEquals(nodes, stats.HeatmapData) && ReferenceEquals(months, stats.MonthLabels) && updatedCollections == 0,
+                "session updates with unchanged annual counts preserve the heatmap collections");
+        }
+        finally { stats.PropertyChanged -= StatsChanged; }
+
+        await CheckCalendarBucketsAsync(service, start);
+        await db.InsertAsync(CreatePlay(start.AddMinutes(5)));
+        stats.SelectedTimeRangeIndex = (int)StatsRange.PastYear;
+        await Until(() => !stats.IsLoading, "past-year statistics refresh after adding a play");
+        Check(!ReferenceEquals(nodes, stats.HeatmapData) && stats.HeatmapData?.Any(node => node.PlayCount == 2) == true,
+            "changing a daily play count refreshes the heatmap even when the active days stay the same");
+
+        nodes = stats.HeatmapData!;
+        months = stats.MonthLabels;
+        var originalCulture = CultureInfo.CurrentCulture;
+        var originalUICulture = CultureInfo.CurrentUICulture;
+        try
+        {
+            CultureInfo.CurrentCulture = CultureInfo.GetCultureInfo("th-TH");
+            CultureInfo.CurrentUICulture = CultureInfo.GetCultureInfo("ja-JP");
+            stats.SelectedTimeRangeIndex = (int)StatsRange.PastQuarter;
+            await Until(() => !stats.IsLoading, "statistics refresh after changing the date formats");
+            var playedDay = start.ToLocalTime().Date;
+            var playedNode = stats.HeatmapData?.Single(node => node.Date == playedDay);
+            Check(!ReferenceEquals(nodes, stats.HeatmapData) && playedNode?.TooltipDate == playedDay.ToShortDateString() &&
+                !months.Select(label => label.Name).SequenceEqual(stats.MonthLabels.Select(label => label.Name)),
+                "changed user date and UI month formats refresh the localized heatmap labels without changing the day buckets");
+        }
+        finally
+        {
+            CultureInfo.CurrentCulture = originalCulture;
+            CultureInfo.CurrentUICulture = originalUICulture;
+        }
+
+        await db.DeleteAllAsync<PlaybackHistory>();
         stats.SelectedTimeRangeIndex = (int)StatsRange.PastYear;
         await Until(() => !stats.IsLoading, "past-year statistics refresh after removing activity");
         page.UpdateLayout();
@@ -226,6 +284,67 @@ public sealed partial class App : Application
             "clearing annual activity collapses the populated chart after changing ranges");
         frame.Navigate(typeof(Page));
         stats.SelectedTimeRangeIndex = (int)StatsRange.PastWeek;
+    }
+
+    private async Task CheckHistoryNotificationsAsync(SQLiteAsyncConnection db, PlaybackStatsService service, Music track)
+    {
+        int notifications = 0;
+        void HistoryChanged() => Interlocked.Increment(ref notifications);
+
+        service.StatsUpdated += HistoryChanged;
+        try
+        {
+            service.StartSession(track);
+            await service.FlushSessionAsync();
+            Check(notifications == 0 && await db.Table<PlaybackHistory>().CountAsync() == 0,
+                "an unqualified playback writes no history and sends no statistics notification");
+
+            StartQualifiedPlayback(service, track);
+            await Task.WhenAll(Task.Run(service.FlushSessionAsync), Task.Run(service.FlushSessionAsync));
+            Check(notifications == 1 && await db.Table<PlaybackHistory>().CountAsync() == 1,
+                "concurrent settlement writes one qualified playback and sends one notification");
+
+            await db.ExecuteAsync("CREATE TRIGGER RejectPlaybackHistory BEFORE INSERT ON PlaybackHistory " +
+                "BEGIN SELECT RAISE(ABORT, 'fixture rejects playback history'); END");
+            try
+            {
+                StartQualifiedPlayback(service, track);
+                await service.FlushSessionAsync();
+                Check(service.CurrentSession is null && notifications == 1 && await db.Table<PlaybackHistory>().CountAsync() == 1,
+                    "a failed SQLite history write sends no statistics notification");
+            }
+            finally { await db.ExecuteAsync("DROP TRIGGER RejectPlaybackHistory"); }
+            await db.DeleteAllAsync<PlaybackHistory>();
+        }
+        finally { service.StatsUpdated -= HistoryChanged; }
+    }
+
+    private static PlaybackHistory StartQualifiedPlayback(PlaybackStatsService service, Music track)
+    {
+        service.StartSession(track);
+        var session = service.CurrentSession ?? throw new InvalidOperationException("The statistics test could not start a playback session.");
+        session.DurationPlayedMs = session.TotalDurationMs;
+        return session;
+    }
+
+    private async Task CheckCalendarBucketsAsync(PlaybackStatsService service, DateTime start)
+    {
+        var originalCulture = CultureInfo.CurrentCulture;
+        var expectedDay = start.ToLocalTime().Date;
+        try
+        {
+            foreach (string cultureName in new[] { "ar-SA", "th-TH" })
+            {
+                CultureInfo.CurrentCulture = CultureInfo.GetCultureInfo(cultureName);
+                var snapshot = await service.GetStatsSnapshotAsync(start.AddDays(-1), start.AddDays(1));
+                Check(snapshot.ActiveDaysCount == 1 && snapshot.DailyCounts.GetValueOrDefault(expectedDay) == 1,
+                    $"statistics snapshot reads the SQLite Gregorian date under {cultureName}");
+                var counts = await service.GetDailyCountsAsync(start.AddDays(-1), start.AddDays(1));
+                Check(counts.Count == 1 && counts.GetValueOrDefault(expectedDay) == 1,
+                    $"annual day query reads the SQLite Gregorian date under {cultureName}");
+            }
+        }
+        finally { CultureInfo.CurrentCulture = originalCulture; }
     }
 
     private async Task CheckRemoteCoversAsync(AppViewModel app, StatsPage page, WebDavLibraryService remote, LrcService matcher, byte[] png)

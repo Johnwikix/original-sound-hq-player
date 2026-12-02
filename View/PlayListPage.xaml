@@ -159,6 +159,7 @@
                 <GridView
                     x:Name="PlayListGridView"
                     AllowDrop="True"
+                    behaviors:CoverGridItemHover.IsEnabled="True"
                     CanDragItems="{x:Bind ViewModel.CanReorderPlayLists, Mode=OneWay}"
                     CanReorderItems="{x:Bind ViewModel.CanReorderPlayLists, Mode=OneWay}"
                     DragItemsCompleted="PlayListGridView_DragItemsCompleted"
@@ -171,6 +172,9 @@
                     <GridView.Resources>
                         <ResourceDictionary Source="/Style/CoverGridItemHover.xaml" />
                     </GridView.Resources>
+                    <GridView.ItemContainerStyle>
+                        <StaticResource ResourceKey="CoverGridItemStyle" />
+                    </GridView.ItemContainerStyle>
                     <GridView.ItemTemplate>
                         <DataTemplate x:DataType="model:PlayList">
                             <Grid
@@ -180,19 +184,12 @@
                                 Background="Transparent"
                                 HorizontalAlignment="Center"
                                 VerticalAlignment="Center"
-                                PointerCanceled="OnCoverPointerExited"
-                                PointerCaptureLost="OnCoverPointerCaptureLost"
-                                PointerEntered="OnCoverPointerEntered"
-                                PointerExited="OnCoverPointerExited"
-                                RowDefinitions="Auto,Auto,*"
-                                Unloaded="OnPlaylistCardUnloaded">
-                                <Border Grid.RowSpan="3"
-                                        OpacityTransition="{StaticResource CoverGridHoverTransition}"
-                                        Style="{StaticResource CoverGridItemHoverBackgroundStyle}">
-                                    <interactivity:Interaction.Behaviors>
-                                        <behaviors:CoverGridItemHoverBehavior />
-                                    </interactivity:Interaction.Behaviors>
-                                </Border>
+                                RowDefinitions="Auto,Auto,*">
+                                <Border
+                                    x:Name="CoverGridHoverBackground"
+                                    Grid.RowSpan="3"
+                                    OpacityTransition="{StaticResource CoverGridHoverTransition}"
+                                    Style="{StaticResource CoverGridItemHoverBackgroundStyle}" />
                                 <Border
                                     x:Name="CoverBorder"
                                     Grid.Row="0"

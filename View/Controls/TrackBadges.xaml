@@ -11,11 +11,11 @@
             <ResourceDictionary.ThemeDictionaries>
                 <ResourceDictionary x:Key="Light">
                     <SolidColorBrush x:Key="QualityBadgeBackgroundBrush" Color="#F7C8AC" />
-                    <SolidColorBrush x:Key="QualityBadgeForegroundBrush" Color="#F98555" />
+                    <SolidColorBrush x:Key="QualityBadgeForegroundBrush" Color="#8A3618" />
                 </ResourceDictionary>
                 <ResourceDictionary x:Key="Dark">
                     <SolidColorBrush x:Key="QualityBadgeBackgroundBrush" Color="#F7C8AC" />
-                    <SolidColorBrush x:Key="QualityBadgeForegroundBrush" Color="#F98555" />
+                    <SolidColorBrush x:Key="QualityBadgeForegroundBrush" Color="#8A3618" />
                 </ResourceDictionary>
                 <ResourceDictionary x:Key="HighContrast">
                     <SolidColorBrush x:Key="QualityBadgeBackgroundBrush" Color="{ThemeResource SystemColorHighlightColor}" />

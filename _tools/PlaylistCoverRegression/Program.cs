@@ -12,6 +12,7 @@ using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Media;
 using Microsoft.UI.Xaml.Media.Imaging;
+using WinUIMusicPlayer.Behaviors;
 using WinUIMusicPlayer.Model;
 using WinUIMusicPlayer.Services;
 using WinUIMusicPlayer.State;
@@ -65,7 +66,9 @@ public sealed partial class App : Application
             playlists.Add(playlist);
             playlists.Add(empty);
             LegacyCoverLookup = id => playlists.FirstOrDefault(p => p.Id == id)?.CoverMusic;
-            _window = new Window { Content = page, Title = "Playlist cover regression" };
+            var host = new Grid();
+            host.Children.Add(page);
+            _window = new Window { Content = host, Title = "Playlist cover regression" };
             _window.AppWindow.Resize(new Windows.Graphics.SizeInt32(700, 500));
             _window.AppWindow.Move(new Windows.Graphics.PointInt32(-10000, -10000));
             _window.Activate();
@@ -115,7 +118,9 @@ public sealed partial class App : Application
 
             var table = new SQLite.TableMapping(typeof(PlayList));
             Check(table.Columns.All(c => c.Name != nameof(PlayList.CoverMusic)), "cover projection is not a database column");
+            await CheckHoverLifecycleAsync(host, page, playlist);
             File.AppendAllText(_resultPath, "PASS: real card XAML, image behavior, late data, reorder, library removal, new/empty playlists, notifications and SQLite Ignore.\n");
+            File.AppendAllText(_resultPath, "PASS: hover survives rapid reentry and resets on actual unload and container recycle.\n");
         }
         catch (Exception ex)
         {
@@ -127,6 +132,44 @@ public sealed partial class App : Application
             _window?.Close();
             Exit();
         }
+    }
+
+    private static async Task CheckHoverLifecycleAsync(Grid host, PlayListPage page, PlayList playlist)
+    {
+        var grid = page.TestGrid;
+        var tracker = CoverGridItemHover.For(grid);
+        GridViewItem? Item() => grid.ContainerFromItem(playlist) as GridViewItem;
+        Border Background(GridViewItem item) => (Border)((Grid)item.ContentTemplateRoot).FindName("CoverGridHoverBackground");
+
+        var first = Item()!;
+        Check(CoverGridItemHover.GetIsEnabled(first), "the native item style installs the shared pointer handlers");
+        tracker.Enter(first);
+        Check(Background(first).Opacity == 1, "a realized card highlights");
+
+        // Reattach the same visual before Windows dispatches all pending load notifications.
+        var otherPage = new Grid();
+        host.Children.Remove(page);
+        host.Children.Add(otherPage);
+        host.Children.Remove(otherPage);
+        host.Children.Add(page);
+        await Until(() => Item() is { IsLoaded: true, ContentTemplateRoot: Grid }, "reentry restores the cached card");
+        var current = Item()!;
+        tracker.Enter(current);
+        await Task.Delay(150);
+        Check(CoverGridItemHover.GetIsEnabled(current) && ReferenceEquals(tracker.Card, current.ContentTemplateRoot)
+            && Background(current).Opacity == 1, "a queued unload cannot clear the card highlighted after rapid A to B to A");
+
+        host.Children.Remove(page);
+        await Until(() => !grid.IsLoaded && tracker.Card is null, "detaching the grid releases its active card");
+        Check(Background(current).Opacity == 0, "the departing template no longer carries hover opacity");
+
+        host.Children.Add(page);
+        await Until(() => Item() is { IsLoaded: true, ContentTemplateRoot: Grid }, "fresh attachment restores the item container");
+        current = Item()!;
+        tracker.Enter(current);
+        Check(Background(current).Opacity == 1, "hover recovers after a full detach and reattach");
+        page.ViewModel.AppViewModel.AllPlayList.Remove(playlist);
+        await Until(() => tracker.Card is null, "native container recycling clears the hovered item");
     }
 
     private static Image? CoverImage(GridView grid, PlayList playlist)

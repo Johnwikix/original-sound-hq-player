@@ -9,7 +9,6 @@
     xmlns:converters="using:WinUIMusicPlayer.Converters"
     xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
     xmlns:extensions="using:WinUIMusicPlayer.Extensions"
-    xmlns:interactivity="using:Microsoft.Xaml.Interactivity"
     xmlns:local="using:WinUIMusicPlayer.View"
     xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
     xmlns:model="using:WinUIMusicPlayer.Model"
@@ -23,6 +22,7 @@
                 <GridView
                     x:Name="ArtistsGridView"
                     Margin="10,0,0,0"
+                    behaviors:CoverGridItemHover.IsEnabled="True"
                     IsItemClickEnabled="True"
                     IsRightTapEnabled="True"
                     ItemClick="ArtistGridView_ItemClick"
@@ -33,7 +33,7 @@
                         <ResourceDictionary Source="/Style/CoverGridItemHover.xaml" />
                     </GridView.Resources>
                     <GridView.ItemContainerStyle>
-                        <Style BasedOn="{StaticResource DefaultGridViewItemStyle}" TargetType="GridViewItem">
+                        <Style BasedOn="{StaticResource CoverGridItemStyle}" TargetType="GridViewItem">
                             <Setter Property="ContextFlyout">
                                 <Setter.Value>
                                     <MenuFlyout extensions:MenuFlyoutExtensions.PrepareCommand="{x:Bind ViewModel.PrepareMenuCommand}" extensions:MenuFlyoutExtensions.ItemsSource="{x:Bind ViewModel.ArtistMenuOptions, Mode=OneWay}" />
@@ -60,12 +60,10 @@
                     <GridView.ItemTemplate>
                         <DataTemplate x:DataType="model:Music">
                             <Grid>
-                                <Border OpacityTransition="{StaticResource CoverGridHoverTransition}"
-                                        Style="{StaticResource CoverGridItemHoverBackgroundStyle}">
-                                    <interactivity:Interaction.Behaviors>
-                                        <behaviors:CoverGridItemHoverBehavior />
-                                    </interactivity:Interaction.Behaviors>
-                                </Border>
+                                <Border
+                                    x:Name="CoverGridHoverBackground"
+                                    OpacityTransition="{StaticResource CoverGridHoverTransition}"
+                                    Style="{StaticResource CoverGridItemHoverBackgroundStyle}" />
                                 <controls:ArtistGridCardControl Music="{x:Bind}" />
                             </Grid>
                         </DataTemplate>
