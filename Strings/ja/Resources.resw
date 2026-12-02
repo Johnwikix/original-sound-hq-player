@@ -198,6 +198,9 @@
   <data name="StatsHeatmap.Text" xml:space="preserve">
     <value>ヒートマップ</value>
   </data>
+  <data name="StatsHeatmapEmpty.Text" xml:space="preserve">
+    <value>過去1年間の再生履歴はありません。</value>
+  </data>
   <data name="StatsActivityByHour.Text" xml:space="preserve">
     <value>時間帯別アクティビティ</value>
   </data>

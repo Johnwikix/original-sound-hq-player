@@ -198,6 +198,9 @@
   <data name="StatsHeatmap.Text" xml:space="preserve">
     <value>Isı haritası</value>
   </data>
+  <data name="StatsHeatmapEmpty.Text" xml:space="preserve">
+    <value>Son bir yılda dinleme kaydı yok.</value>
+  </data>
   <data name="StatsActivityByHour.Text" xml:space="preserve">
     <value>Saatlik etkinlik</value>
   </data>

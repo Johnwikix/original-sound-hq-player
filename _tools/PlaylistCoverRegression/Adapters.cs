@@ -69,6 +69,8 @@ namespace WinUIMusicPlayer.Utils
             "PlaylistOriginLocal" => "Created locally",
             "PlaylistOriginFeiNiu" => "Created in FeiNiu Music",
             "PlaylistAccessibleName" => "{0} ({1})",
+            "FlyoutPlayItem" => "Play",
+            "WebDavMoreAction" => "More actions",
             _ => throw new System.ArgumentException(nameof(key))
         };
     }
@@ -117,6 +119,10 @@ namespace WinUIMusicPlayer.View
         private void PlayListGridView_RightTapped(object sender, RightTappedRoutedEventArgs e) { }
         private void OnCoverPointerEntered(object sender, PointerRoutedEventArgs e) { }
         private void OnCoverPointerExited(object sender, PointerRoutedEventArgs e) { }
+        private void OnCoverPointerCaptureLost(object sender, PointerRoutedEventArgs e) { }
+        private void OnPlaylistCardUnloaded(object sender, RoutedEventArgs e) { }
+        private void OnPlaylistActionsOpening(object sender, object args) { }
+        private void OnPlaylistActionsClosed(object sender, object args) { }
         private void PlayPlayList_Click(object sender, RoutedEventArgs e) { }
         private void EditPlayListNameButton_Click(object sender, RoutedEventArgs e) { }
         private void ExportPlayList_Click(object sender, RoutedEventArgs e) { }

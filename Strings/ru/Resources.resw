@@ -198,6 +198,9 @@
   <data name="StatsHeatmap.Text" xml:space="preserve">
     <value>Тепловая карта</value>
   </data>
+  <data name="StatsHeatmapEmpty.Text" xml:space="preserve">
+    <value>За последний год нет записей о прослушивании.</value>
+  </data>
   <data name="StatsActivityByHour.Text" xml:space="preserve">
     <value>Активность по часам</value>
   </data>

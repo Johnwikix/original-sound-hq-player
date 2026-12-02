@@ -76,11 +76,6 @@ public sealed partial class App : Application
             await db.CreateTableAsync<PlaybackHistory>();
             var surviving = new Music { Id = 1, SongId = 1, Path = cover, ImageHash = "first" };
             await db.InsertAsync(surviving);
-            await db.InsertAsync(new PlaybackHistory
-            {
-                MusicId = 999, SongIdAtPlay = 1, Title = "Song", Author = "Artist", Album = "Album",
-                StartedAt = DateTime.UtcNow, EndedAt = DateTime.UtcNow, TotalDurationMs = 180000, DurationPlayedMs = 150000
-            });
             var app = new AppViewModel();
             var service = new PlaybackStatsService(app, new MusicDatabaseService(db), NullLogger<PlaybackStatsService>.Instance);
             stats = new StatsViewModel(app, service, NullLogger<StatsViewModel>.Instance,
@@ -95,8 +90,15 @@ public sealed partial class App : Application
                 .AddSingleton(remote).AddSingleton(matcher).BuildServiceProvider();
             var frame = new Frame();
             MainWindow = new Window { Content = frame };
+            MainWindow.AppWindow.ResizeClient(new Windows.Graphics.SizeInt32(1000, 720));
             MainWindow.AppWindow.Move(new Windows.Graphics.PointInt32(-10000, -10000));
             MainWindow.AppWindow.Show(false);
+            await CheckHeatmapAsync(frame, db, stats);
+            await db.InsertAsync(new PlaybackHistory
+            {
+                MusicId = 999, SongIdAtPlay = 1, Title = "Song", Author = "Artist", Album = "Album",
+                StartedAt = DateTime.UtcNow, EndedAt = DateTime.UtcNow, TotalDurationMs = 180000, DurationPlayedMs = 150000
+            });
             frame.Navigate(typeof(StatsPage));
             await Until(() => !stats.IsLoading && stats.TopAlbums.Count == 1, "real statistics query");
             var page = (StatsPage)frame.Content;
@@ -181,6 +183,49 @@ public sealed partial class App : Application
             MainWindow?.Close();
             Exit();
         }
+    }
+
+    private async Task CheckHeatmapAsync(Frame frame, SQLiteAsyncConnection db, StatsViewModel stats)
+    {
+        frame.Navigate(typeof(StatsPage));
+        var page = (StatsPage)frame.Content;
+        await Until(() => page.IsLoaded && !stats.IsLoading, "initial empty statistics query");
+        var host = (Grid)page.FindName("HeatmapHost");
+        var chart = (Viewbox)page.FindName("HeatmapScaled");
+        var emptyHint = (TextBlock)page.FindName("HeatmapEmptyHint");
+        var scroll = (ScrollViewer)page.FindName("StatsScroll");
+        page.UpdateLayout();
+        Check(host.ActualHeight is > 0 and < 100 && scroll.ScrollableWidth < 1,
+            $"empty past-week heatmap stays compact and fits the viewport (height {host.ActualHeight:F1}, horizontal extent {scroll.ScrollableWidth:F1})");
+        Check(chart.Visibility == Visibility.Collapsed &&
+            emptyHint is { Visibility: Visibility.Visible, Text: "No listening activity in the past year." },
+            "empty past-week heatmap shows its localized annual empty state");
+
+        var start = DateTime.UtcNow.AddDays(-45);
+        var record = new PlaybackHistory
+        {
+            MusicId = 1, SongIdAtPlay = 1, Title = "Song", Author = "Artist", Album = "Album",
+            StartedAt = start, EndedAt = start.AddMinutes(3),
+            TotalDurationMs = 180000, DurationPlayedMs = 150000
+        };
+        await db.InsertAsync(record);
+        stats.SelectedTimeRangeIndex = (int)StatsRange.PastMonth;
+        await Until(() => !stats.IsLoading, "past-month statistics refresh with an older play");
+        page.UpdateLayout();
+        var cells = ((Grid)chart.Child).Children.OfType<ItemsControl>().Single(control => Grid.GetRow(control) == 1);
+        Check(stats.TracksPlayedCount == 0 && stats.HeatmapData?.Any(node => node.PlayCount == 1) == true &&
+            chart.Visibility == Visibility.Visible && chart.ActualHeight > 0 && cells.Items.Count >= 365 &&
+            emptyHint.Visibility == Visibility.Collapsed,
+            "the annual heatmap renders older activity outside the selected summary range");
+
+        await db.DeleteAsync<PlaybackHistory>(record.Id);
+        stats.SelectedTimeRangeIndex = (int)StatsRange.PastYear;
+        await Until(() => !stats.IsLoading, "past-year statistics refresh after removing activity");
+        page.UpdateLayout();
+        Check(chart.Visibility == Visibility.Collapsed && emptyHint.Visibility == Visibility.Visible && host.ActualHeight < 100,
+            "clearing annual activity collapses the populated chart after changing ranges");
+        frame.Navigate(typeof(Page));
+        stats.SelectedTimeRangeIndex = (int)StatsRange.PastWeek;
     }
 
     private async Task CheckRemoteCoversAsync(AppViewModel app, StatsPage page, WebDavLibraryService remote, LrcService matcher, byte[] png)

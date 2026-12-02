@@ -82,8 +82,13 @@ namespace WinUIMusicPlayer.ViewModel
         public string PeakHourText { get => field; set => SetProperty(ref field, value); } = "--:--";
         public string QuietHourText { get => field; set => SetProperty(ref field, value); } = "--:--";
 
-        /// <summary>热度图节点（按 7 列周布局，行首补空格子对齐星期）。</summary>
-        public ObservableCollection<HeatmapNode> HeatmapData { get => field; set => SetProperty(ref field, value); } = [];
+        /// <summary>热度图每列 7 天，用空格子对齐一周的首日。首次查询完成前为 null。</summary>
+        [ObservableProperty]
+        [NotifyPropertyChangedFor(nameof(HasHeatmapData), nameof(IsHeatmapEmpty))]
+        public partial ObservableCollection<HeatmapNode>? HeatmapData { get; private set; }
+
+        public bool HasHeatmapData => HeatmapData is { Count: > 0 };
+        public bool IsHeatmapEmpty => HeatmapData is { Count: 0 };
 
         /// <summary>热度图顶部月份标签（Offset 为所在列像素偏移）。</summary>
         public ObservableCollection<MonthLabel> MonthLabels { get => field; set => SetProperty(ref field, value); } = [];
@@ -457,8 +462,9 @@ namespace WinUIMusicPlayer.ViewModel
         {
             if (dailyCounts.Count == 0)
             {
+                if (IsHeatmapEmpty) return;
                 HeatmapData = [];
-                MonthLabels = [];
+                if (MonthLabels.Count > 0) MonthLabels = [];
                 return;
             }
 
@@ -550,8 +556,8 @@ namespace WinUIMusicPlayer.ViewModel
                 });
             }
 
-            HeatmapData = new ObservableCollection<HeatmapNode>(nodes);
             MonthLabels = new ObservableCollection<MonthLabel>(monthLabels);
+            HeatmapData = new ObservableCollection<HeatmapNode>(nodes);
         }
 
         /// <summary>由小时计数生成 24 根柱状图数据（高度按峰值归一化）。</summary>

@@ -231,9 +231,8 @@
                                 <Flyout.FlyoutPresenterStyle>
                                     <Style BasedOn="{StaticResource DefaultFlyoutPresenterStyle}" TargetType="FlyoutPresenter">
                                         <Setter Property="MinWidth" Value="320" />
-                                        <Setter Property="MaxWidth" Value="320" />
-                                        <Setter Property="ScrollViewer.HorizontalScrollMode" Value="Disabled" />
-                                        <Setter Property="ScrollViewer.HorizontalScrollBarVisibility" Value="Disabled" />
+                                        <!-- The default presenter style caps the width at 456 DIPs. -->
+                                        <Setter Property="MaxWidth" Value="Infinity" />
                                     </Style>
                                 </Flyout.FlyoutPresenterStyle>
                             </Flyout>

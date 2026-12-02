@@ -1,3 +1,10 @@
+## 2026-12-02 优化任务栏设备选择与曲库页面反馈
+
+- `DesktopLyricsWindow`、`OutputDeviceControl` 的任务栏设备选择面板按内容调整宽度。设备名称保持单行，超出可视宽度时可横向滚动。
+- `AlbumPage`、`ArtistPage`、`PlayListPage` 共用圆角悬停反馈。歌单的播放及更多操作在悬停或键盘聚焦时淡入。
+- `HomePage` 的空曲库添加音乐文件夹按钮使用统一主按钮样式和较大字号。
+- `StatsPage`、`StatsViewModel` 在全年没有播放记录时显示简洁提示，全年有记录时保留热度图。
+
 ## 2026-12-02 为歌单来源图标添加文字
 
 - `PlaylistDetailControl.xaml` 在来源图标右侧显示「本地」或「远程」，悬停可查看具体来源。
