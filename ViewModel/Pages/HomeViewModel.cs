@@ -51,8 +51,9 @@ public sealed class HomeViewModel : ObservableObject
     private CancellationTokenSource? _operation;
     private Task _refreshTask = Task.CompletedTask;
     private Task _playlistTask = Task.CompletedTask;
-    private bool _started, _active, _stopped, _running, _deferredRefresh, _dirty = true, _historyDirty = true;
+    private bool _started, _active, _stopped, _running, _deferredRefresh, _dirty = true;
     private long _revision, _snapshotVersion = -1;
+    private long _historyRevision, _requestedHistoryRevision, _cachedHistoryRevision = -1;
     private int _batch;
     private int? _publishedBatch;
     private bool _recommendationStateLoaded, _canPersistRecommendations, _recommendationSaveFailed;
@@ -264,7 +265,7 @@ public sealed class HomeViewModel : ObservableObject
         }
         _active = true;
         NotifyCommands();
-        if (_deferredRefresh) _dirty = true;
+        if (_deferredRefresh || (_app.SongsSource.Count > 0 && _cachedHistoryRevision != _historyRevision)) _dirty = true;
         if (_publishedDay != now.Date || _snapshotVersion != _app.State.Library.Version) _dirty = true;
         if (_dirty) RequestRefresh();
     }
@@ -395,8 +396,11 @@ public sealed class HomeViewModel : ObservableObject
         _dispatcher?.TryEnqueue(() =>
         {
             if (_stopped) return;
-            if (history) _historyDirty = true;
-            if (history) InvalidateForNextVisit();
+            if (history)
+            {
+                _historyRevision++;
+                InvalidateForNextVisit();
+            }
             else RequestRefresh(invalidateSnapshot: true);
         });
     }
@@ -427,6 +431,8 @@ public sealed class HomeViewModel : ObservableObject
     {
         if (_stopped) return;
         _revision++;
+        // 同一轮只采纳请求时已知的历史变化，合并请求时使用最新一轮的代际。
+        _requestedHistoryRevision = _historyRevision;
         _dirty = true;
         if (invalidateSnapshot || _deferredRefresh)
         {
@@ -454,7 +460,9 @@ public sealed class HomeViewModel : ObservableObject
                     await Task.Delay(120, token); // 合并扫描批次、标签和来源通知，队列最多保留一个最新请求。
                     _dirty = false;
                     long revision = _revision;
+                    long historyRevision = _requestedHistoryRevision;
                     long version = _app.State.Library.Version;
+                    DateTime now = DateTime.UtcNow;
                     if (_app.SongsSource.Count == 0)
                     {
                         IsEmpty = _app.LibraryEmptyVisibility == Visibility.Visible;
@@ -464,7 +472,7 @@ public sealed class HomeViewModel : ObservableObject
                         {
                             _snapshot = [];
                             _snapshotVersion = version;
-                            _publishedDay = DateTime.UtcNow.Date;
+                            _publishedDay = now.Date;
                             ErrorMessage = "";
                             _recentRecommendations = [];
                             Publish(new([], [], [], true), _batch);
@@ -473,6 +481,7 @@ public sealed class HomeViewModel : ObservableObject
                     }
                     IsEmpty = false;
                     IsLoading = !HasContent;
+                    bool readHistory = _cachedHistoryRevision != historyRevision || _historyDay != now.Date;
                     await LoadRecommendationStateAsync(token);
                     var snapshot = _snapshot;
                     if (_snapshotVersion != version)
@@ -513,18 +522,11 @@ public sealed class HomeViewModel : ObservableObject
                         _snapshot = snapshot;
                         _snapshotVersion = version;
                     }
-                    DateTime now = DateTime.UtcNow;
                     if (_publishedBatch == _batch && _recentRecommendations.Length > 0
                         && !HomeRecommendationState.IsRecentExposure(_recentRecommendations[0].ExposedAtUtcTicks, now))
                         _batch = unchecked(_batch + 1);
-                    if (_historyDirty || _historyDay != now.Date)
-                    {
-                        _historyDirty = false;
-                        try { _history = await _database.GetHomeListeningAsync(now, token); }
-                        catch { _historyDirty = true; throw; }
-                        _historyDay = now.Date;
-                    }
-                    var history = GroupListeningVersions(_history);
+                    var historyRows = readHistory ? await _database.GetHomeListeningAsync(now, token) : _history;
+                    var history = GroupListeningVersions(historyRows);
                     int batch = _batch;
                     // 仅已发布的其他批次计入曝光；同批次的后台重算保持一致的输入。
                     var recent = batch == _publishedBatch ? _recentRecommendations[1..] : _recentRecommendations;
@@ -547,6 +549,13 @@ public sealed class HomeViewModel : ObservableObject
                         continue;
                     }
                     Publish(result, batch);
+                    // 只有实际采用该轮推荐时才提交历史快照，保留失败、取消和已过时请求的待更新代际。
+                    if (readHistory)
+                    {
+                        _history = historyRows;
+                        _historyDay = now.Date;
+                        _cachedHistoryRevision = historyRevision;
+                    }
                     IsLoading = false;
                     IsUnavailable = !HasContent;
                     if (IsUnavailable)
