@@ -65,7 +65,7 @@ public sealed class OutputDeviceService(
         var next = (mode, id, details, name);
         if (_presentedOutput == next) return;
         _presentedOutput = next;
-        state.Output.ActualOutputText = OutputDeviceText.Format(mode, details, name);
+        state.Output.ActualOutput = OutputDeviceText.Format(mode, details, name);
     }
 
     public void Start()
@@ -304,6 +304,6 @@ public sealed class OutputDeviceService(
         _stopped = true;
         state.Output.PropertyChanged -= Changed;
         if (_ipc is not null) _ipc.DspStateChanged -= OnDspStateChanged;
-        if (_dispatcher is { HasThreadAccess: true }) state.Output.ActualOutputText = OutputDeviceText.Waiting;
+        if (_dispatcher is { HasThreadAccess: true }) state.Output.ActualOutput = OutputDeviceText.Waiting;
     }
 }

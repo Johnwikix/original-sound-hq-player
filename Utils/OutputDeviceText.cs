@@ -4,11 +4,14 @@ using BassPlayerIpc.Shared;
 
 namespace WinUIMusicPlayer.Utils;
 
+/// <summary>实际输出的设备标题及其下方的模式与格式。</summary>
+public readonly record struct ActualOutputPresentation(string Heading, string DetailLines);
+
 internal static class OutputDeviceText
 {
-    internal static string Waiting => FormatStatus(ToolUtils.GetString("OutputWaiting"));
+    internal static ActualOutputPresentation Waiting => new(FormatStatus(ToolUtils.GetString("OutputWaiting")), string.Empty);
 
-    internal static string Format(ActualOutputMode mode, ConfirmedAudioOutput? output, string? deviceName)
+    internal static ActualOutputPresentation Format(ActualOutputMode mode, ConfirmedAudioOutput? output, string? deviceName)
     {
         if (mode == ActualOutputMode.None) return Waiting;
         var modeText = mode switch
@@ -18,36 +21,43 @@ internal static class OutputDeviceText
             ActualOutputMode.Exclusive when output.HasValue => ToolUtils.GetString("WasapiExclusiveEventText"),
             ActualOutputMode.Exclusive => ToolUtils.GetString("OutputWasapiExclusive"),
             ActualOutputMode.Asio => "ASIO",
-            _ => ""
+            _ => null
         };
-        var format = output is { } detail
+        var (transport, parameters) = output is { } detail
             ? FormatTransport(mode, detail)
-            : ToolUtils.GetString("OutputFormatUnavailable");
+            : (null, ToolUtils.GetString("OutputFormatUnavailable"));
         if (string.IsNullOrWhiteSpace(deviceName)) deviceName = ToolUtils.GetString("OutputDeviceNameUnavailable");
-        return FormatStatus($"{deviceName} · {modeText} · {format}");
+        var status = FormatStatus(deviceName);
+        var protocol = (modeText, transport) switch
+        {
+            (null, _) => transport,
+            (_, null) => modeText,
+            _ => $"{modeText} · {transport}"
+        };
+        return new(status, protocol is null ? $"\n{parameters}" : $"\n{protocol}\n{parameters}");
     }
 
     private static string FormatStatus(string text) => string.Format(ToolUtils.GetString("OutputActualStatus"), text);
 
-    private static string FormatTransport(ActualOutputMode mode, ConfirmedAudioOutput output)
+    private static (string? Transport, string Parameters) FormatTransport(ActualOutputMode mode, ConfirmedAudioOutput output)
     {
         var stream = FormatStream(output.Stream);
         return output.Transport switch
         {
-            OutputTransport.Pcm when mode == ActualOutputMode.Shared => FormatSharedPcm(output, stream),
-            OutputTransport.Pcm => $"PCM · {stream}",
-            OutputTransport.Dop => $"DoP · {FormatDsdRate(output.DsdBitRate)} · {string.Format(ToolUtils.GetString("OutputCarrier"), stream)}",
-            OutputTransport.NativeDsd => $"Native DSD · {FormatDsdRate(output.DsdBitRate)} · {stream}",
-            OutputTransport.Eac3 => $"E-AC-3 · {string.Format(ToolUtils.GetString("OutputCarrier"), stream)}",
-            _ => ToolUtils.GetString("OutputFormatUnavailable")
+            OutputTransport.Pcm when mode == ActualOutputMode.Shared => ("PCM", FormatSharedPcm(output, stream)),
+            OutputTransport.Pcm => ("PCM", stream),
+            OutputTransport.Dop => ("DoP", $"{FormatDsdRate(output.DsdBitRate)}\n{string.Format(ToolUtils.GetString("OutputCarrier"), stream)}"),
+            OutputTransport.NativeDsd => ("Native DSD", $"{FormatDsdRate(output.DsdBitRate)}\n{stream}"),
+            OutputTransport.Eac3 => ("E-AC-3", string.Format(ToolUtils.GetString("OutputCarrier"), stream)),
+            _ => (null, ToolUtils.GetString("OutputFormatUnavailable"))
         };
     }
 
     private static string FormatSharedPcm(ConfirmedAudioOutput output, string stream)
     {
         var mix = string.Format(ToolUtils.GetString("OutputMixFormat"), FormatStream(output.SharedMix));
-        if (output.Stream == output.SharedMix) return $"PCM · {mix}";
-        return $"PCM · {mix} · {string.Format(ToolUtils.GetString("OutputSubmittedFormat"), stream)}";
+        if (output.Stream == output.SharedMix) return mix;
+        return $"{mix}\n{string.Format(ToolUtils.GetString("OutputSubmittedFormat"), stream)}";
     }
 
     private static string FormatDsdRate(int rate)

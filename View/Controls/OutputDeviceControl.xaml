@@ -8,34 +8,78 @@
     Loaded="OnLoaded"
     Unloaded="OnUnloaded">
     <UserControl.Resources>
-        <DataTemplate x:Key="WrappingDeviceTemplate" x:DataType="model:BassOutputDevice">
-            <TextBlock Text="{x:Bind Tag}" TextWrapping="Wrap" />
-        </DataTemplate>
+        <ResourceDictionary>
+            <ResourceDictionary.ThemeDictionaries>
+                <ResourceDictionary x:Key="Default">
+                    <SolidColorBrush x:Key="TaskbarDevicePickerBackground" Color="Transparent" />
+                    <SolidColorBrush x:Key="TaskbarDevicePickerBorderBrush" Color="Transparent" />
+                </ResourceDictionary>
+                <ResourceDictionary x:Key="HighContrast">
+                    <StaticResource x:Key="TaskbarDevicePickerBackground" ResourceKey="ComboBoxBackground" />
+                    <StaticResource x:Key="TaskbarDevicePickerBorderBrush" ResourceKey="ComboBoxBorderBrush" />
+                </ResourceDictionary>
+            </ResourceDictionary.ThemeDictionaries>
+            <Style x:Key="TaskbarDeviceLabelStyle" TargetType="TextBlock">
+                <Setter Property="MaxWidth" Value="112" />
+                <Setter Property="Margin" Value="0,0,4,0" />
+                <Setter Property="VerticalAlignment" Value="Center" />
+                <Setter Property="FontSize" Value="12" />
+                <Setter Property="Foreground" Value="{ThemeResource TextFillColorSecondaryBrush}" />
+            </Style>
+            <Style x:Key="TaskbarDevicePickerStyle" BasedOn="{StaticResource DefaultComboBoxStyle}" TargetType="ComboBox">
+                <Setter Property="Padding" Value="8,4,0,4" />
+                <Setter Property="VerticalContentAlignment" Value="Center" />
+                <Setter Property="Background" Value="{ThemeResource TaskbarDevicePickerBackground}" />
+                <Setter Property="BorderBrush" Value="{ThemeResource TaskbarDevicePickerBorderBrush}" />
+            </Style>
+            <DataTemplate x:Key="TaskbarDeviceTemplate" x:DataType="model:BassOutputDevice">
+                <!-- 限制条目测量宽度，避免设备长名称撑宽原生下拉列表。 -->
+                <TextBlock MaxWidth="248" FontSize="12" Text="{x:Bind Tag}" TextWrapping="Wrap" />
+            </DataTemplate>
+        </ResourceDictionary>
     </UserControl.Resources>
-    <StackPanel Spacing="4">
-        <TextBlock Text="{x:Bind tool:ToolUtils.GetString('OutputDeviceLabel')}" TextWrapping="Wrap" />
-        <ComboBox
-            x:Name="OutputDeviceComboBox"
-            HorizontalAlignment="Stretch"
-            AutomationProperties.Name="{x:Bind tool:ToolUtils.GetString('OutputDeviceLabel')}"
-            ItemsSource="{x:Bind ViewModel.BassOutputDevices, Mode=OneWay}"
-            SelectedItem="{x:Bind ViewModel.SelectedDevice, Mode=TwoWay}">
-            <ComboBox.ItemTemplate>
-                <DataTemplate x:DataType="model:BassOutputDevice">
-                    <TextBlock
-                        Text="{x:Bind Tag}"
-                        TextTrimming="CharacterEllipsis"
-                        ToolTipService.ToolTip="{x:Bind Tag}" />
-                </DataTemplate>
-            </ComboBox.ItemTemplate>
-        </ComboBox>
-        <TextBlock
-            AutomationProperties.LiveSetting="Polite"
-            FontSize="12"
-            Foreground="{ThemeResource TextFillColorSecondaryBrush}"
-            Text="{x:Bind ViewModel.ActualOutputText, Mode=OneWay}"
-            TextWrapping="Wrap"
-            ToolTipService.ToolTip="{x:Bind ViewModel.ActualOutputText, Mode=OneWay}"
-            Visibility="{x:Bind ActualOutputVisibility, Mode=OneWay}" />
+    <StackPanel>
+        <Grid ColumnDefinitions="Auto,*" RowDefinitions="Auto,Auto" RowSpacing="4">
+            <TextBlock
+                x:Name="OutputDeviceLabel"
+                Grid.ColumnSpan="2"
+                Text="{x:Bind tool:ToolUtils.GetString('OutputDeviceLabel')}"
+                TextWrapping="Wrap" />
+            <ComboBox
+                x:Name="OutputDeviceComboBox"
+                Grid.Row="1"
+                Grid.ColumnSpan="2"
+                HorizontalAlignment="Stretch"
+                AutomationProperties.Name="{x:Bind tool:ToolUtils.GetString('OutputDeviceLabel')}"
+                ItemsSource="{x:Bind ViewModel.BassOutputDevices, Mode=OneWay}"
+                SelectedItem="{x:Bind ViewModel.SelectedDevice, Mode=TwoWay}">
+                <ComboBox.ItemTemplate>
+                    <DataTemplate x:DataType="model:BassOutputDevice">
+                        <TextBlock
+                            Text="{x:Bind Tag}"
+                            TextTrimming="CharacterEllipsis"
+                            ToolTipService.ToolTip="{x:Bind Tag}" />
+                    </DataTemplate>
+                </ComboBox.ItemTemplate>
+            </ComboBox>
+        </Grid>
+        <Border
+            Margin="0,4,0,0"
+            Padding="0,8,0,0"
+            BorderBrush="{ThemeResource DividerStrokeColorDefaultBrush}"
+            BorderThickness="0,1,0,0"
+            Visibility="{x:Bind ActualOutputVisibility, Mode=OneWay}">
+            <TextBlock
+                AutomationProperties.LiveSetting="Polite"
+                FontSize="13"
+                LineHeight="18"
+                TextWrapping="Wrap">
+                <Run FontWeight="SemiBold" Text="{x:Bind ViewModel.ActualOutput.Heading, Mode=OneWay}" />
+                <Run
+                    FontSize="12"
+                    Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                    Text="{x:Bind ViewModel.ActualOutput.DetailLines, Mode=OneWay}" />
+            </TextBlock>
+        </Border>
     </StackPanel>
 </UserControl>
