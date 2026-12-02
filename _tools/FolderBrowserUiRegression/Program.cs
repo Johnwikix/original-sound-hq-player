@@ -180,6 +180,14 @@ internal sealed partial class RegressionApp : Application, IXamlMetadataProvider
             var frame = new Frame { CacheSize = 4, RequestedTheme = ElementTheme.Dark, Background = new SolidColorBrush(Windows.UI.Color.FromArgb(255, 32, 32, 32)) };
             _window.Content = frame;
             _window.AppWindow.Resize(new(1320, 900));
+            if (Environment.GetCommandLineArgs().Contains("--startup-motion"))
+            {
+                _window.AppWindow.Move(new(-20000, -20000));
+                _window.AppWindow.Show(false);
+                await CheckStartupMotionAsync(frame);
+                File.WriteAllLines(Path.Combine(AppContext.BaseDirectory, "result.txt"), _results);
+                return;
+            }
             if (Environment.GetCommandLineArgs().Contains("--cached-navigation"))
             {
                 _window.AppWindow.Move(new(-20000, -20000));
@@ -395,9 +403,9 @@ internal sealed partial class RegressionApp : Application, IXamlMetadataProvider
             "UIA collapse updates the model and removes exactly the visible descendants");
         var overlay = (Canvas)page.FindName("FolderMotionOverlay");
         Check(!overlay.IsHitTestVisible && overlay.Children.Count == 2
-            && IsNativeExitGroup(((ListViewItem)overlay.Children[0]).Tag, 0)
-            && IsNativeExitGroup(((ListViewItem)overlay.Children[1]).Tag, 0),
-            "Only add/delete scale and opacity use double speed; native reposition remains independent");
+            && HasRowTiming(((ListViewItem)overlay.Children[0]).Tag, 50, 0)
+            && HasRowTiming(((ListViewItem)overlay.Children[1]).Tag, 50, 0),
+            "Removal opacity and scale run for 50ms without delay");
         foreach (ListViewItem ghost in overlay.Children)
         {
             ghost.ApplyTemplate();
@@ -431,16 +439,8 @@ internal sealed partial class RegressionApp : Application, IXamlMetadataProvider
             && tree.ContainerFromItem(album) is ListViewItem { IsSelected: true });
         await Task.Delay(30);
         var animations = ReadField<object>(motion, "_animations");
-        var enterOpacity = ReadField<ScalarKeyFrameAnimation>(animations, "_showOpacity");
-        var enterScale = ReadField<Vector3KeyFrameAnimation>(animations, "_showScale");
-        var nativeAdded = new Windows.UI.Core.AnimationMetrics.AnimationDescription(
-            Windows.UI.Core.AnimationMetrics.AnimationEffect.AddToGrid, Windows.UI.Core.AnimationMetrics.AnimationEffectTarget.Added);
-        var nativeOpacity = nativeAdded.Animations.OfType<Windows.UI.Core.AnimationMetrics.OpacityAnimation>().Single();
-        var nativeScale = nativeAdded.Animations.OfType<Windows.UI.Core.AnimationMetrics.ScaleAnimation>().Single();
-        Check(enterOpacity.Duration == nativeOpacity.Duration / 2 && enterScale.Duration == nativeScale.Duration / 2
-            && enterOpacity.DelayTime == TimeSpan.FromMilliseconds(30)
-            && enterScale.DelayTime == TimeSpan.FromMilliseconds(30),
-            "Add/delete durations are shortened and entrance waits are 30ms; native reposition remains unchanged");
+        Check(HasRowTiming(ReadField<CompositionAnimationGroup>(animations, "_show"), 167, 30),
+            "Entrance opacity and scale wait 30ms and run for 167ms");
 
         List<NotifyCollectionChangedEventArgs> bulkChanges = [];
         void OnVisibleNodesChanged(object? sender, NotifyCollectionChangedEventArgs args) => bulkChanges.Add(args);
@@ -532,15 +532,15 @@ internal sealed partial class RegressionApp : Application, IXamlMetadataProvider
         vm.CollapseFolder(earlierRoot);
     }
 
-    private static bool IsNativeExitGroup(object? value, double delay)
+    private static bool HasRowTiming(object? value, double duration, double delay)
     {
         if (value is not CompositionAnimationGroup group) return false;
         var animations = group.ToArray();
         return animations.Length == 2
             && animations.OfType<ScalarKeyFrameAnimation>().Any(a => a.Target == "Opacity"
-                && a.Duration.TotalMilliseconds == 50 && a.DelayTime.TotalMilliseconds == delay)
+                && a.Duration.TotalMilliseconds == duration && a.DelayTime.TotalMilliseconds == delay)
             && animations.OfType<Vector3KeyFrameAnimation>().Any(a => a.Target == "Scale"
-                && a.Duration.TotalMilliseconds == 50 && a.DelayTime.TotalMilliseconds == delay);
+                && a.Duration.TotalMilliseconds == duration && a.DelayTime.TotalMilliseconds == delay);
     }
 
     private static T ReadField<T>(object instance, string name) => (T)instance.GetType()

@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Collections.Specialized;
 using System.Numerics;
+using Microsoft.Extensions.Logging;
 using Microsoft.UI.Composition;
 using Microsoft.UI.Dispatching;
 using Microsoft.UI.Xaml;
@@ -43,9 +44,19 @@ internal sealed class FolderTreeMotion : IDisposable
     /// <summary>连接实际列表，并为本视图复用 Composition 动画及单个收尾计时器。</summary>
     internal void Attach(ListView list, Canvas overlay)
     {
+        try
+        {
+            _animations = new(ElementCompositionPreview.GetElementVisual(list).Compositor);
+        }
+        catch (Exception ex)
+        {
+            // 动画不可用时，ListView 仍可自行处理全部集合变更。
+            _source.CollectionChanged -= OnCollectionChanged;
+            App.GetLogger<FolderTreeMotion>().LogWarning(ex, "目录行动画初始化失败，已关闭本次视图的增删动画");
+            return;
+        }
         _list = list;
         _overlay = overlay;
-        _animations = new(ElementCompositionPreview.GetElementVisual(list).Compositor);
         _timer = list.DispatcherQueue.CreateTimer();
         _timer.IsRepeating = false;
         _timer.Tick += OnMotionFinished;
@@ -195,7 +206,7 @@ internal sealed class FolderTreeMotion : IDisposable
         _layoutPending = false;
         if (_animating && _list is not null && _animations is not null)
         {
-            var completion = _overlay?.Children.Count > 0 ? _animations.ExitDuration : TimeSpan.Zero;
+            var completion = _overlay?.Children.Count > 0 ? FolderTreeAnimations.ExitDuration : TimeSpan.Zero;
             foreach (var (row, item) in _rows)
             {
                 if (_list.IndexFromContainer(row) < 0) continue;

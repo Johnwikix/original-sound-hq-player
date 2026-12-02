@@ -11,20 +11,14 @@ namespace WinUIMusicPlayer.View.Controls;
 /// <summary>复现系统 AddDelete 的缩放和透明度，缩短入场等待及增删时长；拥有本视图复用的 Composition 资源。</summary>
 internal sealed class FolderTreeAnimations : IDisposable
 {
-    internal const double PlaybackRate = 2;
-
-    // WinUI 的 AddDeleteRepositionHelper 使用 Grid 参数（包括 ListView）。仅调整增删：
-    // 入场等待独立缩短，缩放和透明度保持原生曲线；让位及错峰由原生 RepositionThemeTransition 管理。
-    // https://github.com/microsoft/microsoft-ui-xaml/blob/main/dxaml/xcp/dxaml/lib/LayoutTransition_partial.cpp
-    internal static readonly TimeSpan EnterDelay = TimeSpan.FromMilliseconds(30);
-    private readonly Metrics.OpacityAnimation _enterOpacity;
-    private readonly Metrics.ScaleAnimation _enterScale;
-    private readonly Metrics.OpacityAnimation _exitOpacity;
-    private readonly Metrics.ScaleAnimation _exitScale;
+    // 系统模板提供缩放、透明度和缓动曲线；目录行使用固定时长，避免向 Composition 传入零时长。
+    private static readonly TimeSpan EnterDelay = TimeSpan.FromMilliseconds(30);
+    private static readonly TimeSpan EnterDuration = TimeSpan.FromMilliseconds(167);
+    internal static readonly TimeSpan ExitDuration = TimeSpan.FromMilliseconds(50);
+    private readonly Windows.Foundation.Point _enterOrigin;
+    private readonly Windows.Foundation.Point _exitOrigin;
     private readonly Compositor _compositor;
     private readonly List<CompositionObject> _resources = [];
-    private readonly ScalarKeyFrameAnimation _showOpacity;
-    private readonly Vector3KeyFrameAnimation _showScale;
     private readonly CompositionAnimationGroup _show;
     private readonly CompositionAnimationGroup _hide;
 
@@ -33,34 +27,33 @@ internal sealed class FolderTreeAnimations : IDisposable
         _compositor = compositor;
         var add = new Metrics.AnimationDescription(Metrics.AnimationEffect.AddToGrid, Metrics.AnimationEffectTarget.Added);
         var delete = new Metrics.AnimationDescription(Metrics.AnimationEffect.DeleteFromGrid, Metrics.AnimationEffectTarget.Deleted);
-        _enterOpacity = Find<Metrics.OpacityAnimation>(add);
-        _enterScale = Find<Metrics.ScaleAnimation>(add);
-        _exitOpacity = Find<Metrics.OpacityAnimation>(delete);
-        _exitScale = Find<Metrics.ScaleAnimation>(delete);
-        _showOpacity = Opacity(_enterOpacity, Easing(_enterOpacity.Control1, _enterOpacity.Control2), 0);
-        _showScale = Scale(_enterScale, Easing(_enterScale.Control1, _enterScale.Control2));
-        _show = Group(_showOpacity, _showScale);
-        var hideOpacity = Opacity(_exitOpacity, Easing(_exitOpacity.Control1, _exitOpacity.Control2), 1);
-        var hideScale = Scale(_exitScale, Easing(_exitScale.Control1, _exitScale.Control2));
-        hideOpacity.DelayTime = _exitOpacity.Delay;
-        hideScale.DelayTime = _exitScale.Delay;
-        _hide = Group(hideOpacity, hideScale);
+        var enterScale = Find<Metrics.ScaleAnimation>(add);
+        var exitScale = Find<Metrics.ScaleAnimation>(delete);
+        var enterOpacity = Find<Metrics.OpacityAnimation>(add);
+        var exitOpacity = Find<Metrics.OpacityAnimation>(delete);
+        _enterOrigin = enterScale.NormalizedOrigin;
+        _exitOrigin = exitScale.NormalizedOrigin;
+        try
+        {
+            _show = Group(Opacity(enterOpacity, 0, EnterDuration, EnterDelay), Scale(enterScale, EnterDuration, EnterDelay));
+            _hide = Group(Opacity(exitOpacity, 1, ExitDuration, TimeSpan.Zero), Scale(exitScale, ExitDuration, TimeSpan.Zero));
+        }
+        catch
+        {
+            Dispose();
+            throw;
+        }
     }
 
     internal TimeSpan Enter(FrameworkElement row)
     {
-        _showOpacity.DelayTime = EnterDelay;
-        _showScale.DelayTime = EnterDelay;
-        var visual = Prepare(row, _enterScale.NormalizedOrigin);
-        // StartAnimationGroup 会复制模板；后续行修改延迟不会改变已开始的动画。
+        var visual = Prepare(row, _enterOrigin);
         visual.StartAnimationGroup(_show);
-        return Latest(_showOpacity.DelayTime + _showOpacity.Duration, _showScale.DelayTime + _showScale.Duration);
+        return EnterDelay + EnterDuration;
     }
 
     internal CompositionAnimationGroup Exit => _hide;
-    internal TimeSpan ExitDuration => Latest(_exitOpacity.Delay + Accelerate(_exitOpacity.Duration), _exitScale.Delay + Accelerate(_exitScale.Duration));
-
-    internal Visual PrepareExit(FrameworkElement row) => Prepare(row, _exitScale.NormalizedOrigin);
+    internal Visual PrepareExit(FrameworkElement row) => Prepare(row, _exitOrigin);
 
     private static Visual Prepare(FrameworkElement row, Windows.Foundation.Point origin)
     {
@@ -69,25 +62,27 @@ internal sealed class FolderTreeAnimations : IDisposable
         return visual;
     }
 
-    private ScalarKeyFrameAnimation Opacity(Metrics.OpacityAnimation profile, CompositionEasingFunction easing, float initial)
+    private ScalarKeyFrameAnimation Opacity(Metrics.OpacityAnimation profile, float initial, TimeSpan duration, TimeSpan delay)
     {
         var animation = Own(_compositor.CreateScalarKeyFrameAnimation());
         animation.Target = "Opacity";
-        animation.Duration = Accelerate(profile.Duration);
+        animation.Duration = duration;
+        animation.DelayTime = delay;
         animation.DelayBehavior = AnimationDelayBehavior.SetInitialValueBeforeDelay;
         animation.InsertKeyFrame(0, profile.InitialOpacity ?? initial);
-        animation.InsertKeyFrame(1, profile.FinalOpacity, easing);
+        animation.InsertKeyFrame(1, profile.FinalOpacity, Easing(profile.Control1, profile.Control2));
         return animation;
     }
 
-    private Vector3KeyFrameAnimation Scale(Metrics.ScaleAnimation profile, CompositionEasingFunction easing)
+    private Vector3KeyFrameAnimation Scale(Metrics.ScaleAnimation profile, TimeSpan duration, TimeSpan delay)
     {
         var animation = Own(_compositor.CreateVector3KeyFrameAnimation());
         animation.Target = "Scale";
-        animation.Duration = Accelerate(profile.Duration);
+        animation.Duration = duration;
+        animation.DelayTime = delay;
         animation.DelayBehavior = AnimationDelayBehavior.SetInitialValueBeforeDelay;
         animation.InsertKeyFrame(0, new Vector3(profile.InitialScaleX ?? 1, profile.InitialScaleY ?? 1, 1));
-        animation.InsertKeyFrame(1, new Vector3(profile.FinalScaleX, profile.FinalScaleY, 1), easing);
+        animation.InsertKeyFrame(1, new Vector3(profile.FinalScaleX, profile.FinalScaleY, 1), Easing(profile.Control1, profile.Control2));
         return animation;
     }
 
@@ -114,9 +109,6 @@ internal sealed class FolderTreeAnimations : IDisposable
             if (animation is T value) return value;
         throw new InvalidOperationException("The system animation profile is incomplete.");
     }
-
-    private static TimeSpan Accelerate(TimeSpan value) => value / PlaybackRate;
-    private static TimeSpan Latest(TimeSpan first, TimeSpan second) => first > second ? first : second;
 
     public void Dispose()
     {

@@ -27,7 +27,7 @@ public sealed partial class MainPage
         ViewModel.AppViewModel.IsBackBtnEnable = _backBeforeMusicDetails;
     }
 
-    private void NavigateTo(Type pageType, object? parameter = null, NavigationTransitionInfo? navigationTransitionInfo = null)
+    private bool NavigateTo(Type pageType, object? parameter = null, NavigationTransitionInfo? navigationTransitionInfo = null)
     {
         PrepareForBrowseNavigation();
         if (pageType == typeof(HomePage))
@@ -36,10 +36,11 @@ public sealed partial class MainPage
             ViewModel.AppViewModel.IsBackBtnEnable = false;
         }
         WinUIMusicPlayer.Services.UiLayoutDiagnostics.SetContext(pageType.FullName ?? pageType.Name);
-        if (!MainFrame.Navigate(pageType, parameter, navigationTransitionInfo)) return;
+        if (!MainFrame.Navigate(pageType, parameter, navigationTransitionInfo)) return false;
         if (MainFrame.Content is PlayListPage playlist)
             ViewModel.AppViewModel.IsBackBtnEnable = playlist.ViewModel.IsInDetailMode;
         MainFrame.BackStack.Clear();
+        return true;
     }
 
     public void NavigateToFoldersPage()

@@ -10,7 +10,6 @@ using Microsoft.UI.Xaml.Media.Animation;
 using System;
 using System.Threading.Tasks;
 using Windows.Foundation;
-using Windows.Graphics;
 using WinUIEx;
 using WinUIMusicPlayer.DesktopLyrics;
 using WinUIMusicPlayer.Behaviors;
@@ -30,17 +29,16 @@ using static WinUIMusicPlayer.Utils.ToolUtils;
 
 namespace WinUIMusicPlayer.View
 {
-    public enum TitleBarArea { None, Top }
-
     /// <summary>
     /// An empty page that can be used on its own or navigated to within a Frame.
     /// </summary>
     public sealed partial class MainPage : Page
     {
         public MainViewModel ViewModel { get; }
-        public EqualizerDialog EqualizerDialog { get; set; }
-        public SettingsDialog SettingsDialog { get; set; }
-        public AddPlayListDialog AddPlayListDialog { get; set; }
+        // 首次打开时才创建并缓存，某个对话框加载失败时也可在下次打开时重试。
+        public EqualizerDialog EqualizerDialog { get => field ??= CreateEqualizerDialog(); set; }
+        public SettingsDialog SettingsDialog { get => field ??= new SettingsDialog(ViewModel.AppViewModel); set; }
+        public AddPlayListDialog AddPlayListDialog { get => field ??= new AddPlayListDialog(ViewModel.AppViewModel); set; }
         /// <summary>系统文本缩放绑定根：ActualHeight 无变更通知，经此 INPC 服务随系统设置联动。</summary>
         public TextScaleService TextScale => TextScaleService.Instance;
         private readonly INavigationService _playingNavigation;
@@ -72,51 +70,6 @@ namespace WinUIMusicPlayer.View
         private void DesktopLyricsButton_Click(object sender, RoutedEventArgs e)
         {
             ViewModel.DesktopLyrics.IsEnabled = !ViewModel.DesktopLyrics.IsEnabled;
-        }
-
-        private void MainPage_Loaded(object sender, RoutedEventArgs e)
-        {
-            NavigationViewControl.IsPaneOpen = false;
-            NavigateToDefaultPage();
-            InitiaizeEqualizerDialog();
-            SetSettingsDialog();
-            AddPlayListDialog ??= new AddPlayListDialog(ViewModel.AppViewModel);
-            NavigationViewControl.Visibility = Visibility.Visible;
-            if (App.MainWindow is { } mainWindow)
-            {
-                mainWindow.AppWindow.Changed += MainPage_AppWindow_Changed;
-                AppTitleBar.SizeChanged += AppTitleBar_SizeChanged;
-                SetTitleBarArea(TitleBarArea.Top);
-            }
-            ViewModel.AppViewModel.UpdateMaximizeState();
-            Loaded -= MainPage_Loaded;
-        }
-
-        private void MainPage_Unloaded(object sender, RoutedEventArgs e)
-        {
-            _queueCentering.Cancel();
-            try
-            {
-                if (App.MainWindow is { } mw)
-                    mw.AppWindow.Changed -= MainPage_AppWindow_Changed;
-            }
-            catch
-            {
-            }
-            Unloaded -= MainPage_Unloaded;
-        }
-
-        private void MainPage_AppWindow_Changed(AppWindow sender, AppWindowChangedEventArgs args)
-        {            
-            if (args.DidPresenterChange)
-            {
-                ViewModel.AppViewModel.SyncFullScreenStateFromWindow();
-            }
-            if (args.DidPositionChange || args.DidSizeChange)
-            {
-                ViewModel.AppViewModel.UpdateMaximizeState();
-                SetTitleBarArea(TitleBarArea.Top);
-            }
         }
 
         private void AppTitleBar_PointerEntered(object sender, PointerRoutedEventArgs e)
@@ -154,37 +107,6 @@ namespace WinUIMusicPlayer.View
             ViewModel.AppViewModel.ToggleFullScreen();
         }
 
-        private void AppTitleBar_SizeChanged(object sender, SizeChangedEventArgs e)
-        {
-            SetTitleBarArea(TitleBarArea.Top);
-        }
-
-        private static readonly RectInt32[] _dragRectNone = [new(0, 0, 0, 0)];
-        private static readonly RectInt32[] _dragRectTop = [new()];
-
-        private void SetTitleBarArea(TitleBarArea titleBarArea)
-        {
-            if (App.MainWindow?.AppWindow?.TitleBar is null) return;
-
-            var scale = AppTitleBar.XamlRoot?.RasterizationScale ?? 1.0;
-
-            switch (titleBarArea)
-            {
-                case TitleBarArea.None:
-                    App.MainWindow.AppWindow.TitleBar.SetDragRectangles(_dragRectNone);
-                    break;
-
-                case TitleBarArea.Top:
-                    _dragRectTop[0] = new RectInt32(
-                        0, 0,
-                        (int)(AppTitleBar.ActualWidth * scale),
-                        (int)(AppTitleBar.ActualHeight * scale)
-                    );
-                    App.MainWindow.AppWindow.TitleBar.SetDragRectangles(_dragRectTop);
-                    break;
-            }
-        }
-
         private void CloseTitleBarButton_Click(object sender, RoutedEventArgs e)
         {
             if (App.MainWindow is null) return;
@@ -198,28 +120,15 @@ namespace WinUIMusicPlayer.View
             }
         }
 
-        private void InitiaizeEqualizerDialog()
+        private EqualizerDialog CreateEqualizerDialog()
         {
-            if (EqualizerDialog is null)
-            {
-                EqualizerDialog = new EqualizerDialog();
-                EqualizerDialog.EqualizerCommitted += (s, e) =>
-                {
-                    // Fire-and-forget full state sync: idempotent, latest state wins;
-                    // the dialog already debounces rapid slider drags before committing.
-                    ViewModel.PlayerCommandService.EqUpdate();
-                };
-            }
+            var dialog = new EqualizerDialog();
+            dialog.EqualizerCommitted += (s, e) => ViewModel.PlayerCommandService.EqUpdate();
+            return dialog;
         }
 
-        private void SetSettingsDialog()
+        private void NavigateToStartupEntry(string entry)
         {
-            SettingsDialog ??= new SettingsDialog(ViewModel.AppViewModel);
-        }
-
-        private void NavigateToDefaultPage()
-        {
-            string entry = StartupEntry.Normalize(ViewModel.AppViewModel.DefaultEntryComboBoxTag);
             foreach (var item in NavigationViewControl.MenuItems)
             {
                 if (item is NavigationViewItem navigationViewItem && navigationViewItem.Tag?.ToString() == entry)
@@ -228,30 +137,17 @@ namespace WinUIMusicPlayer.View
                     break;
                 }
             }
-            switch (entry)
+            var pageType = entry switch
             {
-                case "Home":
-                    NavigateTo(typeof(HomePage), null, new EntranceNavigationTransitionInfo());
-                    break;
-                case "AddFolder":
-                    NavigateTo(typeof(AddFolderPage), null, new EntranceNavigationTransitionInfo());
-                    break;
-                case "MusicBrowse":
-                    NavigateTo(typeof(MusicBrowsePage), null, new EntranceNavigationTransitionInfo());
-                    break;
-                case "Folders":
-                    NavigateTo(typeof(FolderBrowsePage), null, new EntranceNavigationTransitionInfo());
-                    break;
-                case "PlayLists":
-                    NavigateTo(typeof(PlayListPage), null, new EntranceNavigationTransitionInfo());
-                    break;
-                case "Stats":
-                    NavigateTo(typeof(StatsPage), null, new EntranceNavigationTransitionInfo());
-                    break;
-                default:
-                    NavigateTo(typeof(HomePage), null, new EntranceNavigationTransitionInfo());
-                    break;
-            }
+                "AddFolder" => typeof(AddFolderPage),
+                "MusicBrowse" => typeof(MusicBrowsePage),
+                "Folders" => typeof(FolderBrowsePage),
+                "PlayLists" => typeof(PlayListPage),
+                "Stats" => typeof(StatsPage),
+                _ => typeof(HomePage)
+            };
+            if (!NavigateTo(pageType, null, new EntranceNavigationTransitionInfo()))
+                throw new InvalidOperationException($"Frame navigation to {pageType.Name} failed.");
         }
 
         public void NavigateToSettingsPage()

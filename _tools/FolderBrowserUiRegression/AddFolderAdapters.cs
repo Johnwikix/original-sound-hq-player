@@ -5,6 +5,11 @@ using System.Collections.ObjectModel;
 using Windows.Storage;
 using WinUIMusicPlayer.Model;
 
+namespace WinUIMusicPlayer.Model
+{
+    public enum RemoteSourceKind { WebDav, Jellyfin, Navidrome, FeiNiu }
+}
+
 namespace WinUIMusicPlayer.ViewModel
 {
     // 保留生产 AddFolderPage/XAML 与真实 DropDownButton，隔离文件选择器和网络服务。
@@ -35,6 +40,6 @@ namespace WinUIMusicPlayer.View.SubView
 {
     public sealed partial class WebDavSourcesControl : UserControl
     {
-        public Task ShowAddAsync() => Task.CompletedTask;
+        public Task ShowAddAsync(RemoteSourceKind kind) => Task.CompletedTask;
     }
 }
