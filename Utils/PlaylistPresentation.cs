@@ -7,6 +7,9 @@ public static class PlaylistPresentation
     public static string OriginGlyph(PlaylistCreationOrigin origin) =>
         origin == PlaylistCreationOrigin.Local ? "\uE770" : "\uE753";
 
+    public static string OriginLabel(PlaylistCreationOrigin origin) =>
+        ToolUtils.GetString(origin == PlaylistCreationOrigin.Local ? "PlaylistOriginLabelLocal" : "PlaylistOriginLabelRemote");
+
     public static string OriginText(PlaylistCreationOrigin origin) => ToolUtils.GetString(
         origin switch
         {

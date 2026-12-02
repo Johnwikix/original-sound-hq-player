@@ -153,6 +153,9 @@
   <data name="Stats.Text" xml:space="preserve">
     <value>統計</value>
   </data>
+  <data name="StatsTitle" xml:space="preserve">
+    <value>統計</value>
+  </data>
   <data name="StatsPageTimeRange.Text" xml:space="preserve">
     <value>時間範囲</value>
   </data>
@@ -2988,10 +2991,10 @@ SHA-256: {5}
   <data name="MusicSourcesNameRequired" xml:space="preserve">
     <value>ソース名を入力してください。</value>
   </data>
-  <data name="ListeningReportEntry.Content" xml:space="preserve">
-    <value>リスニングレポート</value>
+  <data name="ListeningReportEntry.Description" xml:space="preserve">
+    <value>月ごと・年ごとのリスニング履歴を振り返る</value>
   </data>
-  <data name="ListeningReportPageTitle.Text" xml:space="preserve">
+  <data name="ListeningReportTitle" xml:space="preserve">
     <value>リスニングレポート</value>
   </data>
   <data name="ListeningReportAnnual.Content" xml:space="preserve">
@@ -3143,6 +3146,12 @@ SHA-256: {5}
   </data>
   <data name="DspEditCorrectionCurve" xml:space="preserve">
     <value>補正カーブを編集</value>
+  </data>
+  <data name="PlaylistOriginLabelLocal" xml:space="preserve">
+    <value>ローカル</value>
+  </data>
+  <data name="PlaylistOriginLabelRemote" xml:space="preserve">
+    <value>リモート</value>
   </data>
   <data name="PlaylistOriginLocal" xml:space="preserve">
     <value>ローカルで作成</value>

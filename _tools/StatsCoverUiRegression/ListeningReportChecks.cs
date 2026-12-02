@@ -4,12 +4,15 @@ using System.Runtime.InteropServices.WindowsRuntime;
 using AnimatedWin2dControls;
 using AnimatedWin2dControls.Impressionist;
 using AnimatedWin2dControls.Renderer.Background;
+using CommunityToolkit.WinUI.Controls;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Automation.Peers;
 using Microsoft.UI.Xaml.Automation.Provider;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Media;
+using Microsoft.UI.Xaml.Media.Animation;
 using Microsoft.UI.Xaml.Media.Imaging;
+using Microsoft.UI.Xaml.Navigation;
 using SQLite;
 using Windows.Graphics.Imaging;
 using WinUIMusicPlayer.Helper;
@@ -68,7 +71,10 @@ internal static class ListeningReportChecks
         double scale = frame.XamlRoot.RasterizationScale;
         App.MainWindow.AppWindow.ResizeClient(new((int)(890 * scale), (int)(560 * scale)));
         var statistics = (StatsPage)frame.Content;
-        var statisticsTitle = Find<TextBlock>(statistics, text => text.Text == "Statistics")!;
+        var statisticsTitle = Find<BreadcrumbBar>(statistics)!;
+        var rootCrumb = Find<BreadcrumbBarItem>(statisticsTitle, item => Equals(item.Content, "Statistics"))!;
+        check(((System.Collections.IEnumerable)statisticsTitle.ItemsSource).Cast<string>().SequenceEqual(["Statistics"]) &&
+            rootCrumb.FontSize == 28, "statistics has a localized title-size root breadcrumb");
         var statisticsScroll = (ScrollViewer)statistics.FindName("StatsScroll");
         await UntilAsync(() => Math.Abs(frame.ActualHeight - 560) < 2 && statisticsScroll.ScrollableHeight >= 32);
         statisticsScroll.ChangeView(null, 32, null, disableAnimation: true);
@@ -76,11 +82,35 @@ internal static class ListeningReportChecks
         double statisticsOffset = statisticsScroll.VerticalOffset;
         int statisticsRange = statistics.ViewModel.SelectedTimeRangeIndex;
         check(!shell.IsBackBtnEnable, "statistics root leaves the shell back button disabled");
-        var entry = FindButton(statistics, "Listening reports") ?? throw new InvalidOperationException("Localised report entry missing.");
-        Invoke(entry);
-        await UntilAsync(() => frame.Content is ListeningReportPage && vm.Presentation is not null && !vm.IsLoading);
-        var page = (ListeningReportPage)frame.Content;
-        check(shell.IsBackBtnEnable && page.CanNavigateBack, "report adds Frame history and enables shell back");
+        var entry = ReportEntry(statistics);
+        var timeRange = Find<SettingsExpander>(statistics)!;
+        check(entry.IsClickEnabled && entry.IsActionIconVisible && entry.HeaderIcon is not null &&
+            entry.ActualWidth >= statistics.ActualWidth - 56 &&
+            entry.TransformToVisual(timeRange).TransformPoint(new(0, entry.ActualHeight)).Y <= 1,
+            "report entry spans the statistics column above the time filter and exposes its navigation icon");
+        int rootDepth = frame.BackStackDepth;
+        NavigationEventArgs? navigation = null;
+        void RecordNavigation(object sender, NavigationEventArgs args) => navigation = args;
+        frame.Navigated += RecordNavigation;
+        var page = await OpenReportAsync();
+        check(shell.IsBackBtnEnable && page.CanNavigateBack && frame.BackStackDepth == rootDepth + 1 &&
+            navigation?.NavigationMode == NavigationMode.New &&
+            navigation.NavigationTransitionInfo is SlideNavigationTransitionInfo { Effect: SlideNavigationTransitionEffect.FromRight },
+            "report entry adds one history entry and slides the report in from the right");
+        var reportTitle = Find<BreadcrumbBar>(page)!;
+        var parentCrumb = Find<BreadcrumbBarItem>(reportTitle, item => Equals(item.Content, "Statistics"))!;
+        var reportCrumb = Find<BreadcrumbBarItem>(reportTitle, item => Equals(item.Content, "Listening reports"))!;
+        check(((System.Collections.IEnumerable)reportTitle.ItemsSource).Cast<string>().SequenceEqual(["Statistics", "Listening reports"]) &&
+            reportCrumb.FontSize == rootCrumb.FontSize && reportTitle.Margin.Equals(statisticsTitle.Margin),
+            "report breadcrumb shows the localized path with the statistics heading size and margins");
+        Invoke(parentCrumb);
+        await UntilAsync(() => frame.Content is StatsPage back &&
+            Math.Abs(((ScrollViewer)back.FindName("StatsScroll")).VerticalOffset - statisticsOffset) < 1);
+        frame.Navigated -= RecordNavigation;
+        check(navigation?.NavigationMode == NavigationMode.Back && frame.BackStackDepth == rootDepth && !shell.IsBackBtnEnable &&
+            ((StatsPage)frame.Content).ViewModel.SelectedTimeRangeIndex == statisticsRange,
+            "parent breadcrumb traverses history back to the original statistics range and scroll position");
+        page = await OpenReportAsync();
         var summary = (Border)page.FindName("SummaryCard");
         var trend = (Border)page.FindName("TrendCard");
         foreach (var theme in new[] { ElementTheme.Light, ElementTheme.Dark })
@@ -93,12 +123,6 @@ internal static class ListeningReportChecks
                 summary.BorderThickness == trend.BorderThickness,
                 $"report summary and trend use the same translucent {theme} card theme");
         }
-        var reportTitle = (TextBlock)page.FindName("ReportTitle");
-        check(reportTitle.FontSize == statisticsTitle.FontSize &&
-            reportTitle.FontWeight.Equals(statisticsTitle.FontWeight) &&
-            reportTitle.TransformToVisual(page).TransformPoint(default) ==
-            statisticsTitle.TransformToVisual(statistics).TransformPoint(default),
-            "report and statistics headings use matching typography and page offsets");
         check(vm.ModeIndex == 0 && vm.Presentation!.Tiles.Length == 12, "statistics entry opens the compiled annual report");
         App.MainWindow.AppWindow.ResizeClient(new((int)(1320 * scale), (int)(640 * scale)));
         await UntilAsync(() => frame.ActualWidth > 1000 && summary.ActualWidth > 960);
@@ -510,9 +534,7 @@ internal static class ListeningReportChecks
             check(decoder.PixelWidth == 1080 && decoder.PixelHeight == 1350, "encoding rounds a subpixel capture to the fixed export size");
         }
 
-        Invoke(FindButton((StatsPage)frame.Content, "Listening reports")!);
-        await UntilAsync(() => frame.Content is ListeningReportPage && vm.Presentation is not null && !vm.IsLoading);
-        page = (ListeningReportPage)frame.Content;
+        page = await OpenReportAsync();
         var pickerStarted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         _picker = async (_, token) =>
         {
@@ -526,6 +548,15 @@ internal static class ListeningReportChecks
         await vm.StopAsync().WaitAsync(TimeSpan.FromSeconds(5));
         check(!vm.IsSaving && !vm.IsPreview && vm.PreviewCover is null && vm.PreviewBackground is null && vm.Presentation is null,
             "shutdown cancels and drains an in-flight save picker and releases the preview");
+
+        async Task<ListeningReportPage> OpenReportAsync()
+        {
+            Invoke(ReportEntry((StatsPage)frame.Content));
+            await UntilAsync(() => frame.Content is ListeningReportPage { IsLoaded: true } report &&
+                Find<BreadcrumbBarItem>(report, item => Equals(item.Content, "Listening reports")) is { ActualWidth: > 0 } &&
+                vm.Presentation is not null && !vm.IsLoading);
+            return (ListeningReportPage)frame.Content;
+        }
 
         async Task<ListeningReportPreviewDialog> OpenPreviewAsync()
         {
@@ -745,6 +776,10 @@ internal static class ListeningReportChecks
     private static Button? FindButton(DependencyObject root, string content) =>
         Find<Button>(root, button => Equals(button.Content, content));
 
+    private static SettingsCard ReportEntry(StatsPage page) =>
+        Find<SettingsCard>(page, card => Equals(card.Header, "Listening reports")) ??
+        throw new InvalidOperationException("Localized report navigation card missing.");
+
     private static T? Find<T>(DependencyObject root, Func<T, bool>? predicate = null) where T : DependencyObject
     {
         if (root is T match && (predicate is null || predicate(match))) return match;
@@ -753,8 +788,8 @@ internal static class ListeningReportChecks
         return null;
     }
 
-    private static void Invoke(Button button)
-        => ((IInvokeProvider)FrameworkElementAutomationPeer.CreatePeerForElement(button).GetPattern(PatternInterface.Invoke)).Invoke();
+    private static void Invoke(FrameworkElement element)
+        => ((IInvokeProvider)FrameworkElementAutomationPeer.CreatePeerForElement(element).GetPattern(PatternInterface.Invoke)).Invoke();
 
     private static async Task UntilAsync(Func<bool> predicate)
     {

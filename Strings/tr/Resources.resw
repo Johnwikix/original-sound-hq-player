@@ -153,6 +153,9 @@
   <data name="Stats.Text" xml:space="preserve">
     <value>İstatistikler</value>
   </data>
+  <data name="StatsTitle" xml:space="preserve">
+    <value>İstatistikler</value>
+  </data>
   <data name="StatsPageTimeRange.Text" xml:space="preserve">
     <value>Zaman aralığı</value>
   </data>
@@ -2988,10 +2991,10 @@ Tüm ayrıntılar için günlüğe bakın.</value></data>
   <data name="MusicSourcesNameRequired" xml:space="preserve">
     <value>Bir kaynak adı girin.</value>
   </data>
-  <data name="ListeningReportEntry.Content" xml:space="preserve">
-    <value>Dinleme raporları</value>
+  <data name="ListeningReportEntry.Description" xml:space="preserve">
+    <value>Aylık ve yıllık dinleme geçmişinizi inceleyin</value>
   </data>
-  <data name="ListeningReportPageTitle.Text" xml:space="preserve">
+  <data name="ListeningReportTitle" xml:space="preserve">
     <value>Dinleme raporları</value>
   </data>
   <data name="ListeningReportAnnual.Content" xml:space="preserve">
@@ -3143,6 +3146,12 @@ Tüm ayrıntılar için günlüğe bakın.</value></data>
   </data>
   <data name="DspEditCorrectionCurve" xml:space="preserve">
     <value>Düzeltme eğrisini düzenle</value>
+  </data>
+  <data name="PlaylistOriginLabelLocal" xml:space="preserve">
+    <value>Yerel</value>
+  </data>
+  <data name="PlaylistOriginLabelRemote" xml:space="preserve">
+    <value>Uzak</value>
   </data>
   <data name="PlaylistOriginLocal" xml:space="preserve">
     <value>Yerel olarak oluşturuldu</value>

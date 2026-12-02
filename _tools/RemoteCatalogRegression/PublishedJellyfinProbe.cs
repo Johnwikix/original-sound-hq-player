@@ -57,7 +57,7 @@ try
         var playlist = (string)SyncResult(providerType, provider, phase, session, key, "Fixture playlist", CancellationToken.None)!;
         phase = "RenamePlaylistAsync";
         SyncResult(providerType, provider, phase, session, key, playlist, "Fixture renamed", CancellationToken.None, false);
-        Log("PASS Jellyfin source-generated create, playlist permission and rename payloads.");
+        Log("PASS Jellyfin private playlist creation, playlist permissions and name-only rename payloads.");
         phase = "DeletePlaylistAsync";
         try
         {
@@ -138,7 +138,7 @@ sealed class FixtureHandler : HttpMessageHandler
             var data = body.RootElement;
             if (path == "/Playlists" && data.GetProperty("Name").GetString() == "Fixture playlist" &&
                 data.GetProperty("UserId").GetString() == User && data.GetProperty("MediaType").GetString() == "Audio" &&
-                data.GetProperty("Ids").GetArrayLength() == 0)
+                data.GetProperty("Ids").GetArrayLength() == 0 && data.GetProperty("IsPublic").ValueKind == JsonValueKind.False)
                 return Reply("{\"Id\":\"" + Playlist + "\"}");
             if (path == "/Playlists/" + Playlist && data.EnumerateObject().Count() == 1 &&
                 data.GetProperty("Name").GetString() == "Fixture renamed")

@@ -4,6 +4,7 @@ using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Navigation;
 using System;
 using WinUIMusicPlayer.Helper;
+using WinUIMusicPlayer.Utils;
 using WinUIMusicPlayer.ViewModel;
 
 namespace WinUIMusicPlayer.View;
@@ -15,6 +16,8 @@ public sealed partial class ListeningReportPage : Page
     internal ListeningReportPreviewDialog? PreviewDialog { get; private set; }
 
     public ListeningReportViewModel ViewModel { get; } = App.Services.GetRequiredService<ListeningReportViewModel>();
+
+    private string[] BreadcrumbItems { get; } = [ToolUtils.GetString("StatsTitle"), ToolUtils.GetString("ListeningReportTitle")];
 
     public ListeningReportPage() => InitializeComponent();
 
@@ -50,7 +53,13 @@ public sealed partial class ListeningReportPage : Page
             if (!ViewModel.IsSaving) dialog.Hide();
             return;
         }
+        // Frame reverses the slide transition recorded when the report was opened.
         if (CanNavigateBack) Frame.GoBack();
+    }
+
+    private void Breadcrumb_ItemClicked(BreadcrumbBar sender, BreadcrumbBarItemClickedEventArgs args)
+    {
+        if (args.Index == 0) NavigateBack();
     }
 
     private void FrameNavigated(object sender, NavigationEventArgs e) => UpdateShellBack();

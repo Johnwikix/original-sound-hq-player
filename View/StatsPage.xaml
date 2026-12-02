@@ -10,6 +10,8 @@
     xmlns:interactivity="using:Microsoft.Xaml.Interactivity"
     xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
     xmlns:statsmodels="using:WinUIMusicPlayer.Model.Stats"
+    xmlns:tool="using:WinUIMusicPlayer.Utils"
+    xmlns:viewControls="using:WinUIMusicPlayer.View.Controls"
     Loaded="StatsPage_Loaded"
     mc:Ignorable="d">
 
@@ -30,34 +32,38 @@
             HorizontalContentAlignment="Stretch"
             VerticalContentAlignment="Stretch"
             IsTabStop="False">
-            <Grid RowDefinitions="Auto,Auto,*">
+            <Grid RowDefinitions="Auto,Auto,Auto,*">
                 <Grid.ChildrenTransitions>
                     <RepositionThemeTransition IsStaggeringEnabled="True" />
                 </Grid.ChildrenTransitions>
 
                 <!--  页面标题  -->
-                <Grid
-                    Grid.Row="0"
+                <BreadcrumbBar
+                    x:Name="StatsTitleBar"
                     Margin="16,10,16,10"
-                    ColumnDefinitions="*,Auto"
-                    ColumnSpacing="12">
-                    <TextBlock
-                        x:Uid="Stats"
-                        VerticalAlignment="Center"
-                        FontSize="28" />
-                    <Button
-                        x:Uid="ListeningReportEntry"
-                        Grid.Column="1"
-                        VerticalAlignment="Center"
-                        AutomationProperties.AutomationId="ListeningReportEntry"
-                        Click="OpenListeningReport_Click"
-                        Style="{StaticResource FluentAccentButtonStyle}" />
-                </Grid>
+                    VerticalAlignment="Center"
+                    ItemsSource="{x:Bind BreadcrumbItems}">
+                    <BreadcrumbBar.Resources>
+                        <x:Double x:Key="BreadcrumbBarItemThemeFontSize">28</x:Double>
+                    </BreadcrumbBar.Resources>
+                </BreadcrumbBar>
+
+                <viewControls:NavigationSettingsCard
+                    x:Uid="ListeningReportEntry"
+                    Grid.Row="1"
+                    Margin="16,16,16,4"
+                    AutomationProperties.AutomationId="ListeningReportEntry"
+                    Invoked="OpenListeningReport"
+                    Header="{x:Bind tool:ToolUtils.GetString('ListeningReportTitle')}">
+                    <viewControls:NavigationSettingsCard.HeaderIcon>
+                        <FontIcon Glyph="&#xE9F9;" />
+                    </viewControls:NavigationSettingsCard.HeaderIcon>
+                </viewControls:NavigationSettingsCard>
 
                 <!--  时间范围选择  -->
                 <controls:SettingsExpander
-                    Grid.Row="1"
-                    Margin="16,16,16,0"
+                    Grid.Row="2"
+                    Margin="16,0,16,0"
                     IsExpanded="{x:Bind ViewModel.IsCustomRangeSelected, Mode=OneWay}">
                     <controls:SettingsExpander.HeaderIcon>
                         <FontIcon FontFamily="{ThemeResource SymbolThemeFontFamily}" Glyph="&#xE9D9;" />
@@ -106,7 +112,7 @@
                 <!--  结果展示  -->
                 <ScrollViewer
                     x:Name="StatsScroll"
-                    Grid.Row="2"
+                    Grid.Row="3"
                     Padding="16,0,16,0">
                     <Grid RowDefinitions="Auto,Auto,Auto,Auto,Auto">
 

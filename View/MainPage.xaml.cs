@@ -189,6 +189,12 @@ namespace WinUIMusicPlayer.View
             }
 
             if (targetType is not null) PrepareForBrowseNavigation();
+            if (targetType == typeof(StatsPage) && MainFrame.Content is ListeningReportPage report && report.CanNavigateBack)
+            {
+                report.NavigateBack();
+                return;
+            }
+
             if (targetType is not null && MainFrame.Content?.GetType() != targetType)
             {
                 NavigateTo(targetType, null, new EntranceNavigationTransitionInfo());

@@ -40,8 +40,16 @@
                 </VisualState>
             </VisualStateGroup>
         </VisualStateManager.VisualStateGroups>
-        <TextBlock x:Name="ReportTitle" x:Uid="ListeningReportPageTitle" Margin="16,10,16,10"
-                   VerticalAlignment="Center" FontSize="28" />
+        <BreadcrumbBar
+            x:Name="ReportTitle"
+            Margin="16,10,16,10"
+            VerticalAlignment="Center"
+            ItemClicked="Breadcrumb_ItemClicked"
+            ItemsSource="{x:Bind BreadcrumbItems}">
+            <BreadcrumbBar.Resources>
+                <x:Double x:Key="BreadcrumbBarItemThemeFontSize">28</x:Double>
+            </BreadcrumbBar.Resources>
+        </BreadcrumbBar>
 
         <ScrollViewer x:Name="ReportScroll" Grid.Row="1" Padding="16,0" HorizontalScrollMode="Disabled">
             <StackPanel Padding="0,0,0,20" Spacing="8">
