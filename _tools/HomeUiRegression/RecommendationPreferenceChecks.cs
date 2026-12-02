@@ -3,12 +3,135 @@ using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using SQLite;
 using WinUIMusicPlayer.Services;
+using WinUIMusicPlayer.Services.Recommendations;
 using WinUIMusicPlayer.ViewModel;
 using WinUIMusicPlayer.View;
 using WinUIMusicPlayer.View.Controls;
 
 internal sealed partial class RegressionApplication
 {
+    private async Task CheckDeferredHistoryAsync(HomeViewModel home, MusicDatabaseService data, SQLiteAsyncConnection database,
+        PlaybackStatsService statistics, FixtureEnrichment analysis, DispatcherQueue dispatcher)
+    {
+        const int musicId = 1;
+        var insertedPlays = new List<long>();
+        int historyReads = 0;
+        int failNextHistoryRead = 0;
+        var originalTracer = database.Tracer;
+        bool originalTrace = database.Trace;
+        database.Tracer = sql =>
+        {
+            if (originalTrace) originalTracer?.Invoke(sql);
+            if (!sql.Contains(HomeListeningQuery.AggregateSql, StringComparison.Ordinal)) return;
+            Interlocked.Increment(ref historyReads);
+            if (Interlocked.Exchange(ref failNextHistoryRead, 0) != 0) throw new IOException("fixture history read failure");
+        };
+        database.Trace = true;
+
+        int Reads() => Volatile.Read(ref historyReads);
+        int Listens() => analysis.LastHistory.Single(row => row.MusicId == musicId).Count;
+        Task WaitForRefreshAsync() => Wait(() => !Field<bool>(home, "_running"));
+        async Task AddPlayAsync()
+        {
+            long ticks = DateTime.UtcNow.AddHours(-1).Ticks;
+            await database.ExecuteAsync("INSERT INTO PlaybackHistory VALUES (?, ?, 100000, 90000)", musicId, ticks);
+            insertedPlays.Add(ticks);
+            statistics.Notify();
+            await Wait(() => Field<bool>(home, "_deferredRefresh"));
+        }
+
+        async Task ReenterAsync()
+        {
+            home.Deactivate();
+            home.Activate(dispatcher);
+            await WaitForRefreshAsync();
+        }
+
+        try
+        {
+            await WaitForRefreshAsync();
+            home.RefreshCommand.Execute(null);
+            await WaitForRefreshAsync();
+            Check(Field<DateTime>(home, "_historyDay") == DateTime.UtcNow.Date && Listens() > 0,
+                "deferred history checks start with a populated same-day SQLite history cache");
+
+            foreach (bool beforePlaylistRead in new[] { true, false })
+            {
+                int beforeReads = Reads(), beforeScores = analysis.ScoreRequests, beforeListens = Listens();
+                int beforeDatabaseWaits = data.QueriesStarted;
+                var gate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+                if (beforePlaylistRead) data.WhenInitialized = gate.Task;
+                else analysis.ScoreGate = gate.Task;
+                try
+                {
+                    home.RefreshCommand.Execute(null);
+                    await Wait(() => beforePlaylistRead ? data.QueriesStarted > beforeDatabaseWaits : analysis.ScoreRequests > beforeScores);
+                    await AddPlayAsync();
+                }
+                finally
+                {
+                    data.WhenInitialized = Task.CompletedTask;
+                    analysis.ScoreGate = Task.CompletedTask;
+                    gate.TrySetResult();
+                }
+
+                await WaitForRefreshAsync();
+                string phase = beforePlaylistRead ? "before playlist lookup completes" : "during scoring";
+                Check(Reads() == beforeReads && analysis.ScoreRequests == beforeScores + 1 && Listens() == beforeListens
+                    && Field<bool>(home, "_deferredRefresh"),
+                    $"history changes {phase} stay deferred (history reads +{Reads() - beforeReads}, scores +{analysis.ScoreRequests - beforeScores}, plays {beforeListens} to {Listens()})");
+                await ReenterAsync();
+                Check(Reads() == beforeReads + 1 && analysis.ScoreRequests == beforeScores + 2 && Listens() == beforeListens + 1
+                    && !Field<bool>(home, "_deferredRefresh"), $"reentering reads and applies the history change received {phase}");
+            }
+
+            int failedReads = Reads(), failedScores = analysis.ScoreRequests, failedListens = Listens();
+            var displayed = home.Songs;
+            await AddPlayAsync();
+            Interlocked.Exchange(ref failNextHistoryRead, 1);
+            home.RefreshCommand.Execute(null);
+            await WaitForRefreshAsync();
+            Check(Reads() == failedReads + 1 && analysis.ScoreRequests == failedScores && home.ErrorMessage.Length > 0
+                && ReferenceEquals(displayed, home.Songs), "a failed history read preserves the published recommendations");
+            await ReenterAsync();
+            Check(Reads() == failedReads + 2 && analysis.ScoreRequests == failedScores + 1
+                && Listens() == failedListens + 1 && home.ErrorMessage.Length == 0,
+                "reentering after a failed refresh still reads and applies the pending history");
+
+            int canceledReads = Reads(), canceledScores = analysis.ScoreRequests, canceledListens = Listens();
+            displayed = home.Songs;
+            await AddPlayAsync();
+            var cancelGate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            analysis.ScoreGate = cancelGate.Task;
+            try
+            {
+                home.RefreshCommand.Execute(null);
+                await Wait(() => analysis.ScoreRequests > canceledScores);
+                home.Deactivate();
+                await WaitForRefreshAsync();
+            }
+            finally
+            {
+                analysis.ScoreGate = Task.CompletedTask;
+                cancelGate.TrySetResult();
+            }
+            Check(Reads() == canceledReads + 1 && ReferenceEquals(displayed, home.Songs),
+                "leaving during scoring rejects recommendations from the canceled refresh");
+            home.Activate(dispatcher);
+            await WaitForRefreshAsync();
+            Check(Reads() == canceledReads + 2 && analysis.ScoreRequests == canceledScores + 2 && Listens() == canceledListens + 1,
+                "reentering after cancellation still applies history from a fresh query");
+        }
+        finally
+        {
+            database.Trace = originalTrace;
+            database.Tracer = originalTracer;
+            foreach (long start in insertedPlays)
+                await database.ExecuteAsync("DELETE FROM PlaybackHistory WHERE MusicId = ? AND StartedAt = ?", musicId, start);
+            if (insertedPlays.Count > 0) statistics.Notify();
+        }
+    }
+
     private async Task CheckRecommendationPreferencesAsync(HomeViewModel home, MusicDatabaseService data,
         SQLiteAsyncConnection database, FixtureEnrichment analysis, HomePage page)
     {

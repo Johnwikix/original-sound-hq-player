@@ -793,28 +793,8 @@ internal sealed partial class RegressionApplication : Application, IXamlMetadata
             await Capture(page, "home-shelves.png");
             ((ScrollViewer)page.FindName("ContentScroll")).ChangeView(null, 0, null, true);
             var queueBefore = app.SequentialPlayingList;
-            await Wait(() => !Field<bool>(home, "_running"));
-            int scoresBeforeRefresh = analysis.ScoreRequests;
-            int readsDuringScoring;
-            var scoreGate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-            analysis.ScoreGate = scoreGate.Task;
-            try
-            {
-                home.RefreshCommand.Execute(null);
-                await Wait(() => analysis.ScoreRequests > scoresBeforeRefresh);
-                readsDuringScoring = data.QueriesStarted;
-                statistics.Notify();
-                await Wait(() => Field<bool>(home, "_deferredRefresh"));
-            }
-            finally
-            {
-                analysis.ScoreGate = Task.CompletedTask;
-                scoreGate.TrySetResult();
-            }
-            await Wait(() => !Field<bool>(home, "_running"));
-            Check(!ReferenceEquals(initialSongs, home.Songs) && analysis.ScoreRequests == scoresBeforeRefresh + 1
-                && data.QueriesStarted == readsDuringScoring && Field<bool>(home, "_deferredRefresh"),
-                "the in-flight refresh publishes once and defers the listening update to the next visit");
+            await CheckDeferredHistoryAsync(home, data, database, statistics, analysis, page.DispatcherQueue);
+            Check(!ReferenceEquals(initialSongs, home.Songs), "explicit refresh still publishes a new recommendation batch");
             Check(ReferenceEquals(queueBefore, app.SequentialPlayingList), "refresh does not rewrite an already selected playback queue");
             var collage = (Grid)carousel.FindName("ThumbnailGrid");
             Check(Grid.GetColumn(collage) == 1 && Grid.GetColumnSpan((ContentPresenter)carousel.FindName("PrimaryThumbnail")) == 2
