@@ -11,6 +11,7 @@ namespace WinUIMusicPlayer
 {
     public static class App
     {
+        public static Window? MainWindow { get; set; }
         public static IServiceProvider Services { get; set; } = null!;
         public static Microsoft.Extensions.Logging.ILogger<T> GetLogger<T>() => Microsoft.Extensions.Logging.Abstractions.NullLogger<T>.Instance;
     }
