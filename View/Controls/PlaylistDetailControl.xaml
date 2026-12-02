@@ -71,31 +71,22 @@
                 </Grid>
             </Border>
             <Grid Grid.Column="1" Width="Auto" RowDefinitions="Auto,*,*,Auto">
-                <Grid Grid.Row="0" Margin="20,0,10,0" ColumnDefinitions="Auto,*" ColumnSpacing="8">
-                    <FontIcon
-                        VerticalAlignment="Center"
-                        AutomationProperties.AccessibilityView="Raw"
-                        FontFamily="{ThemeResource SymbolThemeFontFamily}"
-                        FontSize="16"
-                        Foreground="{ThemeResource TextFillColorSecondaryBrush}"
-                        Glyph="{x:Bind tools:PlaylistPresentation.OriginGlyph(ViewModel.DisplayedPlayList.CreationOrigin), Mode=OneWay}"
-                        ToolTipService.ToolTip="{x:Bind tools:PlaylistPresentation.OriginText(ViewModel.DisplayedPlayList.CreationOrigin), Mode=OneWay}" />
-                    <localControls:AutoScrollView
-                        Grid.Column="1"
-                        IsPlaying="False"
-                        PointerCanceled="AutoScrollHover_PointerCanceled"
-                        PointerEntered="AutoScrollHover_PointerEntered"
-                        PointerExited="AutoScrollHover_PointerExited">
-                        <TextBlock
-                            x:Name="TitleTextBlock"
-                            AutomationProperties.Name="{x:Bind tools:PlaylistPresentation.AccessibleName(ViewModel.DisplayedPlayList.Name, ViewModel.DisplayedPlayList.CreationOrigin), Mode=OneWay}"
-                            FontSize="30"
-                            FontWeight="Bold"
-                            IsTextSelectionEnabled="True"
-                            Text="{x:Bind ViewModel.DisplayedPlayList.Name, Mode=OneWay}"
-                            TextTrimming="CharacterEllipsis" />
-                    </localControls:AutoScrollView>
-                </Grid>
+                <localControls:AutoScrollView
+                    Grid.Row="0"
+                    Margin="20,0,10,0"
+                    IsPlaying="False"
+                    PointerCanceled="AutoScrollHover_PointerCanceled"
+                    PointerEntered="AutoScrollHover_PointerEntered"
+                    PointerExited="AutoScrollHover_PointerExited">
+                    <TextBlock
+                        x:Name="TitleTextBlock"
+                        AutomationProperties.Name="{x:Bind tools:PlaylistPresentation.AccessibleName(ViewModel.DisplayedPlayList.Name, ViewModel.DisplayedPlayList.CreationOrigin), Mode=OneWay}"
+                        FontSize="30"
+                        FontWeight="Bold"
+                        IsTextSelectionEnabled="True"
+                        Text="{x:Bind ViewModel.DisplayedPlayList.Name, Mode=OneWay}"
+                        TextTrimming="CharacterEllipsis" />
+                </localControls:AutoScrollView>
                 <localControls:AutoScrollView
                     Grid.Row="1"
                     Margin="20,0,10,0"
@@ -111,16 +102,26 @@
                         Text="{x:Bind ViewModel.SecondTitle, Mode=OneWay}"
                         TextTrimming="CharacterEllipsis" />
                 </localControls:AutoScrollView>
-                <TextBlock
-                    x:Name="ThirdTitleTextBlock"
+                <StackPanel
                     Grid.Row="2"
                     Margin="20,0,10,0"
+                    HorizontalAlignment="Left"
                     VerticalAlignment="Center"
-                    FontSize="14"
-                    Foreground="{ThemeResource TextFillColorSecondaryBrush}"
-                    IsTextSelectionEnabled="True"
-                    Text="{x:Bind ViewModel.ThirdTitle, Mode=OneWay}"
-                    TextTrimming="CharacterEllipsis" />
+                    Orientation="Horizontal"
+                    Spacing="6"
+                    ToolTipService.ToolTip="{x:Bind tools:PlaylistPresentation.OriginText(ViewModel.DisplayedPlayList.CreationOrigin), Mode=OneWay}">
+                    <FontIcon
+                        VerticalAlignment="Center"
+                        AutomationProperties.AccessibilityView="Raw"
+                        FontFamily="{ThemeResource SymbolThemeFontFamily}"
+                        FontSize="16"
+                        Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                        Glyph="{x:Bind tools:PlaylistPresentation.OriginGlyph(ViewModel.DisplayedPlayList.CreationOrigin), Mode=OneWay}" />
+                    <TextBlock
+                        VerticalAlignment="Center"
+                        Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                        Text="{x:Bind tools:PlaylistPresentation.OriginLabel(ViewModel.DisplayedPlayList.CreationOrigin), Mode=OneWay}" />
+                </StackPanel>
                 <Grid
                     Grid.Row="3"
                     Margin="10,0,10,0"

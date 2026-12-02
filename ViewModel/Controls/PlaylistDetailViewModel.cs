@@ -41,7 +41,6 @@ namespace WinUIMusicPlayer.ViewModel.Controls
         /// <summary>保留详情正在展示的歌单，直到关闭动画结束；名称由编译绑定直接跟踪。</summary>
         public PlayList? DisplayedPlayList { get; private set => SetProperty(ref field, value); }
         public string SecondTitle { get; set => SetProperty(ref field, value); } = string.Empty;
-        public string ThirdTitle { get; set => SetProperty(ref field, value); } = string.Empty;
         public string CoverGlyph { get; set => SetProperty(ref field, value); } = "\uE93C";
         public CornerRadius CoverCornerRadius { get; set => SetProperty(ref field, value); } = new CornerRadius(5);
         public bool IsClosingForTransition { get; set; }
@@ -163,14 +162,12 @@ namespace WinUIMusicPlayer.ViewModel.Controls
                     break;
                 }
                 CoverSource = cover;
-                ThirdTitle = ToolUtils.GetString("Playlist");
                 RefreshTitlesOnly();
             }
             else
             {
                 CoverSource = null;
                 SecondTitle = string.Empty;
-                ThirdTitle = string.Empty;
             }
 
             if (!ReferenceEquals(Songs, AppViewModel.PlayListSongs))

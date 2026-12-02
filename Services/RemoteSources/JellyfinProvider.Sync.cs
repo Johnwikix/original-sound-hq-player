@@ -91,7 +91,7 @@ internal sealed partial class JellyfinProvider
         return await RemoteSyncHttp.ExecuteAsync(async dispatched =>
         {
             var wire = JellyfinJsonContext.Default;
-            using var request = SyncBodyRequest(session, "Playlists", new JellyfinSyncCreatePlaylist(name, session.AccountId, "Audio", []),
+            using var request = SyncBodyRequest(session, "Playlists", new JellyfinSyncCreatePlaylist(name, session.AccountId, "Audio", [], IsPublic: false),
                 wire.JellyfinSyncCreatePlaylist);
             var result = await http.ReadJsonAsync(request, wire.JellyfinSyncId, token, dispatched).ConfigureAwait(false);
             return JellyfinId(result.Id ?? "");
@@ -328,5 +328,5 @@ internal sealed record JellyfinSyncItem(string? Id, string? Name, string? Type, 
 internal sealed record JellyfinSyncUserData(DateTimeOffset? LastPlayedDate);
 internal sealed record JellyfinSyncPlaylistDetails(bool? OpenAccess, JellyfinSyncShare[]? Shares, string[]? ItemIds);
 internal sealed record JellyfinSyncShare(string? UserId, bool? CanEdit);
-internal sealed record JellyfinSyncCreatePlaylist(string Name, string UserId, string MediaType, string[] Ids);
+internal sealed record JellyfinSyncCreatePlaylist(string Name, string UserId, string MediaType, string[] Ids, bool IsPublic);
 internal sealed record JellyfinSyncRenamePlaylist(string Name);

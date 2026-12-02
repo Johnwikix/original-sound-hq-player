@@ -1,9 +1,11 @@
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Media.Animation;
 using Microsoft.UI.Xaml.Navigation;
 using System;
 using System.Globalization;
+using WinUIMusicPlayer.Utils;
 using WinUIMusicPlayer.ViewModel;
 
 namespace WinUIMusicPlayer.View
@@ -14,6 +16,7 @@ namespace WinUIMusicPlayer.View
     public sealed partial class StatsPage : Page
     {
         public StatsViewModel ViewModel { get; }
+        private string[] BreadcrumbItems { get; } = [ToolUtils.GetString("StatsTitle")];
         private bool _restoreReportScroll;
 
         public StatsPage()
@@ -31,10 +34,12 @@ namespace WinUIMusicPlayer.View
             ViewModel.OnPageActive();
         }
 
-        private void OpenListeningReport_Click(object sender, RoutedEventArgs e)
+        private void OpenListeningReport(object? sender, EventArgs e)
         {
+            if (Frame?.Content != this) return;
             ViewModel.ReportReturnOffset = StatsScroll.VerticalOffset;
-            Frame.Navigate(typeof(ListeningReportPage));
+            Frame.Navigate(typeof(ListeningReportPage), null,
+                new SlideNavigationTransitionInfo { Effect = SlideNavigationTransitionEffect.FromRight });
         }
 
         protected override void OnNavigatedFrom(NavigationEventArgs e)

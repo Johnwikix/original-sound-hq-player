@@ -153,6 +153,9 @@
   <data name="Stats.Text" xml:space="preserve">
     <value>Статистика</value>
   </data>
+  <data name="StatsTitle" xml:space="preserve">
+    <value>Статистика</value>
+  </data>
   <data name="StatsPageTimeRange.Text" xml:space="preserve">
     <value>Временной диапазон</value>
   </data>
@@ -2988,10 +2991,10 @@ SHA-256: {5}
   <data name="MusicSourcesNameRequired" xml:space="preserve">
     <value>Введите название источника.</value>
   </data>
-  <data name="ListeningReportEntry.Content" xml:space="preserve">
-    <value>Отчёты о прослушивании</value>
+  <data name="ListeningReportEntry.Description" xml:space="preserve">
+    <value>История прослушивания по месяцам и годам</value>
   </data>
-  <data name="ListeningReportPageTitle.Text" xml:space="preserve">
+  <data name="ListeningReportTitle" xml:space="preserve">
     <value>Отчёты о прослушивании</value>
   </data>
   <data name="ListeningReportAnnual.Content" xml:space="preserve">
@@ -3143,6 +3146,12 @@ SHA-256: {5}
   </data>
   <data name="DspEditCorrectionCurve" xml:space="preserve">
     <value>Изменить кривую коррекции</value>
+  </data>
+  <data name="PlaylistOriginLabelLocal" xml:space="preserve">
+    <value>Локальный</value>
+  </data>
+  <data name="PlaylistOriginLabelRemote" xml:space="preserve">
+    <value>Удалённый</value>
   </data>
   <data name="PlaylistOriginLocal" xml:space="preserve">
     <value>Создано локально</value>

@@ -68,6 +68,8 @@ internal static class JellyfinSyncChecks
                 Check(root.GetProperty("Name").GetString() == "Created" && root.GetProperty("UserId").GetString() == user &&
                     root.GetProperty("MediaType").GetString() == "Audio" && root.GetProperty("Ids").GetArrayLength() == 0,
                     "Jellyfin create playlist wire");
+                Check(root.TryGetProperty("IsPublic", out var visibility) && visibility.ValueKind == JsonValueKind.False,
+                    "Jellyfin creates a private playlist");
                 return Json($$"""{"Id":"{{owned}}"}""");
             }
             if (path == $"Playlists/{editable}")

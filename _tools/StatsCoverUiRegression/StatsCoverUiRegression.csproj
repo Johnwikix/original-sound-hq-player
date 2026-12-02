@@ -27,6 +27,7 @@
     <Compile Include="$(StatsViewModelSource)" Link="StatsViewModel.cs" />
     <Compile Include="../../Model/Stats/*.cs;../../Services/PlaybackStatsService.cs;../../Services/ShutdownCoordinator.cs;../../Services/AppLifecycle.cs" />
     <Compile Include="../../Behaviors/AlbumCoverBehavior.cs;../../Utils/CoverLoadQueue.cs;../../View/StatsPage.xaml.cs;../../Controls/Charts/HourlyBarChartControl.xaml.cs" />
+    <Compile Include="../../View/Controls/NavigationSettingsCard.cs" />
     <Page Include="../../View/StatsPage.xaml" Link="View/StatsPage.xaml" />
     <ProjectReference Include="../../External/AnimatedWin2dControls/AnimatedWin2dControls/AnimatedWin2dControls.csproj" />
     <Compile Include="../../Helper/ContentDialogLayout.cs;../../Services/ListeningReport*.cs;../../ViewModel/ListeningReport*.cs;../../View/ListeningReportPage.xaml.cs;../../View/ListeningReportPreviewDialog.xaml.cs" />

@@ -153,6 +153,9 @@
   <data name="Stats.Text" xml:space="preserve">
     <value>统计</value>
   </data>
+  <data name="StatsTitle" xml:space="preserve">
+    <value>统计</value>
+  </data>
   <data name="StatsPageTimeRange.Text" xml:space="preserve">
     <value>时间范围</value>
   </data>
@@ -2987,10 +2990,10 @@ SHA-256：{5}
   <data name="MusicSourcesNameRequired" xml:space="preserve">
     <value>请输入来源名称。</value>
   </data>
-  <data name="ListeningReportEntry.Content" xml:space="preserve">
-    <value>听歌报告</value>
+  <data name="ListeningReportEntry.Description" xml:space="preserve">
+    <value>回顾每月和每年的听歌记录</value>
   </data>
-  <data name="ListeningReportPageTitle.Text" xml:space="preserve">
+  <data name="ListeningReportTitle" xml:space="preserve">
     <value>听歌报告</value>
   </data>
   <data name="ListeningReportAnnual.Content" xml:space="preserve">
@@ -3142,6 +3145,12 @@ SHA-256：{5}
   </data>
   <data name="DspEditCorrectionCurve" xml:space="preserve">
     <value>编辑校正曲线</value>
+  </data>
+  <data name="PlaylistOriginLabelLocal" xml:space="preserve">
+    <value>本地</value>
+  </data>
+  <data name="PlaylistOriginLabelRemote" xml:space="preserve">
+    <value>远程</value>
   </data>
   <data name="PlaylistOriginLocal" xml:space="preserve">
     <value>本地创建</value>
