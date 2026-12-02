@@ -516,6 +516,8 @@ internal static class ManualRemoteSyncChecks
                 string shares = list.ReadOnly ? $$"""[{"UserId":{{Quote(account)}},"CanEdit":false}]""" : "[]";
                 return Json($$"""{"OpenAccess":false,"Shares":{{shares}},"ItemIds":[{{string.Join(',', list.Tracks.Select(Quote))}}]}""");
             }
+            if (parts is ["Playlists", var sharedPlaylist, "Users"])
+                return Playlists[sharedPlaylist].ReadOnly ? new(System.Net.HttpStatusCode.Forbidden) : Json("[]");
             if (parts is ["Playlists", var entries, "Items"])
                 return Json(JellyfinPage(Playlists[entries].Tracks.Select((id, index) => JellyfinTrack(id, index))));
             return path switch

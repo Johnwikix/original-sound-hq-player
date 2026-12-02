@@ -29,6 +29,8 @@ internal sealed class FolderTreeMotion : IDisposable
     private ScrollViewer? _scroll;
     private DispatcherQueueTimer? _timer;
     private FolderTreeAnimations? _animations;
+    private bool _settingsSubscribed;
+    private bool _disposed;
     private bool _animating;
     private bool _layoutPending;
     private bool _suppressUntilLayout;
@@ -47,34 +49,48 @@ internal sealed class FolderTreeMotion : IDisposable
         try
         {
             _animations = new(ElementCompositionPreview.GetElementVisual(list).Compositor);
+            _list = list;
+            _overlay = overlay;
+            _timer = list.DispatcherQueue.CreateTimer();
+            _timer.IsRepeating = false;
+            _timer.Tick += OnMotionFinished;
+            _settings.AnimationsEnabledChanged += OnAnimationsEnabledChanged;
+            _settingsSubscribed = true;
+            list.ContainerContentChanging += OnContainerContentChanging;
+            list.Loaded += OnLoaded;
+            list.SizeChanged += OnSizeChanged;
+            if (list.IsLoaded) ConnectScrollViewer();
         }
         catch (Exception ex)
         {
-            // 动画不可用时，ListView 仍可自行处理全部集合变更。
-            _source.CollectionChanged -= OnCollectionChanged;
-            App.GetLogger<FolderTreeMotion>().LogWarning(ex, "目录行动画初始化失败，已关闭本次视图的增删动画");
-            return;
+            DisableMotion(ex);
         }
-        _list = list;
-        _overlay = overlay;
-        _timer = list.DispatcherQueue.CreateTimer();
-        _timer.IsRepeating = false;
-        _timer.Tick += OnMotionFinished;
-        _settings.AnimationsEnabledChanged += OnAnimationsEnabledChanged;
-        list.ContainerContentChanging += OnContainerContentChanging;
-        list.Loaded += OnLoaded;
-        list.SizeChanged += OnSizeChanged;
-        if (list.IsLoaded) ConnectScrollViewer();
     }
 
-    private void OnLoaded(object sender, RoutedEventArgs args) => ConnectScrollViewer();
+    private void OnLoaded(object sender, RoutedEventArgs args)
+    {
+        try
+        {
+            ConnectScrollViewer();
+        }
+        catch (Exception ex)
+        {
+            DisableMotion(ex);
+        }
+    }
+
+    private void DisableMotion(Exception exception)
+    {
+        Dispose();
+        App.GetLogger<FolderTreeMotion>().LogWarning(exception, "目录行动画初始化失败，已关闭本次视图的增删动画");
+    }
 
     private void OnAnimationsEnabledChanged(UISettings sender, object args)
         => _list?.DispatcherQueue.TryEnqueue(ApplyAnimationSetting);
 
     private void ApplyAnimationSetting()
     {
-        if (!_settings.AnimationsEnabled) FinishMotion();
+        if (!_disposed && !_settings.AnimationsEnabled) FinishMotion();
     }
 
     private void OnSizeChanged(object sender, SizeChangedEventArgs args)
@@ -340,29 +356,46 @@ internal sealed class FolderTreeMotion : IDisposable
     /// <summary>取消动画并解除数据源、容器、滚动和计时器订阅。</summary>
     public void Dispose()
     {
-        _source.CollectionChanged -= OnCollectionChanged;
-        _settings.AnimationsEnabledChanged -= OnAnimationsEnabledChanged;
-        FinishMotion();
-        if (_list is not null)
+        if (_disposed) return;
+        _disposed = true;
+
+        Release(() => _source.CollectionChanged -= OnCollectionChanged);
+        if (_settingsSubscribed)
         {
-            _list.ContainerContentChanging -= OnContainerContentChanging;
-            _list.Loaded -= OnLoaded;
-            _list.SizeChanged -= OnSizeChanged;
-            _list = null;
+            Release(() => _settings.AnimationsEnabledChanged -= OnAnimationsEnabledChanged);
+            _settingsSubscribed = false;
         }
-        if (_scroll is not null)
+        if (_list is { } list)
         {
-            _scroll.ViewChanging -= OnViewChanging;
-            _scroll = null;
+            Release(() => list.ContainerContentChanging -= OnContainerContentChanging);
+            Release(() => list.Loaded -= OnLoaded);
+            Release(() => list.SizeChanged -= OnSizeChanged);
         }
-        if (_timer is not null)
-        {
-            _timer.Tick -= OnMotionFinished;
-            _timer = null;
-        }
+        if (_scroll is { } scroll) Release(() => scroll.ViewChanging -= OnViewChanging);
+        if (_timer is { } timer) Release(() => timer.Tick -= OnMotionFinished);
+        Release(FinishMotion);
+        if (_animations is { } animations) Release(animations.Dispose);
+
         _rows.Clear();
+        _departing.Clear();
+        _added.Clear();
+        _snapshot.Clear();
+        _list = null;
+        _scroll = null;
+        _timer = null;
         _overlay = null;
-        _animations?.Dispose();
         _animations = null;
+    }
+
+    private static void Release(Action cleanup)
+    {
+        try
+        {
+            cleanup();
+        }
+        catch (Exception ex)
+        {
+            App.GetLogger<FolderTreeMotion>().LogWarning(ex, "释放目录行动画资源失败");
+        }
     }
 }

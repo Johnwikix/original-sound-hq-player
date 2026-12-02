@@ -1,3 +1,11 @@
+## 2026-12-03 修复曲库交互、统计和歌单共享的边界情况
+
+- `CoverGridItemHover`、`PlayListPage` 在容器回收时重置悬停效果和歌单快捷操作。
+- `FolderBrowsePage`、`FolderTreeMotion` 在页面或动效初始化失败时撤销订阅并释放动效资源。
+- `TrackBadges` 提高浅色和深色主题下音质徽标的文字对比度。
+- `StatsViewModel` 按公历日期读取年度热图，切换统计范围时复用未变化的网格和月标签。`PlaybackStatsService` 在新增播放记录入库后通知刷新。
+- `JellyfinProvider.Sync` 保留歌单所有者的改名和删除权限，覆盖所有者同时出现在共享名单的情况。
+
 ## 2026-12-02 优化任务栏设备选择与曲库页面反馈
 
 - `DesktopLyricsWindow`、`OutputDeviceControl` 的任务栏设备选择面板按内容调整宽度。设备名称保持单行，超出可视宽度时可横向滚动。

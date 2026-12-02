@@ -409,6 +409,41 @@ static async Task RunAsync()
     Check(stats.TracksPlayedCount == 1001, "Late inactive result must not overwrite displayed state.");
     Console.WriteLine("PASS: production StatsViewModel immediate activation/range/update/retry, latest range, stale suppression, heatmap reuse, reentry, actual shutdown drain and UI notifications.");
 
+    var heatmapService = new PlaybackStatsService();
+    var heatmapStats = new WinUIMusicPlayer.ViewModel.StatsViewModel(new(), heatmapService,
+        Microsoft.Extensions.Logging.Abstractions.NullLogger<WinUIMusicPlayer.ViewModel.StatsViewModel>.Instance, shutdown)
+    {
+        SelectedTimeRangeIndex = (int)WinUIMusicPlayer.ViewModel.StatsRange.PastYear
+    };
+    DateTime recentDay = DateTime.Today.AddDays(-1);
+    var reusedCounts = new Dictionary<DateTime, int> { [recentDay] = 1, [recentDay.AddDays(-1)] = 4 };
+    heatmapStats.OnPageActive();
+    heatmapService.Queries[0].SetResult(new() { DailyCounts = reusedCounts });
+    while (heatmapStats.IsLoading) await Task.Yield();
+    var oldHeatmap = heatmapStats.HeatmapData;
+
+    reusedCounts[recentDay] = 2;
+    heatmapService.Notify();
+    while (heatmapService.Queries.Count < 2) await Task.Yield();
+    heatmapService.Queries[1].SetResult(new() { DailyCounts = reusedCounts });
+    while (heatmapStats.IsLoading) await Task.Yield();
+    var updatedHeatmap = heatmapStats.HeatmapData;
+    Check(!ReferenceEquals(oldHeatmap, updatedHeatmap) && updatedHeatmap?.Single(node => node.Date == recentDay).PlayCount == 2,
+        "Changed counts in a reused query dictionary must update the heatmap even with the same date range, peak and active days.");
+
+    heatmapService.Notify();
+    while (heatmapService.Queries.Count < 3) await Task.Yield();
+    reusedCounts[recentDay] = 3;
+    heatmapStats.SelectedTimeRangeIndex = (int)WinUIMusicPlayer.ViewModel.StatsRange.AllTime;
+    heatmapService.Queries[2].SetResult(new() { DailyCounts = reusedCounts });
+    while (heatmapService.Queries.Count < 4) await Task.Yield();
+    Check(ReferenceEquals(updatedHeatmap, heatmapStats.HeatmapData), "A canceled query must not replace the published heatmap.");
+    heatmapService.Queries[3].SetException(new IOException("heatmap read failure"));
+    while (heatmapStats.IsLoading) await Task.Yield();
+    Check(ReferenceEquals(updatedHeatmap, heatmapStats.HeatmapData), "A failed query must preserve the last published heatmap.");
+    await heatmapStats.StopAsync();
+    Console.WriteLine("PASS: changed daily values in a reused query dictionary and failed stats refresh preserve correct heatmap state.");
+
     var library = new AppState();
     library.Browse.SelectedSortOption = new() { Tag = "A-Z" };
     library.Library.Replace([new(1, "b.flac") { Title = "needle" }, new(2, "a.flac") { Title = "A" }]);

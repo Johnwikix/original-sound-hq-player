@@ -1,6 +1,5 @@
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
-using Microsoft.UI.Input;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Automation.Peers;
@@ -24,8 +23,8 @@ namespace WinUIMusicPlayer.View
     public sealed partial class PlayListPage : Page, INavigatable
     {
         private readonly ConnectedAnimationScope _coverAnimation;
+        private readonly CoverGridItemHover.Tracker _hover;
         public PlayListViewModel ViewModel { get; }
-        private readonly HashSet<Grid> _hoveredPlaylistCards = [];
         private Grid? _focusedPlaylistCard;
         private Grid? _playlistMenuCard;
         private bool _isCurrent;
@@ -38,6 +37,7 @@ namespace WinUIMusicPlayer.View
             ViewModel = App.Services.GetRequiredService<PlayListViewModel>();
             this.InitializeComponent();
             _coverAnimation = new ConnectedAnimationScope(this, "PlaylistCover");
+            _hover = CoverGridItemHover.For(PlayListGridView);
             DataContext = this;
             NavigationCacheMode = NavigationCacheMode.Enabled;
             Loaded += OnLoaded;
@@ -53,6 +53,8 @@ namespace WinUIMusicPlayer.View
             PlayListGridView.SelectionChanged += PlayListGridView_SelectionChanged;
             PlayListGridView.GotFocus += PlayListGridView_FocusChanged;
             PlayListGridView.LostFocus += PlayListGridView_FocusChanged;
+            _hover.HoverChanged += UpdatePlaylistCardActions;
+            _hover.CardRecycled += ResetPlaylistCardActions;
             _viewHandlersAttached = true;
             ApplyEditMode();
             UpdateFocusedPlaylistCard();
@@ -90,11 +92,12 @@ namespace WinUIMusicPlayer.View
                 PlayListGridView.SelectionChanged -= PlayListGridView_SelectionChanged;
                 PlayListGridView.GotFocus -= PlayListGridView_FocusChanged;
                 PlayListGridView.LostFocus -= PlayListGridView_FocusChanged;
+                _hover.HoverChanged -= UpdatePlaylistCardActions;
+                _hover.CardRecycled -= ResetPlaylistCardActions;
                 _viewHandlersAttached = false;
             }
-            foreach (var grid in _hoveredPlaylistCards)
-                SetPlaylistCardActions(grid, false);
-            _hoveredPlaylistCards.Clear();
+            if (_hover.Card is { } hovered) SetPlaylistCardActions(hovered, false);
+            _hover.Reset();
             if (_focusedPlaylistCard is { } focused) SetPlaylistCardActions(focused, false);
             _focusedPlaylistCard = null;
             if (_playlistMenuCard is { } menuCard) SetPlaylistCardActions(menuCard, false);
@@ -163,30 +166,8 @@ namespace WinUIMusicPlayer.View
             ViewModel.SetSelectedPlayLists(selected);
         }
 
-        private void OnCoverPointerEntered(object sender, PointerRoutedEventArgs e)
+        private void ResetPlaylistCardActions(Grid grid)
         {
-            if (e.Pointer.PointerDeviceType != PointerDeviceType.Touch && sender is Grid grid && _hoveredPlaylistCards.Add(grid))
-                UpdatePlaylistCardActions(grid);
-        }
-
-        private void OnCoverPointerExited(object sender, PointerRoutedEventArgs e)
-        {
-            if (e.Pointer.PointerDeviceType != PointerDeviceType.Touch && sender is Grid grid && _hoveredPlaylistCards.Remove(grid))
-                UpdatePlaylistCardActions(grid);
-        }
-
-        private void OnCoverPointerCaptureLost(object sender, PointerRoutedEventArgs e)
-        {
-            if (e.Pointer.PointerDeviceType == PointerDeviceType.Touch || sender is not Grid grid || !_hoveredPlaylistCards.Contains(grid)) return;
-            var position = e.GetCurrentPoint(grid).Position;
-            if (position.X < 0 || position.Y < 0 || position.X >= grid.ActualWidth || position.Y >= grid.ActualHeight)
-                OnCoverPointerExited(grid, e);
-        }
-
-        private void OnPlaylistCardUnloaded(object sender, RoutedEventArgs e)
-        {
-            if (sender is not Grid grid) return;
-            _hoveredPlaylistCards.Remove(grid);
             if (ReferenceEquals(grid, _focusedPlaylistCard)) _focusedPlaylistCard = null;
             if (ReferenceEquals(grid, _playlistMenuCard)) _playlistMenuCard = null;
             SetPlaylistCardActions(grid, false);
@@ -238,18 +219,18 @@ namespace WinUIMusicPlayer.View
 
         private void UpdateActivePlaylistCardActions()
         {
-            foreach (var grid in _hoveredPlaylistCards)
-                UpdatePlaylistCardActions(grid);
-            if (_focusedPlaylistCard is { } focused && !_hoveredPlaylistCards.Contains(focused))
+            var hovered = _hover.Card;
+            if (hovered is not null) UpdatePlaylistCardActions(hovered);
+            if (_focusedPlaylistCard is { } focused && !ReferenceEquals(focused, hovered))
                 UpdatePlaylistCardActions(focused);
-            if (_playlistMenuCard is { } menuCard && !ReferenceEquals(menuCard, _focusedPlaylistCard) && !_hoveredPlaylistCards.Contains(menuCard))
+            if (_playlistMenuCard is { } menuCard && !ReferenceEquals(menuCard, _focusedPlaylistCard) && !ReferenceEquals(menuCard, hovered))
                 UpdatePlaylistCardActions(menuCard);
         }
 
         private void UpdatePlaylistCardActions(Grid grid)
         {
             bool show = _isCurrent && grid.IsLoaded && !ViewModel.IsEditMode && !ViewModel.IsInDetailMode &&
-                (_hoveredPlaylistCards.Contains(grid) || ReferenceEquals(grid, _focusedPlaylistCard) || ReferenceEquals(grid, _playlistMenuCard));
+                (ReferenceEquals(grid, _hover.Card) || ReferenceEquals(grid, _focusedPlaylistCard) || ReferenceEquals(grid, _playlistMenuCard));
             SetPlaylistCardActions(grid, show);
         }
 

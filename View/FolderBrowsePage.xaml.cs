@@ -24,12 +24,22 @@ public sealed partial class FolderBrowsePage : Page
     public FolderBrowsePage()
     {
         ViewModel = App.Services.GetRequiredService<FolderViewModel>();
-        _treeMotion = new FolderTreeMotion(ViewModel.VisibleNodes);
-        InitializeComponent();
-        _treeMotion.Attach(FolderTree, FolderMotionOverlay);
-        NavigationCacheMode = NavigationCacheMode.Enabled;
-        Loaded += Page_Loaded;
-        Unloaded += Page_Unloaded;
+        // Observe the collection before the generated bindings hand it to ListView.
+        var motion = new FolderTreeMotion(ViewModel.VisibleNodes);
+        try
+        {
+            InitializeComponent();
+            motion.Attach(FolderTree, FolderMotionOverlay);
+            NavigationCacheMode = NavigationCacheMode.Enabled;
+            Loaded += Page_Loaded;
+            Unloaded += Page_Unloaded;
+            _treeMotion = motion;
+        }
+        catch
+        {
+            motion.Dispose();
+            throw;
+        }
     }
     public bool HasText(string text) => !string.IsNullOrEmpty(text);
     protected override async void OnNavigatedTo(NavigationEventArgs args)
@@ -107,10 +117,17 @@ public sealed partial class FolderBrowsePage : Page
 
     private void ReleaseView()
     {
-        DeactivateView();
-        _treeMotion?.Dispose();
+        var motion = _treeMotion;
         _treeMotion = null;
-        Bindings.StopTracking();
+        try
+        {
+            DeactivateView();
+        }
+        finally
+        {
+            motion?.Dispose();
+            Bindings.StopTracking();
+        }
     }
     private void DeactivateView()
     {

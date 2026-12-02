@@ -2,6 +2,7 @@ using Microsoft.Extensions.Logging;
 using SQLite;
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.Threading;
 using System.Threading.Tasks;
 using WinUIMusicPlayer.Model;
@@ -134,7 +135,7 @@ namespace WinUIMusicPlayer.Services
             if (session is null) return;
 
             session.EndedAt = DateTime.UtcNow;
-            await PersistSessionAsync(session);
+            if (!await PersistSessionAsync(session)) return;
             try
             {
                 StatsUpdated?.Invoke();
@@ -198,7 +199,7 @@ namespace WinUIMusicPlayer.Services
             }
         }
 
-        private async Task PersistSessionAsync(PlaybackHistory session)
+        private async Task<bool> PersistSessionAsync(PlaybackHistory session)
         {
             try
             {
@@ -207,16 +208,17 @@ namespace WinUIMusicPlayer.Services
                     _logger.LogInformation("播放会话未达标不入库: MusicId={MusicId}, 收听={PlayedMs:0}ms, 总时长={TotalMs:0}ms, 会话={SessionSec:0}s",
                         session.MusicId, session.DurationPlayedMs, session.TotalDurationMs,
                         (session.EndedAt - session.StartedAt).TotalSeconds);
-                    return;
+                    return false;
                 }
 
                 _logger.LogInformation("播放会话达标入库: MusicId={MusicId}, 收听={PlayedMs:0}ms, 总时长={TotalMs:0}ms",
                     session.MusicId, session.DurationPlayedMs, session.TotalDurationMs);
-                await Db.InsertAsync(session);
+                return await Db.InsertAsync(session) == 1;
             }
             catch (Exception ex)
             {
                 _logger.LogError(ex, "记录播放会话失败: {Message}", ex.Message);
+                return false;
             }
         }
 
@@ -254,8 +256,8 @@ namespace WinUIMusicPlayer.Services
                 tracks += r.Cnt;
                 ms += r.Ms;
                 if (r.Hour is >= 0 and < 24) snapshot.HourlyCounts[r.Hour] += r.Cnt;
-                if (DateTime.TryParseExact(r.Day, "yyyy-MM-dd", null,
-                        System.Globalization.DateTimeStyles.None, out var day))
+                // SQLite strftime 返回固定的公历日期。
+                if (DateTime.TryParseExact(r.Day, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var day))
                 {
                     if (snapshot.DailyCounts.TryGetValue(day, out var existing))
                     {
@@ -296,8 +298,7 @@ namespace WinUIMusicPlayer.Services
             for (int i = 0; i < days.Count; i++)
             {
                 var d = days[i];
-                if (DateTime.TryParseExact(d.Day, "yyyy-MM-dd", null,
-                        System.Globalization.DateTimeStyles.None, out var day))
+                if (DateTime.TryParseExact(d.Day, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var day))
                 {
                     result[day] = d.Cnt;
                 }

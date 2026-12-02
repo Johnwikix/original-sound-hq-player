@@ -129,7 +129,9 @@ sealed class FixtureHandler : HttpMessageHandler
         if (path == "/Items/" + Playlist && request.Method == HttpMethod.Get)
             return Reply("{\"Id\":\"" + Playlist + "\",\"Type\":\"Playlist\",\"Name\":\"Fixture playlist\",\"CanDelete\":true}");
         if (path == "/Playlists/" + Playlist && request.Method == HttpMethod.Get)
-            return Reply("{\"OpenAccess\":false,\"Shares\":[],\"ItemIds\":[\"" + User + "\"]}");
+            return Reply("{\"OpenAccess\":false,\"Shares\":[{\"UserId\":\"" + User + "\",\"CanEdit\":false}],\"ItemIds\":[\"" + User + "\"]}");
+        if (path == "/Playlists/" + Playlist + "/Users" && request.Method == HttpMethod.Get)
+            return Reply("[{\"UserId\":\"" + User + "\",\"CanEdit\":false}]");
         if (path == "/Playlists/" + Playlist + "/Items")
             return Reply("{\"TotalRecordCount\":0,\"Items\":[]}");
         if (request.Method == HttpMethod.Post && (path == "/Playlists" || path == "/Playlists/" + Playlist))

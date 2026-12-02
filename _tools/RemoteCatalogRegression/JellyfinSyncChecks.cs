@@ -8,7 +8,7 @@ internal static class JellyfinSyncChecks
 {
     internal static async Task RunAsync(CancellationToken token)
     {
-        string user = Id(1), server = Id(2), owned = Id(3), editable = Id(4), readOnly = Id(5), mixed = Id(6), track = Id(7);
+        string user = Id(1), server = Id(2), owned = Id(3), editable = Id(4), readOnly = Id(5), mixed = Id(6), track = Id(7), libraryPlaylist = Id(9);
         string currentUser = user;
         bool drift = false;
         bool loseResponse = false;
@@ -16,7 +16,10 @@ internal static class JellyfinSyncChecks
         bool favorite = false;
         bool hiddenVideo = false;
         int detailReads = 0;
+        int ownerReads = 0;
         bool ownerCanDelete = true;
+        bool ownerShareCanEdit = false;
+        bool ownerProbeUnavailable = false;
         int starts = 0;
         int favoritesReads = 0;
         int writes = 0;
@@ -52,10 +55,18 @@ internal static class JellyfinSyncChecks
                 {
                     detailReads++;
                     string members = id == mixed && (mixVideo || hiddenVideo) ? $"\"{track}\",\"{Id(8)}\"" : $"\"{track}\"";
-                    string shares = id == editable || id == readOnly
-                        ? $$"""[{"UserId":"{{user}}","CanEdit":{{(id == editable ? "true" : "false")}}}]""" : "[]";
+                    bool shareCanEdit = id == editable || id == owned && ownerShareCanEdit;
+                    string shares = id == owned || id == editable || id == readOnly
+                        ? $$"""[{"UserId":"{{user}}","CanEdit":{{(shareCanEdit ? "true" : "false")}}}]""" : "[]";
                     return Json($$"""{"OpenAccess":false,"Shares":{{shares}},"ItemIds":[{{members}}]}""");
                 }
+                if (parts[2] == "Users")
+                {
+                    ownerReads++;
+                    if (id == owned && ownerProbeUnavailable) return new(HttpStatusCode.ServiceUnavailable);
+                    return id == owned || id == mixed ? Json("[]") : new(HttpStatusCode.Forbidden);
+                }
+                Check(parts[2] == "Items", "unexpected Jellyfin playlist read");
                 string audio = $$"""{"Id":"{{track}}","Type":"Audio","PlaylistItemId":"opaque-entry"}""";
                 return id == mixed && mixVideo
                     ? Page([audio, $$"""{"Id":"{{Id(8)}}","Type":"Movie","PlaylistItemId":"video-entry"}"""], 2) : Page([audio], 1);
@@ -72,7 +83,7 @@ internal static class JellyfinSyncChecks
                     "Jellyfin creates a private playlist");
                 return Json($$"""{"Id":"{{owned}}"}""");
             }
-            if (path == $"Playlists/{editable}")
+            if (path == $"Playlists/{editable}" || path == $"Playlists/{owned}")
             {
                 using var json = JsonDocument.Parse(await request.Content!.ReadAsStringAsync(stop));
                 Check(json.RootElement.EnumerateObject().Count() == 1 && json.RootElement.GetProperty("Name").GetString() == "Rename",
@@ -90,7 +101,7 @@ internal static class JellyfinSyncChecks
                 starts++;
                 if (loseResponse) throw new HttpRequestException(HttpRequestError.ResponseEnded, "fixture");
             }
-            else Check(path == $"Items/{mixed}" && request.Method == HttpMethod.Delete, "Unexpected Jellyfin mutation");
+            else Check((path == $"Items/{mixed}" || path == $"Items/{owned}") && request.Method == HttpMethod.Delete, "Unexpected Jellyfin mutation");
             return new(HttpStatusCode.NoContent);
         }));
 
@@ -116,12 +127,22 @@ internal static class JellyfinSyncChecks
         Check(!(await api.ReadFavoritesAsync(session, token, key)).Contains(track), "Jellyfin unfavorite readback");
 
         var index = await api.ReadPlaylistIndexAsync(session, token, key);
-        Check(index.Count == 4 && index.All(item => !item.PermissionsKnown) && detailReads == 0,
-            "background index enumerates every playlist without fetching individual ACLs");
+        Check(index.Count == 4 && index.All(item => !item.PermissionsKnown) && detailReads == 0 && ownerReads == 0,
+            "background index enumerates every playlist without fetching details or ownership");
         var playlists = await api.ReadPlaylistsAsync(session, token, key);
         Check(playlists[0] is { Owned: true, CanEdit: true, CanDelete: true } &&
             playlists[1] is { Owned: false, CanEdit: true, CanDelete: false, WriteDenied: false } &&
-            playlists[2] is { Owned: false, CanEdit: false, CanDelete: false, WriteDenied: true }, "Jellyfin playlist ACLs");
+            playlists[2] is { Owned: false, CanEdit: false, CanDelete: false, WriteDenied: true },
+            "Jellyfin playlist ACLs preserve ownership when the owner also has a read-only share");
+        Check((await api.ReadPlaylistAsync(session, libraryPlaylist, token, key)).Playlist is { Owned: false, CanEdit: false, CanDelete: false },
+            "a readable private library playlist without a share does not establish ownership");
+        ownerProbeUnavailable = true;
+        await RejectAsync(() => api.ReadPlaylistAsync(session, owned, token, key), RemoteSyncFailure.Connection);
+        ownerProbeUnavailable = false;
+        ownerShareCanEdit = true;
+        Check((await api.ReadPlaylistAsync(session, owned, token, key)).Playlist is { Owned: true, CanEdit: true, CanDelete: true },
+            "Jellyfin retries ownership on the next request and preserves an owner with an editable share");
+        ownerShareCanEdit = false;
         ownerCanDelete = false;
         Check((await api.ReadPlaylistsAsync(session, token, key))[0] is { Owned: true, CanEdit: true, CanDelete: false },
             "Jellyfin single-item deletion rights override optimistic list metadata");
@@ -135,6 +156,8 @@ internal static class JellyfinSyncChecks
         await RejectAsync(() => api.DeletePlaylistAsync(session, key, mixed, token), RemoteSyncFailure.Forbidden);
         await RejectAsync(() => api.SetPlaylistTrackAsync(session, key, mixed, new(track, false, "video-entry"), token), RemoteSyncFailure.Rejected);
         Check(writes == before, "Jellyfin permission and non-audio checks precede dispatch");
+        await api.RenamePlaylistAsync(session, key, owned, "Rename", token);
+        await api.DeletePlaylistAsync(session, key, owned, token);
         await api.RenamePlaylistAsync(session, key, editable, "Rename", token);
         await api.SetPlaylistTrackAsync(session, key, mixed, new(track, false, "opaque-entry"), token);
         mixVideo = false;
@@ -143,7 +166,7 @@ internal static class JellyfinSyncChecks
         hiddenVideo = false;
         await api.DeletePlaylistAsync(session, key, mixed, token);
         Check(await api.CreatePlaylistAsync(session, key, "Created", token) == owned, "Jellyfin create playlist ID");
-        Check(starts == 0 && writes == before + 4, "non-playback operations must not send a playback report");
+        Check(starts == 0 && writes == before + 6, "non-playback operations must not send a playback report");
         await api.ReportPlaybackAsync(session, key, new(track, 1_700_000_000_123), token);
         loseResponse = true;
         await RejectAsync(() => api.ReportPlaybackAsync(session, key, new(track, 1_700_000_000_123), token),

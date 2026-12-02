@@ -36,6 +36,7 @@ namespace WinUIMusicPlayer.ViewModel
         private long _requestedVersion;
         private Task _loadTask = Task.CompletedTask;
         private CancellationTokenSource? _loadCancellation;
+        private (DateTimeFormatInfo? LabelFormat, DateTimeFormatInfo? DateFormat, int MaxPlayCount) _appliedHeatmapFormat;
         internal double ReportReturnOffset { get; set; }
 
         public StatsViewModel(
@@ -150,10 +151,8 @@ namespace WinUIMusicPlayer.ViewModel
             if (_active && _loadTask.IsCompleted) _loadTask = LoadDataCoreAsync();
         }
 
-        private (DateTime startUtc, DateTime endUtc) CalculateRange()
+        private (DateTime startUtc, DateTime endUtc) CalculateRange(DateTime now)
         {
-            DateTime now = DateTime.Now;
-
             if ((StatsRange)SelectedTimeRangeIndex == StatsRange.Custom)
             {
                 DateTime customStart = Combine(CustomStartDate?.LocalDateTime ?? now.Date, CustomStartTime);
@@ -198,8 +197,9 @@ namespace WinUIMusicPlayer.ViewModel
                 {
                     long version = _requestedVersion;
                     int range = SelectedTimeRangeIndex;
-                    var (startUtc, endUtc) = CalculateRange();
-                    DateTime today = DateTime.Now.Date;
+                    DateTime now = DateTime.Now;
+                    var (startUtc, endUtc) = CalculateRange(now);
+                    DateTime today = now.Date;
                     var heatmapStart = today.AddDays(-364);
                     var heatmapEnd = today.AddDays(1).AddTicks(-1);
                     using var request = new CancellationTokenSource();
@@ -454,7 +454,7 @@ namespace WinUIMusicPlayer.ViewModel
         }
 
         /// <summary>
-        /// 构建 GitHub 风格日活跃热度图：按周一/文化首日起始列，7 列一周；
+        /// 构建日活跃热度图，每列 7 天，按当前界面文化的一周首日对齐。
         /// 播放天数 ≥ 最大值 25% 分四档强度；月份变化处生成顶部标签。
         /// 传入本地日期范围（含起止日）。
         /// </summary>
@@ -463,14 +463,18 @@ namespace WinUIMusicPlayer.ViewModel
             if (dailyCounts.Count == 0)
             {
                 if (IsHeatmapEmpty) return;
+                _appliedHeatmapFormat = default;
                 HeatmapData = [];
                 if (MonthLabels.Count > 0) MonthLabels = [];
                 return;
             }
 
-            var culture = CultureInfo.CurrentUICulture;
+            var labelFormat = CultureInfo.CurrentUICulture.DateTimeFormat;
+            var dateFormat = CultureInfo.CurrentCulture.DateTimeFormat;
             var startDate = startLocal.Date;
             var endDate = endLocal.Date;
+            int firstDayOfWeek = (int)labelFormat.FirstDayOfWeek;
+            int leadingEmptyCells = ((int)startDate.DayOfWeek - firstDayOfWeek + 7) % 7;
 
             var maxCount = 0;
             foreach (var value in dailyCounts.Values)
@@ -478,11 +482,18 @@ namespace WinUIMusicPlayer.ViewModel
                 if (value > maxCount) maxCount = value;
             }
 
-            var nodes = new List<HeatmapNode>();
+            if (ReferenceEquals(_appliedHeatmapFormat.LabelFormat, labelFormat) &&
+                ReferenceEquals(_appliedHeatmapFormat.DateFormat, dateFormat) &&
+                _appliedHeatmapFormat.MaxPlayCount == maxCount &&
+                HeatmapDatesAndCountsMatch(dailyCounts, startDate, endDate, leadingEmptyCells))
+            {
+                return;
+            }
+
+            int days = (endDate - startDate).Days + 1;
+            var nodes = new List<HeatmapNode>(days + leadingEmptyCells);
             var monthLabels = new List<MonthLabel>();
 
-            var startDayOfWeek = (int)culture.DateTimeFormat.FirstDayOfWeek;
-            var leadingEmptyCells = ((int)startDate.DayOfWeek - startDayOfWeek + 7) % 7;
             for (var i = 0; i < leadingEmptyCells; i++) nodes.Add(new HeatmapNode { IsEmpty = true });
 
             var currentMonth = startDate.Month;
@@ -492,12 +503,10 @@ namespace WinUIMusicPlayer.ViewModel
             {
                 monthLabels.Add(new MonthLabel
                 {
-                    Name = startDate.ToString("MMM", culture),
+                    Name = startDate.ToString("MMM", labelFormat),
                     Offset = 0
                 });
             }
-
-            var days = (int)(endDate - startDate).TotalDays + 1;
 
             for (var i = 0; i < days; i++)
             {
@@ -514,11 +523,11 @@ namespace WinUIMusicPlayer.ViewModel
                     if (currentDate.Year != currentYear)
                     {
                         currentYear = currentDate.Year;
-                        labelName = currentDate.ToString("y", culture);
+                        labelName = currentDate.ToString("y", labelFormat);
                     }
                     else
                     {
-                        labelName = currentDate.ToString("MMM", culture);
+                        labelName = currentDate.ToString("MMM", labelFormat);
                     }
 
                     monthLabels.Add(new MonthLabel
@@ -552,12 +561,31 @@ namespace WinUIMusicPlayer.ViewModel
                     PlayCount = count,
                     Level = level,
                     IsEmpty = false,
-                    TooltipDate = currentDate.ToShortDateString()
+                    TooltipDate = currentDate.ToString("d", dateFormat)
                 });
             }
 
             MonthLabels = new ObservableCollection<MonthLabel>(monthLabels);
             HeatmapData = new ObservableCollection<HeatmapNode>(nodes);
+            // 只读的日期格式可按实例复用，可变格式始终重新生成文本。
+            _appliedHeatmapFormat = (labelFormat.IsReadOnly ? labelFormat : null, dateFormat.IsReadOnly ? dateFormat : null, maxCount);
+        }
+
+        private bool HeatmapDatesAndCountsMatch(Dictionary<DateTime, int> dailyCounts, DateTime startDate, DateTime endDate, int leadingEmptyCells)
+        {
+            if (HeatmapData is not { } nodes || nodes.Count <= leadingEmptyCells ||
+                nodes[leadingEmptyCells].Date != startDate || nodes[^1].Date != endDate)
+            {
+                return false;
+            }
+
+            // 节点保留了实际发布的逐日计数，无需保存查询返回的可变字典。
+            for (int i = leadingEmptyCells; i < nodes.Count; i++)
+            {
+                var node = nodes[i];
+                if (node.PlayCount != dailyCounts.GetValueOrDefault(node.Date)) return false;
+            }
+            return true;
         }
 
         /// <summary>由小时计数生成 24 根柱状图数据（高度按峰值归一化）。</summary>
