@@ -33,7 +33,7 @@ internal sealed partial class RegressionApplication
         await database.CreateTableAsync<PlayListMusic>();
         await database.CreateTableAsync<MusicLyrics>();
         await database.CreateTableAsync<PendingMetadataWrite>();
-        await database.ExecuteAsync("CREATE TABLE PlaybackHistory (MusicId INTEGER, StartedAt INTEGER, TotalDurationMs REAL, DurationPlayedMs REAL)");
+        await database.ExecuteAsync("CREATE TABLE PlaybackHistory (MusicId INTEGER, StartedAt INTEGER, TotalDurationMs REAL, DurationPlayedMs REAL, EndedAt INTEGER)");
         var app = new AppViewModel();
         var data = new MusicDatabaseService(database);
         await data.Lyrics.InitializeAsync();

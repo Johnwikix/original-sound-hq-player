@@ -60,7 +60,7 @@ public sealed class HomeViewModel : ObservableObject
     private readonly SettingsSaveQueue _recommendationSaves;
     private HomeRecommendationState? _pendingRecommendationState;
     private HomeRecommendation[] _recentRecommendations = [];
-    private DateTime _historyDay, _publishedDay;
+    private DateTime _historyDay, _publishedDay, _requestedAtUtc;
     private RecommendationTrack[] _snapshot = [];
     private List<HomeListening> _history = [];
     private INotifyCollectionChanged? _favoriteSource;
@@ -433,6 +433,7 @@ public sealed class HomeViewModel : ObservableObject
         _revision++;
         // 同一轮只采纳请求时已知的历史变化，合并请求时使用最新一轮的代际。
         _requestedHistoryRevision = _historyRevision;
+        _requestedAtUtc = DateTime.UtcNow;
         _dirty = true;
         if (invalidateSnapshot || _deferredRefresh)
         {
@@ -462,7 +463,7 @@ public sealed class HomeViewModel : ObservableObject
                     long revision = _revision;
                     long historyRevision = _requestedHistoryRevision;
                     long version = _app.State.Library.Version;
-                    DateTime now = DateTime.UtcNow;
+                    DateTime now = _requestedAtUtc;
                     if (_app.SongsSource.Count == 0)
                     {
                         IsEmpty = _app.LibraryEmptyVisibility == Visibility.Visible;

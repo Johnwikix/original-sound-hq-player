@@ -117,10 +117,10 @@ internal sealed partial class RegressionApplication : Application, IXamlMetadata
             Resources.MergedDictionaries.Add(new ResourceDictionary { Source = new Uri("ms-appx:///Themes/Generic.xaml") });
             await database.CreateTableAsync<PlayListMusic>();
             await database.ExecuteAsync("CREATE TABLE PlayList(Id INTEGER PRIMARY KEY)");
-            await database.ExecuteAsync("CREATE TABLE PlaybackHistory (MusicId INTEGER, StartedAt INTEGER, TotalDurationMs REAL, DurationPlayedMs REAL)");
-            await database.ExecuteAsync("INSERT INTO PlaybackHistory VALUES (1,?,100000,90000)", DateTime.UtcNow.AddDays(-2).Ticks);
+            await database.ExecuteAsync("CREATE TABLE PlaybackHistory (MusicId INTEGER, StartedAt INTEGER, TotalDurationMs REAL, DurationPlayedMs REAL, EndedAt INTEGER)");
+            await database.ExecuteAsync("INSERT INTO PlaybackHistory VALUES (1,?,100000,90000,NULL)", DateTime.UtcNow.AddDays(-2).Ticks);
             for (int i = 2; i <= 20; i++)
-                await database.ExecuteAsync("INSERT INTO PlaybackHistory VALUES (?, ?,100000,80000)", i, DateTime.UtcNow.AddDays(-2).Ticks);
+                await database.ExecuteAsync("INSERT INTO PlaybackHistory VALUES (?, ?,100000,80000,0)", i, DateTime.UtcNow.AddDays(-2).Ticks);
             var app = new AppViewModel();
             var folders = new AddFolderViewModel();
             var statistics = new PlaybackStatsService();
@@ -620,9 +620,8 @@ internal sealed partial class RegressionApplication : Application, IXamlMetadata
             var adjacent = Descendants<ContentControl>(shelf).First(item => item.Tag is HomeSong other && !ReferenceEquals(other, selected));
             var adjacentSong = (HomeSong)adjacent.Tag;
             typeof(HomePage).GetMethod("SchedulePreview", BindingFlags.NonPublic | BindingFlags.Instance)!.Invoke(page, [adjacent]);
-            await Task.Delay(70);
-            Check(ReferenceEquals(home.PreviewSong, selected) && preview.Visibility == Visibility.Visible,
-                "moving directly to an adjacent card preserves the old preview during its exit");
+            Check(ReferenceEquals(home.PreviewSong, selected) && preview.Visibility == Visibility.Visible && Field<bool>(page, "_collapsingPreview"),
+                "moving directly to an adjacent card starts the exit while preserving the old preview");
             await Wait(() => ReferenceEquals(home.PreviewSong, adjacentSong));
             Check(ReferenceEquals(preview.Song, adjacentSong), "adjacent card enters after the previous exit completes");
             var pagedShelf = (RecommendationShelf)page.FindName("SongsShelf");
@@ -651,11 +650,12 @@ internal sealed partial class RegressionApplication : Application, IXamlMetadata
             Check(!((Button)pagedShelf.FindName("NextButton")).IsEnabled,
                 "rapid next requests accumulate to the last page and disable the boundary button");
             pagedShelf.Move(-1);
-            await Wait(() => shelfScroll.HorizontalOffset < shelfScroll.ScrollableWidth - 100);
+            await Wait(() => shelfScroll.HorizontalOffset < shelfScroll.ScrollableWidth - 100
+                && Field<int>(pagedShelf, "_scrollCorrelationId") < 0 && shelfScroll.State == ScrollingInteractionState.Idle);
             Check(((Button)pagedShelf.FindName("NextButton")).IsEnabled,
                 "backward paging re-enables the next button");
             shelfScroll.ScrollTo(172, 0, new ScrollingScrollOptions(ScrollingAnimationMode.Disabled));
-            await Wait(() => Math.Abs(shelfScroll.HorizontalOffset - 172) < 1);
+            await Wait(() => Math.Abs(shelfScroll.HorizontalOffset - 172) < 1 && shelfScroll.State == ScrollingInteractionState.Idle);
             double expectedNext = 172 + Math.Floor(shelfScroll.ViewportWidth / 172) * 172;
             pagedShelf.Move(1);
             await Wait(() => Math.Abs(shelfScroll.HorizontalOffset - expectedNext) < 1);
