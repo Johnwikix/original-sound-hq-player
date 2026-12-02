@@ -12,8 +12,8 @@
     mc:Ignorable="d">
     <desktop:DesktopLyricsInputGrid
         x:Name="RootGrid"
-        tools:ApplicationFont.IsEnabled="True"
         Padding="8"
+        tools:ApplicationFont.IsEnabled="True"
         Background="Transparent"
         PointerCanceled="RootGrid_PointerCanceled"
         PointerCaptureLost="RootGrid_PointerCaptureLost"
@@ -189,13 +189,13 @@
                     <Button
                         x:Name="TaskbarOutputButton"
                         Grid.Column="2"
-                        Width="40"
-                        Height="32"
+                        Width="42"
+                        Height="42"
                         MinWidth="0"
                         MinHeight="0"
                         Padding="0"
-                        HorizontalContentAlignment="Center"
                         VerticalAlignment="Center"
+                        HorizontalContentAlignment="Center"
                         VerticalContentAlignment="Center"
                         AutomationProperties.AutomationId="TaskbarOutputDeviceButton"
                         Background="Transparent"
