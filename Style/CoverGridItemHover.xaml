@@ -1,0 +1,32 @@
+<ResourceDictionary
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+    <ResourceDictionary.ThemeDictionaries>
+        <ResourceDictionary x:Key="Light">
+            <StaticResource x:Key="CoverGridItemHoverFill" ResourceKey="SubtleFillColorSecondaryBrush" />
+            <StaticResource x:Key="CoverGridItemHoverStroke" ResourceKey="ControlStrokeColorOnAccentTertiaryBrush" />
+        </ResourceDictionary>
+        <ResourceDictionary x:Key="Dark">
+            <StaticResource x:Key="CoverGridItemHoverFill" ResourceKey="SubtleFillColorSecondaryBrush" />
+            <StaticResource x:Key="CoverGridItemHoverStroke" ResourceKey="ControlStrokeColorOnAccentTertiaryBrush" />
+        </ResourceDictionary>
+        <ResourceDictionary x:Key="HighContrast">
+            <StaticResource x:Key="CoverGridItemHoverFill" ResourceKey="SystemColorWindowColorBrush" />
+            <StaticResource x:Key="CoverGridItemHoverStroke" ResourceKey="SystemColorHighlightColorBrush" />
+        </ResourceDictionary>
+    </ResourceDictionary.ThemeDictionaries>
+
+    <!--  The item template draws the animated hover fill. Keep the native press and selection states.  -->
+    <SolidColorBrush x:Key="GridViewItemBackgroundPointerOver" Color="Transparent" />
+    <SolidColorBrush x:Key="GridViewItemPointerOverBorderBrush" Color="Transparent" />
+
+    <ScalarTransition x:Key="CoverGridHoverTransition" Duration="0:0:0.16" />
+    <Style x:Key="CoverGridItemHoverBackgroundStyle" TargetType="Border">
+        <Setter Property="Background" Value="{ThemeResource CoverGridItemHoverFill}" />
+        <Setter Property="BorderBrush" Value="{ThemeResource CoverGridItemHoverStroke}" />
+        <Setter Property="BorderThickness" Value="1" />
+        <Setter Property="CornerRadius" Value="{ThemeResource GridViewItemCornerRadius}" />
+        <Setter Property="IsHitTestVisible" Value="False" />
+        <Setter Property="Opacity" Value="0" />
+    </Style>
+</ResourceDictionary>

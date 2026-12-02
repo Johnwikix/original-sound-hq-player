@@ -31,10 +31,11 @@
                 <Setter Property="VerticalContentAlignment" Value="Center" />
                 <Setter Property="Background" Value="{ThemeResource TaskbarDevicePickerBackground}" />
                 <Setter Property="BorderBrush" Value="{ThemeResource TaskbarDevicePickerBorderBrush}" />
+                <Setter Property="ScrollViewer.HorizontalScrollMode" Value="Enabled" />
+                <Setter Property="ScrollViewer.HorizontalScrollBarVisibility" Value="Auto" />
             </Style>
             <DataTemplate x:Key="TaskbarDeviceTemplate" x:DataType="model:BassOutputDevice">
-                <!-- 限制条目测量宽度，避免设备长名称撑宽原生下拉列表。 -->
-                <TextBlock MaxWidth="248" FontSize="12" Text="{x:Bind Tag}" TextWrapping="Wrap" />
+                <TextBlock FontSize="12" Text="{x:Bind Tag}" TextWrapping="NoWrap" />
             </DataTemplate>
         </ResourceDictionary>
     </UserControl.Resources>

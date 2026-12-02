@@ -4,10 +4,12 @@
     xmlns:tools="using:WinUIMusicPlayer.Utils"
     xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:behaviors="using:WinUIMusicPlayer.Behaviors"
     xmlns:controls="using:WinUIMusicPlayer.View.Controls"
     xmlns:converters="using:WinUIMusicPlayer.Converters"
     xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
     xmlns:extensions="using:WinUIMusicPlayer.Extensions"
+    xmlns:interactivity="using:Microsoft.Xaml.Interactivity"
     xmlns:local="using:WinUIMusicPlayer.View"
     xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
     xmlns:model="using:WinUIMusicPlayer.Model"
@@ -28,6 +30,9 @@
                     ItemsSource="{x:Bind ViewModel.AppViewModel.AlbumPageSource.View, Mode=OneWay}"
                     RightTapped="Album_RightTapped"
                     SelectionMode="None">
+                    <GridView.Resources>
+                        <ResourceDictionary Source="/Style/CoverGridItemHover.xaml" />
+                    </GridView.Resources>
                     <GridView.ItemContainerStyle>
                         <Style BasedOn="{StaticResource DefaultGridViewItemStyle}" TargetType="GridViewItem">
                             <Setter Property="ContextFlyout">
@@ -55,7 +60,15 @@
                     </GridView.GroupStyle>
                     <GridView.ItemTemplate>
                         <DataTemplate x:DataType="model:Music">
-                            <controls:AlbumGridCardControl Music="{x:Bind}" />
+                            <Grid>
+                                <Border OpacityTransition="{StaticResource CoverGridHoverTransition}"
+                                        Style="{StaticResource CoverGridItemHoverBackgroundStyle}">
+                                    <interactivity:Interaction.Behaviors>
+                                        <behaviors:CoverGridItemHoverBehavior />
+                                    </interactivity:Interaction.Behaviors>
+                                </Border>
+                                <controls:AlbumGridCardControl Music="{x:Bind}" />
+                            </Grid>
                         </DataTemplate>
                     </GridView.ItemTemplate>
                 </GridView>

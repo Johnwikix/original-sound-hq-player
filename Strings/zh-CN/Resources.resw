@@ -198,6 +198,9 @@
   <data name="StatsHeatmap.Text" xml:space="preserve">
     <value>收听热度图</value>
   </data>
+  <data name="StatsHeatmapEmpty.Text" xml:space="preserve">
+    <value>过去一年没有收听记录。</value>
+  </data>
   <data name="StatsActivityByHour.Text" xml:space="preserve">
     <value>时段活跃度</value>
   </data>

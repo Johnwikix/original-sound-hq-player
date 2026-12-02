@@ -168,17 +168,31 @@
                     ItemsSource="{x:Bind ViewModel.AppViewModel.AllPlayList, Mode=OneWay}"
                     RightTapped="PlayListGridView_RightTapped"
                     SelectionMode="None">
+                    <GridView.Resources>
+                        <ResourceDictionary Source="/Style/CoverGridItemHover.xaml" />
+                    </GridView.Resources>
                     <GridView.ItemTemplate>
                         <DataTemplate x:DataType="model:PlayList">
                             <Grid
                                 Width="170"
                                 Height="200"
                                 AutomationProperties.Name="{x:Bind tools:PlaylistPresentation.AccessibleName(Name, CreationOrigin), Mode=OneWay}"
+                                Background="Transparent"
                                 HorizontalAlignment="Center"
                                 VerticalAlignment="Center"
+                                PointerCanceled="OnCoverPointerExited"
+                                PointerCaptureLost="OnCoverPointerCaptureLost"
                                 PointerEntered="OnCoverPointerEntered"
                                 PointerExited="OnCoverPointerExited"
-                                RowDefinitions="Auto,Auto">
+                                RowDefinitions="Auto,Auto,*"
+                                Unloaded="OnPlaylistCardUnloaded">
+                                <Border Grid.RowSpan="3"
+                                        OpacityTransition="{StaticResource CoverGridHoverTransition}"
+                                        Style="{StaticResource CoverGridItemHoverBackgroundStyle}">
+                                    <interactivity:Interaction.Behaviors>
+                                        <behaviors:CoverGridItemHoverBehavior />
+                                    </interactivity:Interaction.Behaviors>
+                                </Border>
                                 <Border
                                     x:Name="CoverBorder"
                                     Grid.Row="0"
@@ -212,6 +226,19 @@
                                         </Grid>
                                     </Grid>
                                 </Border>
+                                <Border
+                                    x:Name="CoverHoverTint"
+                                    Grid.Row="0"
+                                    Width="158"
+                                    Height="158"
+                                    Margin="0,6,0,2"
+                                    HorizontalAlignment="Center"
+                                    VerticalAlignment="Top"
+                                    Background="{ThemeResource SolidBackgroundFillColorBaseBrush}"
+                                    CornerRadius="10"
+                                    IsHitTestVisible="False"
+                                    Opacity="0"
+                                    OpacityTransition="{StaticResource CoverGridHoverTransition}" />
                                 <Grid
                                     x:Name="ActionOverlay"
                                     Grid.Row="0"
@@ -220,7 +247,10 @@
                                     Margin="0,6,0,2"
                                     HorizontalAlignment="Center"
                                     VerticalAlignment="Top"
-                                    Canvas.ZIndex="2">
+                                    Canvas.ZIndex="2"
+                                    IsHitTestVisible="False"
+                                    Opacity="0"
+                                    OpacityTransition="{StaticResource CoverGridHoverTransition}">
                                     <Button
                                         x:Name="PlayBtn"
                                         Width="36"
@@ -228,10 +258,12 @@
                                         Margin="4,0,4,4"
                                         HorizontalAlignment="Left"
                                         VerticalAlignment="Bottom"
+                                        AutomationProperties.AccessibilityView="Raw"
+                                        AutomationProperties.Name="{x:Bind tools:ToolUtils.GetString('FlyoutPlayItem')}"
                                         Click="PlayPlayList_Click"
+                                        IsTabStop="False"
                                         Style="{StaticResource CircularButtonStyle}"
-                                        Tag="{x:Bind}"
-                                        Visibility="Collapsed">
+                                        Tag="{x:Bind}">
                                         <FontIcon FontSize="14" Glyph="&#xE768;" />
                                     </Button>
                                     <Button
@@ -241,11 +273,13 @@
                                         Margin="4,0,4,4"
                                         HorizontalAlignment="Right"
                                         VerticalAlignment="Bottom"
+                                        AutomationProperties.AccessibilityView="Raw"
+                                        AutomationProperties.Name="{x:Bind tools:ToolUtils.GetString('WebDavMoreAction')}"
+                                        IsTabStop="False"
                                         Style="{StaticResource CircularButtonStyle}"
-                                        Tag="{x:Bind}"
-                                        Visibility="Collapsed">
+                                        Tag="{x:Bind}">
                                         <Button.Flyout>
-                                            <MenuFlyout>
+                                            <MenuFlyout Closed="OnPlaylistActionsClosed" Opening="OnPlaylistActionsOpening">
                                                 <MenuFlyoutItem
                                                     x:Uid="Edit"
                                                     Click="EditPlayListNameButton_Click"

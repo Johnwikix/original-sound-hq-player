@@ -198,6 +198,9 @@
   <data name="StatsHeatmap.Text" xml:space="preserve">
     <value>Mapa de calor</value>
   </data>
+  <data name="StatsHeatmapEmpty.Text" xml:space="preserve">
+    <value>No hay actividad de escucha en el último año.</value>
+  </data>
   <data name="StatsActivityByHour.Text" xml:space="preserve">
     <value>Actividad por hora</value>
   </data>

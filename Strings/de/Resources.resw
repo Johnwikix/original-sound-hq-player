@@ -198,6 +198,9 @@
   <data name="StatsHeatmap.Text" xml:space="preserve">
     <value>Heatmap</value>
   </data>
+  <data name="StatsHeatmapEmpty.Text" xml:space="preserve">
+    <value>In den letzten 365 Tagen gibt es keine Höraktivität.</value>
+  </data>
   <data name="StatsActivityByHour.Text" xml:space="preserve">
     <value>Aktivität pro Stunde</value>
   </data>

@@ -189,11 +189,19 @@
                                     Style="{ThemeResource SubtitleTextBlockStyle}" />
 
                                 <Grid x:Name="HeatmapHost" Grid.Row="1">
+                                    <TextBlock
+                                        x:Name="HeatmapEmptyHint"
+                                        x:Uid="StatsHeatmapEmpty"
+                                        Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                                        Style="{ThemeResource BodyTextBlockStyle}"
+                                        TextWrapping="Wrap"
+                                        Visibility="{x:Bind ViewModel.IsHeatmapEmpty, Mode=OneWay}" />
                                     <Viewbox
                                         x:Name="HeatmapScaled"
                                         Margin="16,8,16,8"
                                         Stretch="Uniform"
-                                        StretchDirection="Both">
+                                        StretchDirection="Both"
+                                        Visibility="{x:Bind ViewModel.HasHeatmapData, Mode=OneWay}">
                                         <Grid ColumnDefinitions="Auto,Auto" RowDefinitions="20,Auto">
 
                                             <Grid
