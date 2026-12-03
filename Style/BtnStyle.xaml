@@ -433,6 +433,7 @@
     <Style x:Key="PlayHoverButtonStyle" TargetType="Button">
         <Setter Property="Background" Value="CornflowerBlue" />
         <Setter Property="Foreground" Value="White" />
+        <Setter Property="FontSize" Value="16" />
         <Setter Property="BorderThickness" Value="0" />
         <Setter Property="CornerRadius" Value="8" />
         <Setter Property="Padding" Value="16,8" />
@@ -463,7 +464,7 @@
                                 x:Name="HoverArrow"
                                 HorizontalAlignment="Center"
                                 VerticalAlignment="Center"
-                                FontSize="16"
+                                FontSize="{TemplateBinding FontSize}"
                                 Foreground="White"
                                 Glyph="&#xF5B0;"
                                 Opacity="0"

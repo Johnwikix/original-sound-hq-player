@@ -211,30 +211,6 @@ namespace WinUIMusicPlayer.AudioConverters
                         picStream = CreateAttachedPicStream(ofmtCtx, coverBytes);
                 }
 
-                if ((ofmtCtx->oformat->flags & ffmpeg.AVFMT_NOFILE) == 0)
-                {
-                    ret = ffmpeg.avio_open(&ofmtCtx->pb, outputPath, ffmpeg.AVIO_FLAG_WRITE);
-                    if (ret < 0) throw CreateException(ret, $"无法创建输出文件: {outputPath}");
-                }
-
-                // 标签/歌词/（ogg·opus 的封面注释）在 write_header 时落入容器
-                if (metadata is not null)
-                    WriteInlineTags(ofmtCtx, metadata, format);
-
-                AVDictionary* headerOpts = null;
-                if (muxerName == "ipod")
-                    ffmpeg.av_dict_set(&headerOpts, "movflags", "+faststart", 0); // m4a 元数据前置，利于流式播放
-                else if (rawPcmWav)
-                    ffmpeg.av_dict_set(&headerOpts, "rf64", "auto", 0);
-                int headerRet = ffmpeg.avformat_write_header(ofmtCtx, &headerOpts);
-                ffmpeg.av_dict_free(&headerOpts);
-                if (headerRet < 0)
-                    throw CreateException(headerRet, "写入文件头失败");
-
-                // 附加封面包：首个写入，位于所有音频包之前
-                if (picStream != null)
-                    WriteAttachedPic(ofmtCtx, picStream, metadata!.CoverBytes!);
-
                 // 第一级重采样：解码格式 → 编码格式（DSD 需增益且目标为整型时先到 float，
                 // 由第二级 gainSwr 完成 float → 整型，保证增益在浮点域施加）。
                 bool gainNeedsFloatStage = applyGain && !IsFloatFormat(encFmt);
@@ -293,6 +269,31 @@ namespace WinUIMusicPlayer.AudioConverters
                     if (gainSwr == null || ffmpeg.swr_init(gainSwr) < 0)
                         throw new InvalidOperationException("DSD 增益级初始化失败");
                 }
+
+                // 先确认输入可重采样，再创建或截断目标文件。
+                if ((ofmtCtx->oformat->flags & ffmpeg.AVFMT_NOFILE) == 0)
+                {
+                    ret = ffmpeg.avio_open(&ofmtCtx->pb, outputPath, ffmpeg.AVIO_FLAG_WRITE);
+                    if (ret < 0) throw CreateException(ret, $"无法创建输出文件: {outputPath}");
+                }
+
+                // 标签/歌词/（ogg·opus 的封面注释）在 write_header 时落入容器
+                if (metadata is not null)
+                    WriteInlineTags(ofmtCtx, metadata, format);
+
+                AVDictionary* headerOpts = null;
+                if (muxerName == "ipod")
+                    ffmpeg.av_dict_set(&headerOpts, "movflags", "+faststart", 0); // m4a 元数据前置，利于流式播放
+                else if (rawPcmWav)
+                    ffmpeg.av_dict_set(&headerOpts, "rf64", "auto", 0);
+                int headerRet = ffmpeg.avformat_write_header(ofmtCtx, &headerOpts);
+                ffmpeg.av_dict_free(&headerOpts);
+                if (headerRet < 0)
+                    throw CreateException(headerRet, "写入文件头失败");
+
+                // 附加封面包：首个写入，位于所有音频包之前
+                if (picStream != null)
+                    WriteAttachedPic(ofmtCtx, picStream, metadata!.CoverBytes!);
 
                 chunker = new EncoderFrameFeeder(encCtx, rawPcmWav ? WritePcmFrame : EncodeFrame);
                 double totalSeconds = input.SampleRange is { } segment ? segment.FrameCount / (double)segment.SampleRate

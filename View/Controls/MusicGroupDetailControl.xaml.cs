@@ -74,7 +74,15 @@ namespace WinUIMusicPlayer.View.Controls
             this.Unloaded += OnUnloaded;
         }
 
-        internal void ResetScrollPosition() => ListViewCentering.ResetScrollPosition(MusicListView);
+        internal void ResetScrollPosition()
+        {
+            ListViewCentering.ResetScrollPosition(MusicListView);
+            if (SongColumnsViewport.HorizontalOffset != 0)
+                SongColumnsViewport.ChangeView(0, null, null, disableAnimation: true);
+        }
+
+        // 文件夹分栏缩窄时保留盘轨号、长时长、徽标和来源按钮所需的宽度，由外层视口提供横向滚动。
+        private double SongColumnsWidth(double viewportWidth) => Math.Max(704, viewportWidth);
 
         private void OnLoaded(object sender, RoutedEventArgs e)
         {

@@ -159,26 +159,36 @@
                 </Grid>
             </Grid>
         </Grid>
-        <ListView
-            x:Name="MusicListView"
+        <ScrollViewer
+            x:Name="SongColumnsViewport"
             Grid.Row="1"
-            DoubleTapped="MusicListView_DoubleTapped"
-            ItemContainerStyle="{StaticResource ListViewItemStyle}"
-            ItemsSource="{x:Bind ViewModel.Songs, Mode=OneWay}"
-            RightTapped="MusicListView_RightTapped"
-            SelectedItem="{x:Bind ViewModel.SelectedMusic, Mode=TwoWay}"
-            SelectionMode="Extended">
-            <ListView.ItemsPanel>
-                <ItemsPanelTemplate>
-                    <ItemsStackPanel CacheLength="2" />
-                </ItemsPanelTemplate>
-            </ListView.ItemsPanel>
-            <ListView.ItemTemplate>
-                <DataTemplate x:DataType="model:Music">
-                    <local:MusicListRowControl ShowTrackNumbers="True" Music="{x:Bind Mode=OneWay}" SongInvoked="MusicRow_SongInvoked" ArtistInvoked="MusicRow_ArtistInvoked" AlbumInvoked="MusicRow_AlbumInvoked" />
-                </DataTemplate>
-            </ListView.ItemTemplate>
-        </ListView>
+            HorizontalScrollBarVisibility="Auto"
+            HorizontalScrollMode="Enabled"
+            IsTabStop="False"
+            VerticalScrollBarVisibility="Disabled"
+            VerticalScrollMode="Disabled"
+            ZoomMode="Disabled">
+            <ListView
+                x:Name="MusicListView"
+                Width="{x:Bind SongColumnsWidth(SongColumnsViewport.ViewportWidth), Mode=OneWay}"
+                DoubleTapped="MusicListView_DoubleTapped"
+                ItemContainerStyle="{StaticResource ListViewItemStyle}"
+                ItemsSource="{x:Bind ViewModel.Songs, Mode=OneWay}"
+                RightTapped="MusicListView_RightTapped"
+                SelectedItem="{x:Bind ViewModel.SelectedMusic, Mode=TwoWay}"
+                SelectionMode="Extended">
+                <ListView.ItemsPanel>
+                    <ItemsPanelTemplate>
+                        <ItemsStackPanel CacheLength="2" />
+                    </ItemsPanelTemplate>
+                </ListView.ItemsPanel>
+                <ListView.ItemTemplate>
+                    <DataTemplate x:DataType="model:Music">
+                        <local:MusicListRowControl ShowTrackNumbers="True" Music="{x:Bind Mode=OneWay}" SongInvoked="MusicRow_SongInvoked" ArtistInvoked="MusicRow_ArtistInvoked" AlbumInvoked="MusicRow_AlbumInvoked" />
+                    </DataTemplate>
+                </ListView.ItemTemplate>
+            </ListView>
+        </ScrollViewer>
         <Border Style="{StaticResource FloatingLocateSurfaceStyle}" Grid.Row="1">
             <Button Margin="0"
                 x:Name="LocateCurrentTrackButton"
