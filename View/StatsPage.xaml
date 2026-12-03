@@ -51,10 +51,10 @@
                 <viewControls:NavigationSettingsCard
                     x:Uid="ListeningReportEntry"
                     Grid.Row="1"
-                    Margin="16,16,16,4"
+                    Margin="16,0,16,0"
                     AutomationProperties.AutomationId="ListeningReportEntry"
-                    Invoked="OpenListeningReport"
-                    Header="{x:Bind tool:ToolUtils.GetString('ListeningReportTitle')}">
+                    Header="{x:Bind tool:ToolUtils.GetString('ListeningReportTitle')}"
+                    Invoked="OpenListeningReport">
                     <viewControls:NavigationSettingsCard.HeaderIcon>
                         <FontIcon Glyph="&#xE9F9;" />
                     </viewControls:NavigationSettingsCard.HeaderIcon>

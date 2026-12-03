@@ -1,14 +1,10 @@
 using Microsoft.Extensions.DependencyInjection;
-using Microsoft.Extensions.Logging;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Navigation;
-using System;
 using System.ComponentModel;
-using Windows.ApplicationModel.DataTransfer;
 using WinUIMusicPlayer.Model;
 using WinUIMusicPlayer.ViewModel;
-using ZLinq;
 
 namespace WinUIMusicPlayer.View
 {
@@ -164,52 +160,6 @@ namespace WinUIMusicPlayer.View
             if (!MusicBrowseViewModel.IsLibraryTab(name)) return;
             ViewModel.SelectedPageTag = name;
             RestoreSelectorSelection();
-        }
-
-        // USB 设备选择由 ComboBox SelectedItem 双向绑定 UsbDeviceService.SelectedDevice 完成，
-        // 台账加载与扫描在服务内触发，此处无需代码后置逻辑。
-
-        private void EmptyLibraryGrid_DragOver(object sender, DragEventArgs e)
-        {
-            bool canDrop = ViewModel.DropFoldersFromEmptyCommand.CanExecute(null)
-                && e.DataView.Contains(StandardDataFormats.StorageItems);
-            e.AcceptedOperation = canDrop
-                ? DataPackageOperation.Link
-                : DataPackageOperation.None;
-            DropOverlay.Visibility = canDrop ? Visibility.Visible : Visibility.Collapsed;
-        }
-
-        private void EmptyLibraryGrid_DragLeave(object sender, DragEventArgs e)
-        {
-            DropOverlay.Visibility = Visibility.Collapsed;
-        }
-
-        private void EmptyLibraryGrid_Unloaded(object sender, RoutedEventArgs e)
-        {
-            // 卸载时清理瞬时拖放反馈。
-            DropOverlay.Visibility = Visibility.Collapsed;
-        }
-
-        private async void EmptyLibraryGrid_Drop(object sender, DragEventArgs e)
-        {
-            DropOverlay.Visibility = Visibility.Collapsed;
-            if (!ViewModel.DropFoldersFromEmptyCommand.CanExecute(null)
-                || !e.DataView.Contains(StandardDataFormats.StorageItems)) return;
-            try
-            {
-                var items = await e.DataView.GetStorageItemsAsync();
-                var folders = items.AsValueEnumerable()
-                    .Where(item => item.IsOfType(Windows.Storage.StorageItemTypes.Folder))
-                    .ToList();
-                if (folders.Count > 0)
-                {
-                    await ViewModel.DropFoldersFromEmptyCommand.ExecuteAsync(folders);
-                }
-            }
-            catch (Exception ex)
-            {
-                App.GetLogger<MusicBrowsePage>().LogError(ex, $"EmptyLibraryGrid_Drop 拖放文件夹失败: {ex.Message}");
-            }
         }
 
         public void SelectBarAlbum(string Album)

@@ -15,7 +15,7 @@
     <PageCoverXaml>$(BaseIntermediateOutputPath)PageCover/PlayingDetailPage.xaml</PageCoverXaml>
   </PropertyGroup>
   <ItemGroup>
-    <PackageReference Include="Microsoft.WindowsAppSDK" Version="2.6.5" />
+    <PackageReference Include="Microsoft.WindowsAppSDK" Version="2.7.0" />
     <PackageReference Include="Microsoft.Graphics.Win2D" Version="1.4.0" />
     <PackageReference Include="CommunityToolkit.Mvvm" Version="8.4.2" />
     <PackageReference Include="Microsoft.Extensions.DependencyInjection" Version="11.0.0" />
@@ -38,9 +38,10 @@
     <Compile Include="../../View/PlayingDetailPage.HdrCover.cs;../../View/PlayingDetailPage.HdrEntrance.cs;../../View/PlayingDetailPage.Layout.cs;../../View/PlaybackLyricsLayout.cs;../../View/PlayingDetailPage.Parallax.cs" />
     <Compile Include="../../ViewModel/Pages/PlayingDetailViewModel.Presentation.cs" />
     <PackageReference Include="Microsoft.Xaml.Behaviors.WinUI.Managed" Version="3.0.1" />
-    <Compile Include="../../Behaviors/FadeImageBehavior.cs" />
+    <Compile Include="../../Behaviors/FadeImageBehavior.cs;../../Helper/CoverFadeTransition.cs;../../Helper/FadingCoverPresenter.cs" />
     <Compile Include="../../Controls/ImageSwitcher.xaml.cs;../../Controls/ShadowImage.xaml.cs" />
     <Compile Include="../../Helper/CoverLoadState.cs;../../Helper/ImageHelper.cs;../../Helper/TransitionCache.cs" />
+    <Compile Include="../HomeUiRegression/WindowCapture.cs" Link="WindowCapture.cs" />
     <Page Include="../../Controls/ImageSwitcher.xaml" Link="Controls/ImageSwitcher.xaml" />
     <Page Include="../../Controls/ShadowImage.xaml" Link="Controls/ShadowImage.xaml" />
     <Page Include="$(PageCoverXaml)" Link="View/PlayingDetailPage.xaml" />
@@ -48,5 +49,16 @@
   <Target Name="PreparePageCoverXaml" BeforeTargets="MarkupCompilePass1"
           Inputs="../../View/PlayingDetailPage.xaml;PreparePageCoverXaml.ps1" Outputs="$(PageCoverXaml)">
     <Exec Command="powershell.exe -NoProfile -ExecutionPolicy Bypass -File &quot;PreparePageCoverXaml.ps1&quot; -Source &quot;../../View/PlayingDetailPage.xaml&quot; -Output &quot;$(PageCoverXaml)&quot;" />
+  </Target>
+  <Target Name="PublishFixtureXaml" AfterTargets="Publish">
+    <PropertyGroup>
+      <_FixtureOutputPath>$([MSBuild]::NormalizeDirectory('$(MSBuildProjectDirectory)', '$(OutputPath)'))</_FixtureOutputPath>
+      <_FixturePublishPath>$([MSBuild]::NormalizeDirectory('$(MSBuildProjectDirectory)', '$(PublishDir)'))</_FixturePublishPath>
+    </PropertyGroup>
+    <ItemGroup>
+      <FixtureXaml Include="$(_FixtureOutputPath)**/*.xbf;$(_FixtureOutputPath)PlaybackHdrProbe.pri"
+                   Exclude="$(_FixturePublishPath)**/*.xbf" />
+    </ItemGroup>
+    <Copy SourceFiles="@(FixtureXaml)" DestinationFiles="@(FixtureXaml->'$(_FixturePublishPath)%(RecursiveDir)%(Filename)%(Extension)')" SkipUnchangedFiles="true" />
   </Target>
 </Project>

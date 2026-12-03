@@ -45,7 +45,15 @@ public sealed partial class RecommendationShelf : UserControl
     public RecommendationShelf()
     {
         InitializeComponent();
+        Items.ElementClearing += (_, args) => SetCoverRealized(args.Element, false);
+        Items.ElementPrepared += (_, args) => SetCoverRealized(args.Element, true);
         Unloaded += OnUnloaded;
+    }
+    private static void SetCoverRealized(UIElement element, bool realized)
+    {
+        // ItemsRepeater may keep recycled data templates loaded under the shelf.
+        if (element is FrameworkElement item && item.FindName("ShelfCover") is MusicCoverControl cover)
+            cover.SetRealized(realized);
     }
     private static void SourceChanged(DependencyObject sender, DependencyPropertyChangedEventArgs args)
     {

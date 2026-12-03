@@ -18,7 +18,10 @@
                     Title="{x:Bind ViewModel.AppViewModel.InfoBarTitle, Mode=OneWay}"
                     IsOpen="{x:Bind ViewModel.AppViewModel.InfoBarIsOpen, Mode=TwoWay}"
                     Message="{x:Bind ViewModel.AppViewModel.InfoBarMessage, Mode=OneWay}" />
-                <Grid x:Name="BrowserColumns" Grid.Row="1">
+                <Grid
+                    x:Name="BrowserColumns"
+                    Grid.Row="1"
+                    Visibility="{x:Bind tools:BindUtils.VisiblilityToVisibilityConverter(EmptyLibraryGrid.Visibility), Mode=OneWay}">
                     <Grid.ColumnDefinitions>
                         <ColumnDefinition Width="{x:Bind ViewModel.FolderColumnWidth, Mode=TwoWay}" MinWidth="170" />
                         <ColumnDefinition Width="12" />
@@ -250,6 +253,10 @@
                         </InfoBar>
                     </Grid>
                 </Grid>
+                <controls:EmptyLibraryControl
+                    x:Name="EmptyLibraryGrid"
+                    Grid.Row="1"
+                    Visibility="{x:Bind tools:BindUtils.BoolAndVisibilityToVisibilityConverter(ViewModel.IsEmpty, ViewModel.AppViewModel.LibraryEmptyVisibility), Mode=OneWay}" />
             </Grid>
         </ContentControl>
         <ContentControl

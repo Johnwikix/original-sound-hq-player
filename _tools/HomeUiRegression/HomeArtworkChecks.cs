@@ -4,9 +4,7 @@ using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Hosting;
 using Microsoft.UI.Xaml.Media.Imaging;
-using Microsoft.Xaml.Interactivity;
 using Windows.Foundation;
-using WinUIMusicPlayer.Behaviors;
 using WinUIMusicPlayer.Model;
 using WinUIMusicPlayer.Utils;
 using WinUIMusicPlayer.View;
@@ -136,32 +134,51 @@ internal sealed partial class HomePolishWindow
 
 internal sealed partial class RegressionApplication
 {
-    private async Task CheckRefreshArtworkAsync(HomePage page, WinUIMusicPlayer.ViewModel.HomeViewModel home, FeaturedCarousel carousel)
+    private async Task CheckRefreshArtworkAsync(Window window, HomePage page, WinUIMusicPlayer.ViewModel.HomeViewModel home, FeaturedCarousel carousel)
     {
         var hero = (MusicCoverControl)((HomeHeroCard)page.FindName("HomeHero")).FindName("Artwork");
         var shelf = (RecommendationShelf)page.FindName("SongsShelf");
+        var items = (ItemsRepeater)shelf.FindName("Items");
+        var viewport = (ScrollView)shelf.FindName("ShelfScroll");
         IEnumerable<MusicCoverControl> Tiles() => Descendants<HomeCarouselTile>(carousel)
+            .Where(tile => tile.IsLoaded && tile.ActualWidth > 0 && tile.ActualHeight > 0)
             .Select(tile => (MusicCoverControl)tile.FindName("Artwork"));
-        IEnumerable<MusicCoverControl> Cards() => Descendants<MusicCoverControl>(shelf);
+        IEnumerable<HomeSongItem> RealizedCards()
+        {
+            for (int index = 0; index < items.ItemsSourceView.Count; index++)
+                if (items.TryGetElement(index) is HomeSongItem item) yield return item;
+        }
+        IEnumerable<MusicCoverControl> VisibleCovers()
+        {
+            foreach (var card in RealizedCards())
+            {
+                double left = card.TransformToVisual(viewport).TransformPoint(default).X;
+                if (card.ActualWidth > 0 && left < viewport.ViewportWidth && left + card.ActualWidth > 0)
+                    yield return (MusicCoverControl)card.FindName("ShelfCover");
+            }
+        }
         static Image Current(MusicCoverControl cover) => (Image)cover.FindName("CoverImage");
         static bool Ready(MusicCoverControl cover) => Current(cover).Source is not null;
         static Image? Outgoing(MusicCoverControl cover) => ((Grid)cover.FindName("CurrentLayer")).Children
             .OfType<Image>().SingleOrDefault(image => image != Current(cover));
+        static bool Settled(MusicCoverControl cover) => Outgoing(cover)?.Source is null &&
+            ((Image)cover.FindName("PreviousImage")).Source is null;
+        static bool Cleared(MusicCoverControl cover) => !Ready(cover) && Settled(cover);
         bool HeroSliding() => ((Grid)hero.FindName("PreviousLayer")).Opacity > 0;
 
         carousel.Move(-1);
-        await Wait(() => Ready(hero) && Tiles().Any() && Cards().Any() && Tiles().Concat(Cards()).All(Ready));
-        await Wait(() => !HeroSliding() && Tiles().Concat(Cards()).All(cover => Outgoing(cover) is null));
-        var originals = Tiles().Concat(Cards()).ToDictionary(cover => cover, cover => Current(cover).Source);
-        Check(originals.Keys.All(cover => Interaction.GetBehaviors(Current(cover)).OfType<FadeImageBehavior>().Count() == 1)
-            && !Interaction.GetBehaviors(Current(hero)).OfType<FadeImageBehavior>().Any(),
-            "Side and shelf artwork use FadeImageBehavior while the hero keeps its slide");
-        bool FadesItsOwnCover(MusicCoverControl cover) => originals.TryGetValue(cover, out var previous)
-            && Outgoing(cover) is { } outgoing && ReferenceEquals(outgoing.Source, previous)
-            && !ReferenceEquals(Current(cover).Source, previous);
+        await Wait(() => Ready(hero) && Tiles().Any() && VisibleCovers().Any() && Tiles().Concat(VisibleCovers()).All(Ready));
+        await Wait(() => !HeroSliding() && Tiles().Concat(VisibleCovers()).All(Settled));
+        var originals = Tiles().Concat(VisibleCovers()).Distinct().ToDictionary(
+            cover => cover, cover => (cover.Music, Current(cover).Source));
+        Check(originals.Keys.All(cover => cover.EnableFadeTransition) && hero.EnableCarouselTransition,
+            "The visible side and shelf artwork fade while the hero keeps its slide");
+        bool WasRebound(MusicCoverControl cover) => originals.TryGetValue(cover, out var previous)
+            && cover.Music is not null && !ReferenceEquals(cover.Music, previous.Music);
         var refresh = (Button)page.FindName("RefreshButton");
-        bool sawHero = false, sawTile = false, sawCard = false;
-        var tileCovers = Tiles().ToHashSet();
+        bool sawHero = false;
+        var faded = new HashSet<MusicCoverControl>();
+        var animationsEnabled = new Windows.UI.ViewManagement.UISettings().AnimationsEnabled;
         var heroLayer = (Grid)hero.FindName("PreviousLayer");
         var heroToken = heroLayer.RegisterPropertyChangedCallback(UIElement.OpacityProperty, (_, _) => sawHero |= HeroSliding());
         var subscriptions = new List<(Image Image, long Token)>();
@@ -172,9 +189,10 @@ internal sealed partial class RegressionApplication
                 var image = Current(cover);
                 long token = image.RegisterPropertyChangedCallback(Image.SourceProperty, (_, _) =>
                 {
-                    if (image.Source is null || !FadesItsOwnCover(cover)) return;
-                    if (tileCovers.Contains(cover)) sawTile = true;
-                    else sawCard = true;
+                    var previous = originals[cover].Source;
+                    if (image.Source is not null && ReferenceEquals(Outgoing(cover)?.Source, previous) &&
+                        !ReferenceEquals(image.Source, previous))
+                        faded.Add(cover);
                 });
                 subscriptions.Add((image, token));
             }
@@ -182,14 +200,17 @@ internal sealed partial class RegressionApplication
             var firstHero = hero.Music;
             refresh.Command.Execute(refresh.CommandParameter);
             await Wait(() => !ReferenceEquals(firstBatch, home.Songs));
-            if (new Windows.UI.ViewManagement.UISettings().AnimationsEnabled)
+            await Wait(() => VisibleCovers().Any(WasRebound) && Tiles().Any(WasRebound));
+            var changedCards = VisibleCovers().Where(WasRebound).ToArray();
+            var changedTiles = Tiles().Where(WasRebound).ToArray();
+            if (animationsEnabled)
             {
                 // The new batch can select the same hero. Navigate to a different one to exercise its slide.
                 if (ReferenceEquals(firstHero, hero.Music)) carousel.Move(1);
-                try { await Wait(() => sawHero && sawTile && sawCard); }
-                catch (TimeoutException ex) { throw new TimeoutException($"Missing artwork transition: hero={sawHero}, tile={sawTile}, card={sawCard}", ex); }
-                Check(sawHero && sawTile && sawCard, "Change batch transitions the hero, side tiles and song shelf covers");
+                await Wait(() => sawHero && changedCards.All(faded.Contains) && changedTiles.All(faded.Contains));
+                Check(true, $"Hero slides and all {changedCards.Length} changed visible shelf covers and {changedTiles.Length} side covers fade from their own image");
             }
+            else Check(!sawHero && faded.Count == 0, "A change of batch respects disabled system animations");
         }
         finally
         {
@@ -201,17 +222,31 @@ internal sealed partial class RegressionApplication
         refresh.Command.Execute(refresh.CommandParameter);
         await Field<Task>(home, "_refreshTask");
         Check(!ReferenceEquals(home.Songs, intermediateBatch), "Repeated refresh publishes the latest batch");
-        await Wait(() => Ready(hero) && Tiles().Any(Ready) && Cards().Any(Ready)
-            && !HeroSliding() && Tiles().Concat(Cards()).All(cover => Outgoing(cover) is null));
-        Check(((Image)hero.FindName("PreviousImage")).Source is null
-            && Tiles().Concat(Cards()).All(cover => ((Image)cover.FindName("PreviousImage")).Source is null),
+        await Wait(() => Ready(hero) && Tiles().Any(Ready) && VisibleCovers().Any(Ready)
+            && !HeroSliding() && Tiles().Concat(VisibleCovers()).All(Settled));
+        Check(Settled(hero) && Tiles().Concat(VisibleCovers()).All(Settled),
             "Refreshed covers release outgoing images after settling");
-        var items = (ItemsRepeater)shelf.FindName("Items");
         for (int i = 0; i < home.Songs.Count; i++)
             if (items.TryGetElement(i) is HomeSongItem item)
-                Check(ReferenceEquals(item.Tag, home.Songs[i])
-                    && ReferenceEquals(Descendants<MusicCoverControl>(item).Single().Music, home.Songs[i].Music),
+                Check(ReferenceEquals(item.Tag, home.Songs[i]) &&
+                    ReferenceEquals(((MusicCoverControl)item.FindName("ShelfCover")).Music, home.Songs[i].Music) &&
+                    Descendants<TextBlock>(item).Any(text => text.Text == home.Songs[i].Music.Title),
                     $"Shelf position {i} displays and opens the new song");
+
+        var recycled = RealizedCards().Select(item => (MusicCoverControl)item.FindName("ShelfCover")).ToArray();
+        shelf.ItemsSource = Array.Empty<WinUIMusicPlayer.ViewModel.HomeSong>();
+        await Wait(() => recycled.All(Cleared));
+        Check(true, $"Recycling releases both images for {recycled.Length} covers, including {recycled.Count(cover => cover.IsLoaded)} still loaded");
+
+        shelf.ItemsSource = home.Songs;
+        await Wait(() => VisibleCovers().Any() && VisibleCovers().All(Ready));
+        Check(ReferenceEquals(((MusicCoverControl)((HomeSongItem)items.TryGetElement(0)).FindName("ShelfCover")).Music, home.Songs[0].Music),
+            "Re-preparing the shelf uses the newest cover binding");
+        var detaching = VisibleCovers().First();
+        detaching.Music = home.Songs.First(song => !ReferenceEquals(song.Music, detaching.Music)).Music;
+        window.Content = new Grid();
+        await Wait(() => !detaching.IsLoaded && Cleared(detaching));
+        Check(true, "Unloading with a pending request releases both images");
     }
 
     private async Task CheckHoverHandoffAsync(HomePage page, WinUIMusicPlayer.ViewModel.HomeViewModel home)
