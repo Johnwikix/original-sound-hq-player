@@ -1,3 +1,9 @@
+## 2026-12-04 保持启动同步时的歌曲列表稳定
+
+- `WebDavLibraryService`、`MusicDatabaseService.WebDav` 跳过未发生曲库变化的启动扫描结果。多个远程来源有变化时合并成一次曲库更新。
+- `LibraryProjectionService` 复用未变化的歌曲行，少量增删和重排逐项更新，大规模变化合并为一次列表更新。
+- `WebDavSourcesControl` 将远程来源卡片左侧的云按钮改为装饰图标，保留扫描和更多操作。
+
 ## 2026-12-03 将 DTS 解码限制为经典 Core
 
 - `Libraries/FFmpeg/x64` 将 DTS-CD 和带兼容 Core 的 DTS 音轨解码为 Core PCM。拒绝 DTS Express 与无 Core 的 DTS-HD，包括 PCM 标记的 WAV 载体。

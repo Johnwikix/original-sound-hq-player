@@ -2319,9 +2319,6 @@
   <data name="WebDavMoreAction" xml:space="preserve">
     <value>Más acciones</value>
   </data>
-  <data name="WebDavBrowseAction" xml:space="preserve">
-    <value>Explorar</value>
-  </data>
   <data name="WebDavScanAction" xml:space="preserve">
     <value>Actualizar</value>
   </data>
@@ -2975,9 +2972,6 @@ Consulta el registro para ver todos los detalles.</value></data>
   </data>
   <data name="MusicSourcesTestSucceeded" xml:space="preserve">
     <value>Conexión verificada. Puedes guardar la fuente y escanear la biblioteca.</value>
-  </data>
-  <data name="MusicSourcesShowSongs" xml:space="preserve">
-    <value>Ver canciones</value>
   </data>
   <data name="MusicSourcesScanning" xml:space="preserve">
     <value>Sincronizando la biblioteca</value>

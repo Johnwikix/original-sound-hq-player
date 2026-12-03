@@ -2319,9 +2319,6 @@
   <data name="WebDavMoreAction" xml:space="preserve">
     <value>その他の操作</value>
   </data>
-  <data name="WebDavBrowseAction" xml:space="preserve">
-    <value>参照</value>
-  </data>
   <data name="WebDavScanAction" xml:space="preserve">
     <value>更新</value>
   </data>
@@ -2975,9 +2972,6 @@ SHA-256: {5}
   </data>
   <data name="MusicSourcesTestSucceeded" xml:space="preserve">
     <value>接続を確認しました。保存してライブラリをスキャンできます。</value>
-  </data>
-  <data name="MusicSourcesShowSongs" xml:space="preserve">
-    <value>曲を表示</value>
   </data>
   <data name="MusicSourcesScanning" xml:space="preserve">
     <value>ライブラリを同期中</value>

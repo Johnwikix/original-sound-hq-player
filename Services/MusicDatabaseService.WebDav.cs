@@ -126,12 +126,11 @@ public partial class MusicDatabaseService
             "SELECT COUNT(*) FROM RemoteTrack WHERE SourceId = ? AND Missing = 0", sourceId);
     }
 
-    /// <summary>提交一个目录批次并返回 (可见曲目列表, 可见新增数)。
-    /// 可见新增 = 新插入曲目 + 重新纳入范围/复现的缺失曲目；供调用方判断是否需要重建列表投影。</summary>
-    public async Task<(List<Music> Batch, int VisibleAdds)> CommitRemoteEntriesAsync(WebDavSource source, string parent, string run, IReadOnlyList<WebDavEntry> entries)
+    /// <summary>记录扫描状态，仅返回新增、复现或属性变化的曲目。</summary>
+    public async Task<List<Music>> CommitRemoteEntriesAsync(WebDavSource source, string parent, string run,
+        IReadOnlyList<WebDavEntry> entries, Action? onCommitted = null)
     {
         var changed = new List<Music>(entries.Count);
-        int visibleAdds = 0;
         await _dbConnection.RunInTransactionAsync(db =>
         {
             // 删除来源与迟到扫描提交通过数据库事务串行，迟到结果不能重建已移除来源。
@@ -141,6 +140,7 @@ public partial class MusicDatabaseService
             {
                 var remote = db.FindWithQuery<RemoteTrack>("SELECT * FROM RemoteTrack WHERE SourceId = ? AND Href = ? COLLATE BINARY", source.Id, entry.Href);
                 var music = remote is null ? null : db.Find<Music>(remote.MusicId);
+                bool inserted = music is null;
                 if (music is null)
                 {
                     music = new Music
@@ -153,35 +153,39 @@ public partial class MusicDatabaseService
                     db.Insert(music);
                     MusicMetadataStorage.AttachSong(db, music);
                     remote = new RemoteTrack { MusicId = music.Id, SourceId = source.Id, Href = entry.Href, ParentHref = parent };
-                    visibleAdds++;
                 }
                 string modified = entry.Modified?.ToString("O") ?? "";
                 bool versionChanged = remote!.Length != entry.Length || remote.ETag != entry.ETag || remote.Modified != modified;
-                if (music.Extension.StartsWith('.')) { music.Extension = music.Extension.TrimStart('.'); db.Update(music); }
-                if (versionChanged || music.ImageHash.Length == 0)
+                bool normalizeExtension = music.Extension.StartsWith('.');
+                bool restoreAvailability = music.IsMissing || music.IsDetached;
+                bool updateCover = versionChanged || music.ImageHash.Length == 0;
+                if (normalizeExtension) music.Extension = music.Extension.TrimStart('.');
+                if (updateCover)
                 {
                     remote.MetadataState = "Pending";
                     music.ImageHash = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes($"{source.Id}\n{entry.Href}\n{entry.ETag}\n{modified}\n{entry.Length}")));
-                    db.Update(music);
                 }
-                if (remote.Missing) visibleAdds++;
+                if (restoreAvailability)
+                {
+                    music.IsMissing = false;
+                    music.IsDetached = false;
+                }
+                if (normalizeExtension || updateCover || restoreAvailability) db.Update(music);
+                if (inserted || normalizeExtension || updateCover || restoreAvailability || remote.Missing) changed.Add(music);
                 remote.Length = entry.Length;
                 remote.ETag = entry.ETag;
                 remote.Modified = modified;
                 remote.SeenRun = run;
                 remote.Missing = false;
-                if (music.IsMissing || music.IsDetached)
-                {
-                    music.IsMissing = false;
-                    music.IsDetached = false;
-                    db.Execute("UPDATE Music SET IsMissing=0,IsDetached=0 WHERE Id=?", music.Id);
-                }
                 db.InsertOrReplace(remote);
-                changed.Add(music);
             }
         });
-        await ApplyAutomaticSongLinksAsync(changed);
-        return (changed, visibleAdds);
+        if (changed.Count != 0)
+        {
+            onCommitted?.Invoke();
+            await ApplyAutomaticSongLinksAsync(changed);
+        }
+        return changed;
     }
 
     /// <summary>返回本次转入缺失（Missing 1←0）的行数；已是缺失的行不再计数，返回值即可见移除数。</summary>
@@ -197,7 +201,7 @@ public partial class MusicDatabaseService
         {
             string predicate = parent is null ? "SourceId=? AND SeenRun<>?" : "SourceId=? AND ParentHref=? COLLATE BINARY AND SeenRun<>?";
             object[] args = parent is null ? [sourceId, run] : [sourceId, parent, run];
-            if (MusicMetadataStorage.HasSongs(db)) db.Execute("UPDATE Music SET IsMissing=1 WHERE Id IN (SELECT MusicId FROM RemoteTrack WHERE " + predicate + ")", args);
+            if (MusicMetadataStorage.HasSongs(db)) db.Execute("UPDATE Music SET IsMissing=1 WHERE IsMissing=0 AND Id IN (SELECT MusicId FROM RemoteTrack WHERE " + predicate + ")", args);
             changed = db.Execute("UPDATE RemoteTrack SET Missing=1 WHERE Missing=0 AND " + predicate, args);
         });
         return changed;
@@ -215,7 +219,7 @@ public partial class MusicDatabaseService
             "(lower(Music.Extension) IN ('dsf', 'dff', '.dsf', '.dff') AND Music.SampleRate > 0 AND Music.SampleRate < 2822400 AND Music.SampleRate % 8 = 0)) " +
             "ORDER BY RemoteTrack.MusicId LIMIT 64", sourceId, afterId);
 
-    public async Task<Music?> CommitRemoteMetadataAsync(RemoteTrack expected, RemoteMetadata? metadata, string status)
+    public async Task<Music?> CommitRemoteMetadataAsync(RemoteTrack expected, RemoteMetadata? metadata, string status, Action? onCommitted = null)
     {
         Music? result = null;
         await _dbConnection.RunInTransactionAsync(db =>
@@ -226,36 +230,54 @@ public partial class MusicDatabaseService
             if (music is null) return;
             if (metadata is not null)
             {
-                music.TitleFromFileName = string.IsNullOrWhiteSpace(metadata.Title);
-                music.Title = music.TitleFromFileName == true
+                bool titleFromFileName = string.IsNullOrWhiteSpace(metadata.Title);
+                string title = titleFromFileName
                     ? Path.GetFileNameWithoutExtension(Uri.UnescapeDataString(remote.Href))
                     : metadata.Title;
-                music.Author = metadata.Artist;
-                music.Album = metadata.Album;
-                music.TrackNumber = metadata.Track;
-                music.DiskNumber = metadata.Disc;
-                music.Year = metadata.Year;
-                music.SampleRate = metadata.SampleRate;
-                music.Channel = metadata.Channels;
-                music.BitDepth = metadata.BitDepth;
-                music.BitRate = metadata.BitRate;
-                music.Duration = TimeSpan.FromMilliseconds(metadata.DurationMs);
-                music.CodecId = metadata.CodecId;
-                music.EncodingKind = metadata.EncodingKind;
-                if (metadata.AdditionalMetadata is { } tags) tags.ApplyTo(music);
-                music.UpdateTime = DateTime.Now;
-                // 仅更新元数据，不覆盖在 UI 上并发发生的收藏、统计和歌词偏移。
-                db.Execute("UPDATE Music SET Title=?,TitleFromFileName=?,Author=?,Album=?,TrackNumber=?,DiskNumber=?,Year=?,SampleRate=?,Channel=?,BitDepth=?,BitRate=?,Duration=?,UpdateTime=?,CodecId=?,EncodingKind=?,MetadataRevision=MetadataRevision+1 WHERE Id=?",
-                    music.Title, music.TitleFromFileName, music.Author, music.Album, music.TrackNumber, music.DiskNumber, music.Year, music.SampleRate, music.Channel,
-                    music.BitDepth, music.BitRate, music.Duration, music.UpdateTime, music.CodecId, music.EncodingKind, music.Id);
-                if (metadata.AdditionalMetadata is { } additional) MusicMetadataStorage.Save(db, music.Id, additional);
-                music.MetadataRevision++;
-                result = music;
+                TimeSpan duration = TimeSpan.FromMilliseconds(metadata.DurationMs);
+                if (music.TitleFromFileName != titleFromFileName || music.Title != title || music.Author != metadata.Artist ||
+                    music.Album != metadata.Album || music.TrackNumber != metadata.Track || music.DiskNumber != metadata.Disc ||
+                    music.Year != metadata.Year || music.SampleRate != metadata.SampleRate || music.Channel != metadata.Channels ||
+                    music.BitDepth != metadata.BitDepth || music.BitRate != metadata.BitRate || music.Duration != duration ||
+                    music.CodecId != metadata.CodecId || music.EncodingKind != metadata.EncodingKind ||
+                    (metadata.AdditionalMetadata is { } tags && (!music.AdditionalMetadataRead || AdditionalMusicMetadata.From(music) != tags)))
+                {
+                    music.TitleFromFileName = titleFromFileName;
+                    music.Title = title;
+                    music.Author = metadata.Artist;
+                    music.Album = metadata.Album;
+                    music.TrackNumber = metadata.Track;
+                    music.DiskNumber = metadata.Disc;
+                    music.Year = metadata.Year;
+                    music.SampleRate = metadata.SampleRate;
+                    music.Channel = metadata.Channels;
+                    music.BitDepth = metadata.BitDepth;
+                    music.BitRate = metadata.BitRate;
+                    music.Duration = duration;
+                    music.CodecId = metadata.CodecId;
+                    music.EncodingKind = metadata.EncodingKind;
+                    music.UpdateTime = DateTime.Now;
+                    // 仅更新元数据，不覆盖在 UI 上并发发生的收藏、统计和歌词偏移。
+                    db.Execute("UPDATE Music SET Title=?,TitleFromFileName=?,Author=?,Album=?,TrackNumber=?,DiskNumber=?,Year=?,SampleRate=?,Channel=?,BitDepth=?,BitRate=?,Duration=?,UpdateTime=?,CodecId=?,EncodingKind=?,MetadataRevision=MetadataRevision+1 WHERE Id=?",
+                        music.Title, music.TitleFromFileName, music.Author, music.Album, music.TrackNumber, music.DiskNumber, music.Year, music.SampleRate, music.Channel,
+                        music.BitDepth, music.BitRate, music.Duration, music.UpdateTime, music.CodecId, music.EncodingKind, music.Id);
+                    if (metadata.AdditionalMetadata is { } additional)
+                    {
+                        additional.ApplyTo(music);
+                        MusicMetadataStorage.Save(db, music.Id, additional);
+                    }
+                    music.MetadataRevision++;
+                    result = music;
+                }
             }
-            remote.MetadataState = status;
-            db.Update(remote);
+            if (remote.MetadataState != status)
+                db.Execute("UPDATE RemoteTrack SET MetadataState=? WHERE MusicId=?", status, remote.MusicId);
         });
-        if (result is not null) await ApplyAutomaticSongLinksAsync([result]);
+        if (result is not null)
+        {
+            onCommitted?.Invoke();
+            await ApplyAutomaticSongLinksAsync([result]);
+        }
         return result;
     }
 

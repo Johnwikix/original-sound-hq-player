@@ -38,15 +38,4 @@ public sealed partial class WebDavSourcesControl : UserControl
         }
         finally { _editing = false; }
     }
-    private async void Browse_Click(object sender, RoutedEventArgs e)
-    {
-        if ((sender as Button)?.Tag is not WebDavSourceItem item) return;
-        if (item.Source.Kind == RemoteSourceKind.WebDav)
-            await new WebDavBrowserDialog(item.Source).ShowThemedAsync(XamlRoot);
-        else
-        {
-            ViewModel.ShowSongs(item.Source);
-            App.Services.GetRequiredService<LibraryNavigationService>().ShowSongs();
-        }
-    }
 }

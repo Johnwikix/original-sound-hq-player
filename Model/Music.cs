@@ -25,7 +25,7 @@ namespace WinUIMusicPlayer.Model
         /// <summary>获取或设置确认缺失状态；保留用户资料。</summary>
         public bool IsMissing { get; set { if (SetProperty(ref field, value)) OnPropertyChanged(nameof(IsPlayable)); } }
         /// <summary>获取或设置已从库解绑但为恢复保留的状态。</summary>
-        public bool IsDetached { get; set; }
+        public bool IsDetached { get; set { if (SetProperty(ref field, value)) OnPropertyChanged(nameof(IsPlayable)); } }
         public int? CueSheetId { get; set; }
         public string CuePath { get; set; } = "";
         public int CueTrackNo { get; set; }
@@ -65,7 +65,7 @@ namespace WinUIMusicPlayer.Model
         public string Path { get; set => SetProperty(ref field, value); } = string.Empty;
         public string Title { get; set => SetProperty(ref field, value); } = string.Empty;
         public string Author { get; set => SetProperty(ref field, value); } = string.Empty;
-        public TimeSpan Duration { get; set; }
+        public TimeSpan Duration { get; set => SetProperty(ref field, value); }
         public string Album { get; set => SetProperty(ref field, value); } = string.Empty;
 
         /// <summary>获取或设置专辑艺术家；未提供时为空。</summary>

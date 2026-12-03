@@ -2319,9 +2319,6 @@
   <data name="WebDavMoreAction" xml:space="preserve">
     <value>More actions</value>
   </data>
-  <data name="WebDavBrowseAction" xml:space="preserve">
-    <value>Browse</value>
-  </data>
   <data name="WebDavScanAction" xml:space="preserve">
     <value>Update</value>
   </data>
@@ -2975,9 +2972,6 @@ See the log for full details.</value></data>
   </data>
   <data name="MusicSourcesTestSucceeded" xml:space="preserve">
     <value>Connection verified. You can save and scan the library.</value>
-  </data>
-  <data name="MusicSourcesShowSongs" xml:space="preserve">
-    <value>Show songs</value>
   </data>
   <data name="MusicSourcesScanning" xml:space="preserve">
     <value>Syncing library</value>
