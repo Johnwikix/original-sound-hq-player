@@ -7,11 +7,12 @@ using System.Numerics;
 
 namespace WinUIMusicPlayer.View.Controls;
 
-/// <summary>移植 DevWinUI 10.8.0 ImageFrame 的 SlideLeft/SlideRight 和旧图淡出，不参与图像加载。</summary>
+/// <summary>主轮播使用 DevWinUI ImageFrame 的滑入与旧图淡出，推荐缩略图只淡出旧图。</summary>
 internal sealed class StoreCarouselImageMotion : IDisposable
 {
     /// <summary>沿用 ImageFrame.DefaultTransitionDuration，也供 StoreCarousel 文字区使用。</summary>
     internal static readonly TimeSpan Duration = TimeSpan.FromMilliseconds(700);
+    private static readonly TimeSpan FadeDuration = TimeSpan.FromMilliseconds(300);
     private readonly FrameworkElement _current;
     private readonly FrameworkElement _previous;
     private Visual? _currentVisual;
@@ -34,26 +35,28 @@ internal sealed class StoreCarouselImageMotion : IDisposable
         _currentVisual = ElementCompositionPreview.GetElementVisual(_current);
         _previousVisual = ElementCompositionPreview.GetElementVisual(_previous);
         var compositor = _currentVisual.Compositor;
-        _offsetAnimation = compositor.CreateVector3KeyFrameAnimation();
-        _offsetAnimation.Target = "Offset";
-        _offsetAnimation.Duration = Duration;
-        _offsetAnimation.InsertKeyFrame(1, Vector3.Zero);
         _fadeOutAnimation = compositor.CreateScalarKeyFrameAnimation();
+        _fadeOutAnimation.InsertKeyFrame(0, 1);
         _fadeOutAnimation.InsertKeyFrame(1, 0);
-        _fadeOutAnimation.Duration = Duration;
         Stop();
     }
-    /// <summary>新图从完整画幅之外进入，旧图保持位置并淡出；初次加载同样执行滑入。</summary>
-    internal void Start(bool fromRight, double width)
+    /// <summary>从指定水平偏移滑入新图；偏移为零时原地渐变。</summary>
+    internal void Start(double slideOffset)
     {
-        if (_currentVisual is null || _previousVisual is null) return;
+        if (_currentVisual is null || _previousVisual is null || _fadeOutAnimation is null) return;
         Stop();
-        _currentVisual.Offset = new Vector3((float)(fromRight ? width : -width), 0, 0);
-        _currentVisual.Opacity = 1;
+        _fadeOutAnimation.Duration = slideOffset == 0 ? FadeDuration : Duration;
         _previousVisual.Opacity = 1;
         _batch = _currentVisual.Compositor.CreateScopedBatch(CompositionBatchTypes.Animation);
         _batch.Completed += BatchCompleted;
-        _currentVisual.StartAnimation("Offset", _offsetAnimation);
+        if (slideOffset != 0)
+        {
+            _offsetAnimation ??= _currentVisual.Compositor.CreateVector3KeyFrameAnimation();
+            _offsetAnimation.Duration = Duration;
+            _offsetAnimation.InsertKeyFrame(0, new Vector3((float)slideOffset, 0, 0));
+            _offsetAnimation.InsertKeyFrame(1, Vector3.Zero);
+            _currentVisual.StartAnimation("Offset", _offsetAnimation);
+        }
         _previousVisual.StartAnimation("Opacity", _fadeOutAnimation);
         _batch.End();
     }

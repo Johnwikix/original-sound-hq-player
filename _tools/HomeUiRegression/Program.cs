@@ -248,6 +248,12 @@ internal sealed partial class RegressionApplication : Application, IXamlMetadata
             var initialThemes = home.Themes;
             var carousel = (FeaturedCarousel)page.FindName("Featured");
             carousel.AutoShuffle = false; // 手动导航断言需要确定时序，自动轮播单独验证。
+            if (Environment.GetCommandLineArgs().Contains("--cover-refresh"))
+            {
+                await CheckRefreshArtworkAsync(page, home, carousel);
+                File.WriteAllText(_resultPath, string.Join(Environment.NewLine, _results));
+                return;
+            }
             if (Environment.GetCommandLineArgs().Contains("--recommendation-preferences"))
             {
                 await CheckRecommendationPreferencesAsync(home, data, database, analysis, page);

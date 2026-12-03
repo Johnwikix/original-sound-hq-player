@@ -13,7 +13,7 @@
                 PointerEntered="Song_PointerOver" PointerMoved="Song_PointerOver" PointerExited="Song_PointerExited"
                 Invoked="Song_Invoked" LostFocus="Song_LostFocus">
                 <StackPanel Spacing="8">
-                    <controls:MusicCoverControl Music="{x:Bind Music}" Width="160" Height="160" />
+                    <controls:MusicCoverControl Music="{x:Bind Music}" Width="160" Height="160" EnableFadeTransition="True" />
                     <TextBlock Text="{x:Bind Music.Title, Mode=OneWay}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" />
                 </StackPanel>
             </controls:HomeSongItem>

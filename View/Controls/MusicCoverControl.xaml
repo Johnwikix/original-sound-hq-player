@@ -12,7 +12,7 @@
         </ResourceDictionary>
     </UserControl.Resources>
     <Grid x:Name="CoverPresentation" Background="{ThemeResource CoverPlaceholderBrush}" SizeChanged="Cover_SizeChanged">
-        <Grid x:Name="PreviousLayer" Opacity="0" Background="{ThemeResource CoverPlaceholderBrush}">
+        <Grid x:Name="PreviousLayer" Opacity="0" Background="{ThemeResource CoverPlaceholderBrush}" IsHitTestVisible="False">
             <FontIcon x:Name="PreviousPlaceholder" Glyph="&#xE93C;" FontSize="44" Foreground="{ThemeResource TextFillColorSecondaryBrush}" Visibility="Collapsed" />
             <Image x:Name="PreviousImage" Stretch="UniformToFill" HorizontalAlignment="Center" VerticalAlignment="Center" />
         </Grid>

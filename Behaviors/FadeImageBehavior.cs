@@ -40,7 +40,9 @@ namespace WinUIMusicPlayer.Behaviors
 
         public static readonly DependencyProperty ImageVisibilityProperty =
             DependencyProperty.Register(nameof(ImageVisibility), typeof(Visibility), typeof(FadeImageBehavior),
-                new PropertyMetadata(Visibility.Collapsed));
+                new PropertyMetadata(Visibility.Visible));
+
+        public bool UseDefaultCover { get; set; } = true;
 
         public bool Enable
         {
@@ -145,12 +147,13 @@ namespace WinUIMusicPlayer.Behaviors
                 try
                 {
                     token.ThrowIfCancellationRequested();
-                    source ??= await LoadDefaultCoverAsync(isDark, token);
+                    if (usesDefault && UseDefaultCover)
+                        source = await LoadDefaultCoverAsync(isDark, token);
 
                     if (!token.IsCancellationRequested && _loadState.IsCurrent(version))
                     {
                         bool hasSource = source is not null;
-                        if (hasSource && _loadState.CanAnimateTo(usesDefault))
+                        if (_loadState.CanAnimateTo(usesDefault) && (hasSource || !UseDefaultCover))
                             TransitionToNewSource(source);
                         else
                         {
@@ -367,7 +370,11 @@ namespace WinUIMusicPlayer.Behaviors
             }
         }
 
-        private void OnTransitionCompleted(object? sender, object e) => StopAndCleanup();
+        private void OnTransitionCompleted(object? sender, object e)
+        {
+            if (ReferenceEquals(sender, _currentTransitionStoryboard))
+                StopAndCleanup();
+        }
 
         private void StopAndCleanup()
         {

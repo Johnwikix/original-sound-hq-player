@@ -115,8 +115,8 @@ public sealed partial class ListeningReportViewModel : ObservableObject
     public Visibility MonthVisibility => Visible(_period.IsMonthly);
     public Visibility ReportVisibility => Visible(Presentation is not null);
     public Visibility StatusVisibility => Visible(StatusText.Length > 0);
-    public Visibility RecentVisibility => Visible(CanOpenRecent());
-    public Visibility LoadingVisibility => Visible(IsLoading);
+    public Visibility RecentVisibility => Visible(_snapshot is { PlayCount: 0 } && _latestRecord.HasValue);
+    public Visibility LoadingVisibility => Visible(IsLoading && Presentation is null && StatusText.Length == 0);
     public bool IsPreview => _preview is not null;
     public bool CanPreview => _active && !_stopping && !IsLoading && !IsPreview && !IsSaving && _snapshot is { PlayCount: > 0 };
     public bool CanSelectShader => IsPreview && !_stopping && !IsSaving;
@@ -200,7 +200,10 @@ public sealed partial class ListeningReportViewModel : ObservableObject
         EndPreview();
         _snapshot = null;
         Presentation = null;
+        StatusText = "";
         OnPropertyChanged(nameof(ReportVisibility));
+        OnPropertyChanged(nameof(StatusVisibility));
+        OnPropertyChanged(nameof(RecentVisibility));
         NotifyCommands();
     }
 
@@ -298,12 +301,6 @@ public sealed partial class ListeningReportViewModel : ObservableObject
     private async Task LoadAsync()
     {
         IsLoading = true;
-        _snapshot = null;
-        Presentation = null;
-        StatusText = "";
-        OnPropertyChanged(nameof(ReportVisibility));
-        OnPropertyChanged(nameof(StatusVisibility));
-        OnPropertyChanged(nameof(RecentVisibility));
         NotifyCommands();
 
         try
@@ -321,10 +318,8 @@ public sealed partial class ListeningReportViewModel : ObservableObject
                     _firstRecord = report.FirstRecord;
                     _latestRecord = report.LatestRecord;
                     ApplySelection(_period);
-                    if (report.PlayCount > 0)
-                        Presentation = new(report, CultureInfo.CurrentUICulture);
-                    else
-                        StatusText = GetString("ListeningReportEmpty");
+                    Presentation = report.PlayCount > 0 ? new(report, CultureInfo.CurrentUICulture) : null;
+                    StatusText = report.PlayCount > 0 ? "" : GetString("ListeningReportEmpty");
                     break;
                 }
                 catch (OperationCanceledException) when (cancellation.IsCancellationRequested) { }
@@ -332,6 +327,8 @@ public sealed partial class ListeningReportViewModel : ObservableObject
                 {
                     if (!_active || _stopping || version != _requestVersion) continue;
                     _logger.LogError(ex, "读取听歌报告失败");
+                    _snapshot = null;
+                    Presentation = null;
                     StatusText = GetString("ListeningReportLoadFailed");
                     break;
                 }

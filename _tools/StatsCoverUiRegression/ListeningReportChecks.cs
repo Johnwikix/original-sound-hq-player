@@ -100,6 +100,9 @@ internal static class ListeningReportChecks
         var reportTitle = Find<BreadcrumbBar>(page)!;
         var parentCrumb = Find<BreadcrumbBarItem>(reportTitle, item => Equals(item.Content, "Statistics"))!;
         var reportCrumb = Find<BreadcrumbBarItem>(reportTitle, item => Equals(item.Content, "Listening reports"))!;
+        var chevron = Find<TextBlock>(parentCrumb, block => block.Name == "PART_ChevronTextBlock");
+        check(chevron is { VerticalAlignment: VerticalAlignment.Center } && chevron.Padding == new Thickness(2, 4, 2, 0),
+            "the report heading applies its optical alignment to the native breadcrumb chevron");
         check(((System.Collections.IEnumerable)reportTitle.ItemsSource).Cast<string>().SequenceEqual(["Statistics", "Listening reports"]) &&
             reportCrumb.FontSize == rootCrumb.FontSize && reportTitle.Margin.Equals(statisticsTitle.Margin),
             "report breadcrumb shows the localized path with the statistics heading size and margins");
@@ -156,12 +159,20 @@ internal static class ListeningReportChecks
             Math.Abs(artistSection.TransformToVisual(songSection).TransformPoint(default).Y - songSection.ActualHeight - 8) < 1,
             "narrow rankings stack at full width with the same compact spacing");
         var radio = Find<RadioButtons>(page) ?? throw new InvalidOperationException("Period control missing.");
+        var annualPresentation = vm.Presentation;
         radio.SelectedIndex = 1;
+        check(annualPresentation is not null && ReferenceEquals(vm.Presentation, annualPresentation)
+            && vm.ReportVisibility == Visibility.Visible && vm.LoadingVisibility == Visibility.Collapsed && !vm.CanPreview,
+            "annual report stays visible while the monthly query is pending");
         await UntilAsync(() => !vm.IsLoading && vm.Presentation?.Weekdays.Length == 7);
         check(vm.ModeIndex == 1 && vm.Presentation!.PlayCount == "2", "compiled natural-month selection updates counts");
+        var monthlyPresentation = vm.Presentation;
         vm.SelectedYear = previousYear;
         vm.SelectedMonth = 1;
         vm.SelectedMonth = 12;
+        check(vm.IsLoading && ReferenceEquals(vm.Presentation, monthlyPresentation)
+            && vm.StatusVisibility == Visibility.Collapsed && vm.LoadingVisibility == Visibility.Collapsed && !vm.CanPreview,
+            "rapid year and month changes keep the displayed report in place and disable export");
         await UntilAsync(() => !vm.IsLoading && vm.SelectedMonth == 12 && vm.StatusText.Length > 0);
         check(vm.Presentation is null && !vm.CanPreview && vm.OpenRecentCommand.CanExecute(null),
             "fast period switching shows the latest empty period and offers recovery");

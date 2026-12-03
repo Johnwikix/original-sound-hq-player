@@ -16,8 +16,6 @@ using Microsoft.Extensions.DependencyInjection;
 using System;
 using System.Collections.Generic;
 using System.ComponentModel;
-using System.Threading;
-using System.Threading.Tasks;
 using System.Windows.Input;
 using Windows.Foundation;
 using Windows.Graphics;
@@ -83,8 +81,6 @@ namespace WinUIMusicPlayer.DesktopLyrics
         private WindowStyle? _originalWindowStyle;   // 首次锁定前缓存的解锁态样式
         private bool _disposed;
         private bool _isOverlayVisible = true;
-        private CancellationTokenSource? _taskbarCoverCts;
-        private Music? _taskbarCoverMusic;
         private IDesktopLyricsBoundsHost? _taskbarHost;
         private bool _isTaskbarManipulating;
         private TaskbarResizeEdge _taskbarResizeEdge;
@@ -740,18 +736,18 @@ namespace WinUIMusicPlayer.DesktopLyrics
 
         private void UpdateTaskbarMedia()
         {
-            if (_mode != DesktopLyricsMode.Taskbar) return;
+            if (_mode != DesktopLyricsMode.Taskbar || _disposed) return;
 
             Music? music = AppViewModel.DisplayedPlaybackMusic;
             Visibility musicVisibility = music is null ? Visibility.Collapsed : Visibility.Visible;
             TaskbarCoverButtonHost.Visibility = musicVisibility;
+            TaskbarCoverFade.Enable = music is not null;
             TaskbarSongInfoPanel.IsTabStop = music is not null;
             UpdateTaskbarMediaControls();
             if (music is null)
             {
                 TaskbarTitleText.Text = string.Empty;
                 TaskbarArtistText.Text = string.Empty;
-                RefreshTaskbarCover(null);
                 SetTaskbarCoverHover(false);
                 return;
             }
@@ -762,64 +758,6 @@ namespace WinUIMusicPlayer.DesktopLyrics
                 : string.IsNullOrWhiteSpace(music.Album)
                     ? music.Author
                     : $"{music.Author} · {music.Album}";
-            RefreshTaskbarCover(music);
-        }
-
-        private void RefreshTaskbarCover(Music? music)
-        {
-            if (_mode != DesktopLyricsMode.Taskbar || ReferenceEquals(_taskbarCoverMusic, music)) return;
-
-            _taskbarCoverCts?.Cancel();
-            _taskbarCoverCts?.Dispose();
-            _taskbarCoverCts = null;
-            _taskbarCoverMusic = music;
-            ReplaceTaskbarCover(null);
-            if (music is null) return;
-
-            var cts = new CancellationTokenSource();
-            _taskbarCoverCts = cts;
-            _ = LoadTaskbarCoverAsync(music, cts);
-        }
-
-        private async Task LoadTaskbarCoverAsync(Music music, CancellationTokenSource cts)
-        {
-            try
-            {
-                ImageSource? source = await CoverLoadQueue.EnqueueAsync(music, cts.Token);
-                if (cts.IsCancellationRequested || !ReferenceEquals(_taskbarCoverCts, cts)
-                    || !ReferenceEquals(_taskbarCoverMusic, music) || _disposed)
-                {
-                    (source as IDisposable)?.Dispose();
-                    return;
-                }
-                if (DispatcherQueue.HasThreadAccess)
-                {
-                    ReplaceTaskbarCover(source);
-                }
-                else if (!DispatcherQueue.TryEnqueue(() =>
-                    {
-                        if (cts.IsCancellationRequested || !ReferenceEquals(_taskbarCoverCts, cts)
-                            || !ReferenceEquals(_taskbarCoverMusic, music) || _disposed)
-                            (source as IDisposable)?.Dispose();
-                        else
-                            ReplaceTaskbarCover(source);
-                    }))
-                {
-                    (source as IDisposable)?.Dispose();
-                }
-            }
-            catch (OperationCanceledException) { }
-            catch (Exception ex)
-            {
-                System.Diagnostics.Debug.WriteLine($"[DesktopLyricsWindow] taskbar cover load failed: {ex}");
-            }
-        }
-
-        private void ReplaceTaskbarCover(ImageSource? source)
-        {
-            (TaskbarCoverImage.Source as IDisposable)?.Dispose();
-            TaskbarCoverImage.Source = source;
-            TaskbarCoverPlaceholder.Visibility = source is null ? Visibility.Visible : Visibility.Collapsed;
         }
 
         /// <summary>恢复默认尺寸并置于主屏工作区底部居中（重置按钮调用）。</summary>
@@ -1302,6 +1240,7 @@ namespace WinUIMusicPlayer.DesktopLyrics
                 _taskbarHost = null;
             }
             Bindings?.StopTracking();
+            TaskbarCoverFade.Enable = false;
             if (App.MainWindow is not null)
             {
                 App.MainWindow.themeChanged -= MainWindow_themeChanged;
@@ -1324,11 +1263,6 @@ namespace WinUIMusicPlayer.DesktopLyrics
             StopHoverTimer();
             StopIdleTimer();
             StopAdaptiveColorTimer();
-            _taskbarCoverCts?.Cancel();
-            _taskbarCoverCts?.Dispose();
-            _taskbarCoverCts = null;
-            _taskbarCoverMusic = null;
-            ReplaceTaskbarCover(null);
             ViewModel.PersistBounds();
             _renderer?.Dispose();
             _renderer = null;

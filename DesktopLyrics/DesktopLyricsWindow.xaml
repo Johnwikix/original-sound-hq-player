@@ -3,8 +3,10 @@
     x:Class="WinUIMusicPlayer.DesktopLyrics.DesktopLyricsWindow"
     xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:behaviors="using:WinUIMusicPlayer.Behaviors"
     xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
     xmlns:desktop="using:WinUIMusicPlayer.DesktopLyrics"
+    xmlns:interactivity="using:Microsoft.Xaml.Interactivity"
     xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
     xmlns:tools="using:WinUIMusicPlayer.Utils"
     xmlns:winex="using:WinUIEx"
@@ -42,11 +44,11 @@
                         PointerExited="TaskbarCoverButtonHost_PointerExited">
                         <Grid>
                             <FontIcon
-                                x:Name="TaskbarCoverPlaceholder"
                                 HorizontalAlignment="Center"
                                 VerticalAlignment="Center"
                                 Foreground="{ThemeResource TextFillColorSecondaryBrush}"
-                                Glyph="&#xE93C;" />
+                                Glyph="&#xE93C;"
+                                Visibility="{x:Bind TaskbarCoverFade.ImageVisibility, Mode=OneWay}" />
                             <Button
                                 x:Name="TaskbarCoverPlayPauseButton"
                                 Width="42"
@@ -63,9 +65,19 @@
                                 PointerExited="TaskbarCoverPlayPauseButton_PointerExited"
                                 Style="{StaticResource TaskbarCoverPlayPauseButtonStyle}">
                                 <Grid>
-                                    <Image x:Name="TaskbarCoverImage" Stretch="UniformToFill" />
+                                    <Image Stretch="UniformToFill">
+                                        <interactivity:Interaction.Behaviors>
+                                            <behaviors:FadeImageBehavior
+                                                x:Name="TaskbarCoverFade"
+                                                Duration="00:00:01"
+                                                Enable="False"
+                                                ImageHash="{x:Bind AppViewModel.LyricPageBackgroundHash, Mode=OneWay}"
+                                                UseDefaultCover="False" />
+                                        </interactivity:Interaction.Behaviors>
+                                    </Image>
                                     <FontIcon
                                         x:Name="TaskbarCoverPlayIcon"
+                                        Canvas.ZIndex="2"
                                         FontSize="16"
                                         Glyph="{x:Bind tools:BindUtils.PlayStatusToGlyphConverter(AppViewModel.IsPlaying), Mode=OneWay}"
                                         IsHitTestVisible="False"
