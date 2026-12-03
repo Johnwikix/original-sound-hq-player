@@ -35,10 +35,12 @@
                 <DataTemplate x:DataType="vm:WebDavSourceItem">
                     <Border Padding="12" CornerRadius="8" Background="{ThemeResource CardBackgroundFillColorDefaultBrush}" BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}" BorderThickness="1">
                         <Grid MinHeight="56" ColumnDefinitions="40,*,Auto" ColumnSpacing="12">
-                            <Button Width="40" Height="40" Padding="0" VerticalAlignment="Center" Background="{ThemeResource SubtleFillColorSecondaryBrush}" BorderBrush="Transparent" BorderThickness="0" CornerRadius="10"
-                                    Click="Browse_Click" Tag="{x:Bind}" Style="{StaticResource MenuButtonStyle}" ToolTipService.ToolTip="{x:Bind BrowseLabel}" AutomationProperties.Name="{x:Bind BrowseLabel}">
-                                <FontIcon FontSize="18" Glyph="&#xE753;" Foreground="{ThemeResource TextFillColorPrimaryBrush}" />
-                            </Button>
+                            <Border Width="40" Height="40" VerticalAlignment="Center" CornerRadius="10"
+                                    Background="{ThemeResource SubtleFillColorSecondaryBrush}" IsHitTestVisible="False">
+                                <FontIcon HorizontalAlignment="Center" VerticalAlignment="Center"
+                                          FontSize="18" Glyph="&#xE753;" Foreground="{ThemeResource TextFillColorPrimaryBrush}"
+                                          AutomationProperties.AccessibilityView="Raw" />
+                            </Border>
                             <StackPanel Grid.Column="1" Spacing="3" VerticalAlignment="Center">
                                 <TextBlock Text="{x:Bind Name}" FontSize="15" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" />
                                 <TextBlock Text="{x:Bind Address}" FontSize="12" Foreground="{ThemeResource TextFillColorSecondaryBrush}" TextTrimming="CharacterEllipsis" />

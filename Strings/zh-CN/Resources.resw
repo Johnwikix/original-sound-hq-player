@@ -2318,9 +2318,6 @@
   <data name="WebDavMoreAction" xml:space="preserve">
     <value>更多操作</value>
   </data>
-  <data name="WebDavBrowseAction" xml:space="preserve">
-    <value>浏览</value>
-  </data>
   <data name="WebDavScanAction" xml:space="preserve">
     <value>更新</value>
   </data>
@@ -2974,9 +2971,6 @@ SHA-256：{5}
   </data>
   <data name="MusicSourcesTestSucceeded" xml:space="preserve">
     <value>连接验证成功，可以保存并扫描曲库。</value>
-  </data>
-  <data name="MusicSourcesShowSongs" xml:space="preserve">
-    <value>查看歌曲</value>
   </data>
   <data name="MusicSourcesScanning" xml:space="preserve">
     <value>正在同步曲库</value>

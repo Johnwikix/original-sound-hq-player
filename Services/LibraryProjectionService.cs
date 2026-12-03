@@ -253,9 +253,8 @@ public sealed class LibraryProjectionService(AppState state, LibraryQueries quer
                         if (_requested.TryGetValue(target, out var current) && current.Kind == request.Kind && SongKey(request.Kind) == key)
                         {
                             var visible = result.AsSpan(0, written);
-                            if (_published.TryGetValue(target, out var previous) && previous with { Version = key.Version } == key)
-                                ObservableListUpdates.Apply(target, visible);
-                            else
+                            if (!_published.TryGetValue(target, out var previous) || previous with { Version = key.Version } != key ||
+                                !ObservableListUpdates.TryApplyToSongList(target, visible))
                                 target.FillFrom(visible);
                             _published[target] = key;
                             return;

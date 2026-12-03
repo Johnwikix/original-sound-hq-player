@@ -918,6 +918,14 @@ namespace WinUIMusicPlayer.Services
             finally { _libraryPublishGate.Release(); }
         }
 
+        internal async Task PublishRemoteScanBatchAsync(Action publish, CancellationToken token)
+        {
+            // A snapshot reads SQLite before reaching the UI. Keep a newer scan batch behind that publication.
+            await _libraryPublishGate.WaitAsync(token).ConfigureAwait(false);
+            try { await App.MainWindow.DispatcherQueue.EnqueueAsync(publish).ConfigureAwait(false); }
+            finally { _libraryPublishGate.Release(); }
+        }
+
         public async Task LoadMusicList()
         {
             var songs = await GetMusicListAsync();

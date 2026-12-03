@@ -27,7 +27,7 @@ public sealed partial class TestApp
             var source = new WebDavSource { Name = "Fixture", BaseUri = "http://localhost/dav/", Roots = "/dav/" };
             await sqlite.InsertAsync(source);
             var batch = await db.CommitRemoteEntriesAsync(source, "/dav/", "run", [new("/dav/song.mp3", "song.mp3", false, 10, "v1", null)]);
-            var remote = batch.Batch.Single();
+            var remote = batch.Single();
             Check((await db.Versions.GetVersionsAsync(local.Id)).Count == 1, "remote filenames without artist/album do not auto-link prematurely");
             var expected = (await sqlite.FindAsync<RemoteTrack>(remote.Id))!;
             var tagged = await db.CommitRemoteMetadataAsync(expected, new RemoteMetadata(" song ", "ARTIST", "Album", 1, 1, 2001, 44100, 2, 16, 320, 1000), "Complete");

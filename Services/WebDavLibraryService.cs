@@ -126,10 +126,14 @@ public sealed partial class WebDavLibraryService(MusicDatabaseService database, 
         var sources = await database.GetRemoteSourcesAsync();
         lock (_gate)
         {
+            if (_stop.IsCancellationRequested || !_configuredScans.IsCompleted) return;
             _availabilityLoop ??= Task.Run(() => MonitorAvailabilityAsync(_stop.Token));
+            // Sources can enumerate in parallel while the final library projection is published once.
+            var scans = new List<Task<bool>>();
+            foreach (var source in sources)
+                if (source.Enabled && source.ScanOnStartup) scans.Add(ScanAsync(source, refreshScope: false, deferRefresh: true));
+            if (scans.Count != 0) _configuredScans = FinishConfiguredScansAsync(scans);
         }
-        foreach (var source in sources)
-            if (source.Enabled && source.ScanOnStartup) _ = ScanAsync(source);
     }
     public WebDavScanStatus? GetStatus(int sourceId) { lock (_gate) return _statuses.GetValueOrDefault(sourceId); }
     private void Publish(WebDavScanStatus status)
@@ -189,12 +193,16 @@ public sealed partial class WebDavLibraryService(MusicDatabaseService database, 
                 if (!_stop.IsCancellationRequested) SourcesChanged?.Invoke();
             }).ConfigureAwait(false);
     }
-    private async Task ScanCoreAsync(WebDavSource source, CancellationToken token)
+    private async Task<ScanResult?> ScanCoreAsync(WebDavSource source, CancellationToken token)
     {
-        int found = 0, tagged = 0, visibleChanges = 0;
+        int found = 0, tagged = 0;
+        bool changed = false;
+        Action onCommitted = () => changed = true;
+        string phase = "Completed";
+        string? error = null;
         try
         {
-            if (!await IsCurrentSourceAsync(source).ConfigureAwait(false)) return;
+            if (!await IsCurrentSourceAsync(source).ConfigureAwait(false)) return null;
             var connection = Connect(source);
             await database.RetryDeferredRemoteMetadataAsync(source.Id).ConfigureAwait(false);
             string run = Guid.NewGuid().ToString("N");
@@ -215,37 +223,25 @@ public sealed partial class WebDavLibraryService(MusicDatabaseService database, 
                     batch.Add(entry);
                     found++;
                     if (batch.Count < 64) continue;
-                    var (committed, adds) = await database.CommitRemoteEntriesAsync(source, directory, run, batch).ConfigureAwait(false);
-                    visibleChanges += adds;
-                    await PublishBatchAsync(committed).ConfigureAwait(false);
-                    batch.Clear();
-                    Publish(new(source.Id, "Scanning", found, tagged));
+                    await FlushAsync(directory, batch).ConfigureAwait(false);
                 }
-                if (batch.Count != 0)
-                {
-                    var (committed, adds) = await database.CommitRemoteEntriesAsync(source, directory, run, batch).ConfigureAwait(false);
-                    visibleChanges += adds;
-                    await PublishBatchAsync(committed).ConfigureAwait(false);
-                }
+                if (batch.Count != 0) await FlushAsync(directory, batch).ConfigureAwait(false);
                 token.ThrowIfCancellationRequested();
-                visibleChanges += await database.MarkRemoteDirectoryScannedAsync(source.Id, directory, run).ConfigureAwait(false);
+                changed |= await database.MarkRemoteDirectoryScannedAsync(source.Id, directory, run).ConfigureAwait(false) != 0;
                 Publish(new(source.Id, "Scanning", found, tagged));
             }
             source.LastScanUtc = DateTime.UtcNow;
-            visibleChanges += await database.MarkRemoteSourceScannedAsync(source.Id, run).ConfigureAwait(false);
+            changed |= await database.MarkRemoteSourceScannedAsync(source.Id, run).ConfigureAwait(false) != 0;
             await database.UpdateWebDavScanTimeAsync(source.Id, source.LastScanUtc).ConfigureAwait(false);
-            // 仅有可见增删（新增、复现或转入缺失）时才整库重载收敛排序与移除行；
-            // 服务端无变化时不重建列表，避免启动扫描结束时闪一次。
-            if (visibleChanges != 0 && _library is not null) await _library.RefreshSongsSourceAsync(token).ConfigureAwait(false);
             if (source.ReadMetadata)
             {
-                int after = 0, applied = 0;
+                int after = 0;
                 while (true)
                 {
                     token.ThrowIfCancellationRequested();
                     var pending = await database.GetPendingRemoteMetadataAsync(source.Id, after).ConfigureAwait(false);
                     if (pending.Count == 0) break;
-                    var changed = new List<Music>(pending.Count);
+                    var updated = new List<Music>(pending.Count);
                     foreach (var remote in pending)
                     {
                         token.ThrowIfCancellationRequested();
@@ -263,35 +259,45 @@ public sealed partial class WebDavLibraryService(MusicDatabaseService database, 
                         catch (Exception ex) when (ex is IOException or OperationCanceledException or ArgumentException)
                         { status = "Deferred"; }
                         finally { _metadataSlots.Release(); }
-                        var music = await database.CommitRemoteMetadataAsync(remote, metadata, status).ConfigureAwait(false);
-                        if (music is not null) { changed.Add(music); applied++; }
+                        var music = await database.CommitRemoteMetadataAsync(remote, metadata, status, onCommitted).ConfigureAwait(false);
+                        if (music is not null) updated.Add(music);
                         tagged++;
-                        if (changed.Count >= 16) { await PublishBatchAsync(changed).ConfigureAwait(false); changed.Clear(); }
+                        if (updated.Count >= 16)
+                        {
+                            await PublishBatchAsync(updated).ConfigureAwait(false);
+                            updated.Clear();
+                        }
                         Publish(new(source.Id, "Metadata", found, tagged));
                     }
-                    if (changed.Count != 0) await PublishBatchAsync(changed).ConfigureAwait(false);
+                    if (updated.Count != 0) await PublishBatchAsync(updated).ConfigureAwait(false);
                 }
-                // 元数据就地更新不重排列表；实际写入后收敛一次排序与各页投影。
-                if (applied != 0 && _library is not null) await _library.RefreshSongsSourceAsync(token).ConfigureAwait(false);
             }
-            Publish(new(source.Id, "Completed", found, tagged));
+
+            async Task FlushAsync(string directory, List<WebDavEntry> batch)
+            {
+                var committed = await database.CommitRemoteEntriesAsync(source, directory, run, batch, onCommitted).ConfigureAwait(false);
+                if (committed.Count != 0) await PublishBatchAsync(committed).ConfigureAwait(false);
+                batch.Clear();
+                Publish(new(source.Id, "Scanning", found, tagged));
+            }
         }
-        catch (OperationCanceledException) when (token.IsCancellationRequested) { Publish(new(source.Id, "Cancelled", found, tagged)); }
+        catch (OperationCanceledException) when (token.IsCancellationRequested) { phase = "Cancelled"; }
         catch (Exception ex)
         {
             // HTTP 异常可能携带供应商签名 URL，只记录固定错误类型。
-            string error = ex is WebDavException dav ? dav.Code : token.IsCancellationRequested ? "Cancelled" : "ConnectionFailed";
+            error = ex is WebDavException dav ? dav.Code : token.IsCancellationRequested ? "Cancelled" : "ConnectionFailed";
+            phase = "Failed";
             logger.LogWarning("WebDAV source {SourceId}: {Error}", source.Id, error);
-            Publish(new(source.Id, "Failed", found, tagged, error));
         }
+        return new(new(source.Id, phase, found, tagged, error), changed);
     }
     public static WebDavEntry ToEntry(RemoteTrack track) => new(track.Href,
         string.IsNullOrEmpty(track.ResourcePath) ? Uri.UnescapeDataString(Path.GetFileName(track.Href)) : track.Href, false,
         track.Length, track.ETag, DateTimeOffset.TryParse(track.Modified, out var date) ? date : null);
 
-    private Task PublishBatchAsync(IReadOnlyList<Music> batch) => App.MainWindow.DispatcherQueue.EnqueueAsync(() =>
+    private Task PublishBatchAsync(IReadOnlyList<Music> batch) => database.PublishRemoteScanBatchAsync(() =>
     {
-        if (_stop.IsCancellationRequested || _library is null || batch.Count == 0) return;
+        if (_stop.IsCancellationRequested || _library is null || !_library.CanPublishState) return;
         List<Music> added = [];
         foreach (var item in batch)
         {
@@ -305,13 +311,15 @@ public sealed partial class WebDavLibraryService(MusicDatabaseService database, 
             current.Title = item.Title; current.Author = item.Author; current.Album = item.Album;
             current.TrackNumber = item.TrackNumber; current.DiskNumber = item.DiskNumber; current.Year = item.Year;
             current.BitDepth = item.BitDepth; current.BitRate = item.BitRate; current.SampleRate = item.SampleRate;
-            current.Channel = item.Channel; current.Duration = item.Duration; current.ImageHash = item.ImageHash;
+            current.Channel = item.Channel; current.Duration = item.Duration;
+            // Cover behaviors load when the bound Music changes. Let the snapshot replace a row with a new cover key.
             current.Extension = item.Extension;
             current.FolderPath = item.FolderPath;
             current.LastLevelFolderPath = item.LastLevelFolderPath;
             current.EncodingKind = item.EncodingKind;
             current.CodecId = item.CodecId;
             current.MetadataRevision = item.MetadataRevision;
+            current.UpdateTime = item.UpdateTime;
             current.TitleFromFileName = item.TitleFromFileName;
             current.IsMissing = item.IsMissing;
             current.IsDetached = item.IsDetached;
@@ -321,7 +329,7 @@ public sealed partial class WebDavLibraryService(MusicDatabaseService database, 
         // 逐批 NotifySongsSourceChanged 会让曲目列表整表 Reset（扫描期间持续闪烁），
         // 排序与各页投影由扫描结束时的统一刷新收敛。
         if (added.Count != 0) _library.AppendSongsBatch(added);
-    });
+    }, _stop.Token);
 
     public async Task<(WebDavSource Source, RemoteTrack Track)> ResolveAsync(Music music)
     {
@@ -637,6 +645,7 @@ public sealed partial class WebDavLibraryService(MusicDatabaseService database, 
         Task[] scans;
         Task[] probes;
         Task? availabilityLoop;
+        Task configuredScans;
         lock (_gate)
         {
             scans = new Task[_scans.Count];
@@ -644,10 +653,12 @@ public sealed partial class WebDavLibraryService(MusicDatabaseService database, 
             foreach (var scan in _scans.Values) scans[i++] = scan.Work;
             probes = [.. _probeWork];
             availabilityLoop = _availabilityLoop;
+            configuredScans = _configuredScans;
         }
         if (availabilityLoop is not null) await availabilityLoop;
         await Task.WhenAll(probes);
         await Task.WhenAll(scans);
+        await configuredScans;
         await _coverSlot.WaitAsync();
         _coverSlot.Release();
         await _lyricsSlot.WaitAsync();

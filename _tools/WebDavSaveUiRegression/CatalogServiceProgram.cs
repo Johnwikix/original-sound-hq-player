@@ -1,4 +1,5 @@
 using System.Collections.Concurrent;
+using System.Collections.Specialized;
 using System.Net;
 using System.Text;
 using Microsoft.Extensions.Logging;
@@ -7,6 +8,7 @@ using Microsoft.UI.Dispatching;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using SQLite;
+using Windows.Foundation.Collections;
 using Windows.Security.Credentials;
 using WinUIMusicPlayer.Model;
 using WinUIMusicPlayer.Services;
@@ -48,6 +50,11 @@ internal sealed partial class CatalogServiceApp : Application
         {
             if (Environment.GetEnvironmentVariable("REMOTE_CATALOG_LOCAL_SAVE_AND_SCAN") == "1")
                 await VerifyLocalSaveAndScanAsync(window.DispatcherQueue, directory.FullName, deadline.Token);
+            else if (Environment.GetEnvironmentVariable("REMOTE_CATALOG_STARTUP_SCANS") == "1")
+            {
+                await VerifyStartupScansAsync(window.DispatcherQueue, directory.FullName, deadline.Token);
+                VerifySongListUpdates((Grid)window.Content);
+            }
             else if (Environment.GetEnvironmentVariable("REMOTE_CATALOG_QUEUED_LYRICS") == "1")
                 await VerifyQueuedLyricsAsync(directory.FullName, deadline.Token);
             else if (Environment.GetEnvironmentVariable("REMOTE_CATALOG_JELLYFIN_COVER_ONLY") == "1")
@@ -72,6 +79,175 @@ internal sealed partial class CatalogServiceApp : Application
             window.Close();
             Exit();
         }
+    }
+
+    private static void VerifySongListUpdates(Grid host)
+    {
+        var initial = Enumerable.Range(0, 512).Select(number => new Music { Title = number.ToString() }).ToArray();
+        var rows = new BulkObservableCollection<Music>(initial);
+        var list = new ListView { ItemsSource = rows };
+        host.Children.Add(list);
+        var notifications = new List<NotifyCollectionChangedAction>();
+        rows.CollectionChanged += (_, args) => notifications.Add(args.Action);
+        var vectorChanges = new List<CollectionChange>();
+        list.Items.VectorChanged += (_, args) => vectorChanges.Add(args.CollectionChange);
+
+        Apply(initial);
+        Check(notifications.Count == 0 && vectorChanges.Count == 0, "an unchanged song list emitted a notification");
+        list.SelectedItem = initial[10];
+        var smallChange = new[] { initial[^1] }.Concat(initial.Take(initial.Length - 1)).ToArray();
+        Apply(smallChange);
+        Check(notifications is [NotifyCollectionChangedAction.Remove, NotifyCollectionChangedAction.Add] &&
+            vectorChanges is [CollectionChange.ItemRemoved, CollectionChange.ItemInserted] &&
+            ReferenceEquals(list.SelectedItem, initial[10]), "a small reorder reset the list or lost an unaffected selection");
+
+        notifications.Clear();
+        vectorChanges.Clear();
+        var reversed = smallChange.Reverse().ToArray();
+        Apply(reversed);
+        Check(notifications is [NotifyCollectionChangedAction.Reset] && vectorChanges is [CollectionChange.Reset] && rows.SequenceEqual(reversed),
+            "a large song reorder did not use one bounded bulk notification");
+        Log("PASS: WinUI ListView receives no changes for equal rows, item edits for a small reorder, and one Reset for a large reorder");
+
+        void Apply(Music[] desired)
+        {
+            if (!ObservableListUpdates.TryApplyToSongList(rows, desired)) rows.FillFrom(desired);
+        }
+    }
+
+    private static async Task VerifyStartupScansAsync(DispatcherQueue dispatcher, string directory, CancellationToken token)
+    {
+        using var transport = new WebDavTransport();
+        await using var first = new Fixture();
+        await using var second = new Fixture();
+        await using var manual = new Fixture();
+        var sqlite = await OpenAsync(directory, mustBeFresh: true);
+        try
+        {
+            var database = await InitializeAsync(sqlite);
+            var projection = new AppViewModel(database, dispatcher);
+            var service = new WebDavLibraryService(database, transport, new RemoteAudioCache(), NullLogger<WebDavLibraryService>.Instance);
+            try
+            {
+                await service.StartAsync(projection);
+                var metadata = new RemoteMetadata("Tagged track", "", "", 1, 1, 2001, 44100, 2, 16, 320, 1000);
+                RemoteMetadataProbe.ReadForFixture = () => metadata;
+                var sources = new[] { first, second }.Select((server, index) => new WebDavSource
+                {
+                    Name = $"Startup source {index}", BaseUri = server.Root, ScanOnStartup = true, ReadMetadata = index == 0
+                }).ToArray();
+                foreach (var source in sources) await database.SaveWebDavSourceAsync(source);
+
+                await ScanAsync();
+                Check(projection.SnapshotPublications == 1 && projection.IncrementalSnapshotPublications == 1,
+                    $"two changed startup sources published {projection.SnapshotPublications} library snapshots; expected one incremental publication");
+                Check(projection.SongsSource.Count == 2, "startup reconciliation lost committed tracks");
+                var original = projection.SongsSource.ToArray();
+                var tagged = original.Single(song => song.SourceId == sources[0].Id);
+                Check(tagged.Title == "Tagged track" && tagged.Duration == TimeSpan.FromSeconds(1), "WebDAV tags were not published with the initial track");
+                long metadataRevision = tagged.MetadataRevision;
+
+                await SetMetadataPendingAsync("Deferred");
+                await ScanAsync();
+                Check(projection.SnapshotPublications == 1 && original.SequenceEqual(projection.SongsSource) && tagged.MetadataRevision == metadataRevision,
+                    "unchanged startup scans or identical retried tags rewrote live songs");
+
+                int durationChanges = 0;
+                tagged.PropertyChanged += (_, args) =>
+                {
+                    if (args.PropertyName != nameof(Music.Duration)) return;
+                    Check(dispatcher.HasThreadAccess, "duration change published off the UI thread");
+                    durationChanges++;
+                };
+                metadata = metadata with { Title = "Revised title", DurationMs = 2000 };
+                await SetMetadataPendingAsync("Pending");
+                await service.ScanAsync(sources[0]).WaitAsync(token);
+                Check(projection.SnapshotPublications == 2 && projection.IncrementalSnapshotPublications == 2 && projection.FindById(tagged.Id) == tagged
+                    && tagged.Title == "Revised title" && tagged.Duration == TimeSpan.FromSeconds(2) && durationChanges == 1
+                    && tagged.MetadataRevision == metadataRevision + 1, "manual metadata update failed to notify and retain the live row");
+
+                string initialCover = tagged.ImageHash;
+                first.DirectoryListingOverride = _ => Task.FromResult(Listing($"""
+                    <d:response><d:href>/dav/tone.flac</d:href><d:propstat><d:prop><d:resourcetype/><d:getcontentlength>{first.Bytes.Length}</d:getcontentlength>
+                    <d:getetag>&quot;v2&quot;</d:getetag></d:prop><d:status>HTTP/1.1 200 OK</d:status></d:propstat></d:response>
+                    """));
+                await ScanAsync();
+                Check(projection.SnapshotPublications == 3 && projection.FindById(tagged.Id) is { } replacement
+                    && replacement != tagged && replacement.ImageHash != initialCover && replacement.MetadataRevision == tagged.MetadataRevision
+                    && projection.FindById(original.Single(song => song.SourceId == sources[1].Id).Id) == original.Single(song => song.SourceId == sources[1].Id),
+                    "a new remote version did not replace just the row with the stale cover");
+                Log("PASS: two startup sources, one incremental final publication, unchanged retry, live duration change, and cover row replacement");
+
+                var manualSource = new WebDavSource { Name = "Manual source", BaseUri = manual.Root, ReadMetadata = false };
+                await database.SaveWebDavSourceAsync(manualSource);
+                var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+                var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+                int listings = 0;
+                first.DirectoryListingOverride = async serverToken =>
+                {
+                    if (Interlocked.Increment(ref listings) == 1) return ChildDirectoryListing();
+                    entered.TrySetResult();
+                    await release.Task.WaitAsync(serverToken);
+                    return Listing("");
+                };
+                try
+                {
+                    await service.StartConfiguredScansAsync();
+                    var configured = service.GetConfiguredScansForFixture();
+                    await entered.Task.WaitAsync(token);
+                    Check(!configured.IsCompleted, "startup scan did not wait for the blocked child directory");
+                    var local = new Music { Title = "New local song", Path = "fixture.flac" };
+                    await sqlite.InsertAsync(local);
+                    projection.AppendSongsBatch([local]);
+                    await service.ScanAsync(manualSource).WaitAsync(token);
+                    Check(projection.SnapshotPublications == 4 && projection.SongsSource.Any(song => song.SourceId == manualSource.Id),
+                        "manual scan failed to publish while a startup source was still running");
+                    await service.CancelScanAsync(sources[0].Id).WaitAsync(token);
+                    await configured.WaitAsync(token);
+                    Check(projection.SnapshotPublications == 5 && service.GetStatus(sources[0].Id) is { Phase: "Cancelled" }
+                        && projection.FindById(tagged.Id) is { IsMissing: true } && projection.FindById(local.Id) == local
+                        && projection.SongsSource.Count == 4 && !projection.PublishedOffUiThread,
+                        "cancel did not preserve a committed missing flag, the local row, and the independent manual scan");
+                }
+                finally { release.TrySetResult(); }
+
+                first.DirectoryListingOverride = null;
+                await service.ScanAsync(sources[0]).WaitAsync(token);
+                Check(projection.FindById(tagged.Id) is { IsMissing: false }, "retry did not restore the missing track with its original ID");
+                listings = 0;
+                first.DirectoryListingOverride = _ => Task.FromResult(Interlocked.Increment(ref listings) == 1
+                    ? ChildDirectoryListing() : "<d:multistatus xmlns:d=\"DAV:\"><d:response>");
+                await service.StartConfiguredScansAsync();
+                await service.GetConfiguredScansForFixture().WaitAsync(token);
+                Check(service.GetStatus(sources[0].Id) is { Phase: "Failed" } && projection.FindById(tagged.Id) is { IsMissing: true }
+                    && projection.SnapshotPublications == 7, "failed startup source did not publish its committed directory changes once");
+                Log("PASS: startup cancellation and failure, committed missing tracks, retry, and concurrent manual and local changes");
+
+                async Task ScanAsync()
+                {
+                    await service.StartConfiguredScansAsync();
+                    await service.GetConfiguredScansForFixture().WaitAsync(token);
+                    Check(sources.All(source => service.GetStatus(source.Id) is { Phase: "Completed", Found: 1 }),
+                        "startup sources did not complete using real loopback listings");
+                }
+
+                Task SetMetadataPendingAsync(string state) => sqlite.ExecuteAsync(
+                    "UPDATE RemoteTrack SET MetadataState=? WHERE MusicId=?", state, tagged.Id);
+            }
+            finally
+            {
+                await service.StopAsync();
+                RemoteMetadataProbe.ReadForFixture = null;
+            }
+        }
+        finally { await sqlite.CloseAsync(); }
+
+        static string ChildDirectoryListing() => Listing("""
+            <d:response><d:href>/dav/child/</d:href><d:propstat><d:prop><d:resourcetype><d:collection/></d:resourcetype></d:prop>
+            <d:status>HTTP/1.1 200 OK</d:status></d:propstat></d:response>
+            """);
+
+        static string Listing(string responses) => $"<d:multistatus xmlns:d=\"DAV:\">{responses}</d:multistatus>";
     }
 
     private static async Task VerifyQueuedLyricsAsync(string directory, CancellationToken token)

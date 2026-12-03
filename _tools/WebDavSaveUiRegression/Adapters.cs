@@ -13,6 +13,7 @@ namespace WinUIMusicPlayer.Services
         public WebDavSource? Stored;
         public TaskCompletionSource? CommitGate;
         public TaskCompletionSource CommitStarted = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        internal Task PublishLibrarySnapshotAsync(CancellationToken token, bool preserveRows) => Task.CompletedTask;
         public Task<List<WebDavSource>> GetRemoteSourcesAsync()
         {
             ReadThread = Environment.CurrentManagedThreadId;
@@ -69,14 +70,16 @@ namespace WinUIMusicPlayer.Services
         public event Action? SourcesChanged;
         public Task ProbeAsync(WebDavSource source) => Task.CompletedTask;
         private static void OnSourceConfigurationChanged(WebDavSource previous, bool enabled) { }
-        private Task ScanCatalogAsync(WebDavSource source, CancellationToken token) => ScanCoreAsync(source, token);
+        private Task<ScanResult?> ScanCatalogAsync(WebDavSource source, CancellationToken token) => ScanCoreAsync(source, token);
+        private void Publish(WebDavScanStatus status) { }
 
-        private async Task ScanCoreAsync(WebDavSource source, CancellationToken token)
+        private async Task<ScanResult?> ScanCoreAsync(WebDavSource source, CancellationToken token)
         {
             ScanCount++;
             ScanStarted.TrySetResult();
             try { if (ScanGate is not null) await ScanGate.Task.WaitAsync(token); }
             catch (OperationCanceledException) when (token.IsCancellationRequested) { }
+            return null;
         }
 
         public async Task StopSavesForTestAsync()
@@ -88,6 +91,7 @@ namespace WinUIMusicPlayer.Services
             await Task.WhenAll(scans);
         }
     }
+    public sealed record WebDavScanStatus(int SourceId, string Phase, int Found, int Tagged, string? Error = null);
 }
 namespace WinUIMusicPlayer
 {

@@ -2319,9 +2319,6 @@
   <data name="WebDavMoreAction" xml:space="preserve">
     <value>Weitere Aktionen</value>
   </data>
-  <data name="WebDavBrowseAction" xml:space="preserve">
-    <value>Durchsuchen</value>
-  </data>
   <data name="WebDavScanAction" xml:space="preserve">
     <value>Aktualisieren</value>
   </data>
@@ -2975,9 +2972,6 @@ Vollständige Details stehen im Protokoll.</value></data>
   </data>
   <data name="MusicSourcesTestSucceeded" xml:space="preserve">
     <value>Verbindung bestätigt. Sie können die Quelle speichern und die Bibliothek einlesen.</value>
-  </data>
-  <data name="MusicSourcesShowSongs" xml:space="preserve">
-    <value>Titel anzeigen</value>
   </data>
   <data name="MusicSourcesScanning" xml:space="preserve">
     <value>Bibliothek wird synchronisiert</value>

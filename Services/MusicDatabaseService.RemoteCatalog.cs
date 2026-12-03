@@ -45,7 +45,7 @@ public partial class MusicDatabaseService
     }
 
     internal async Task<List<Music>> CommitCatalogTracksAsync(WebDavSource source, string run, IReadOnlyList<CatalogTrack> tracks,
-        CancellationToken token)
+        CancellationToken token, Action? onCommitted = null)
     {
         var changed = new List<Music>(tracks.Count);
         await _dbConnection.RunInTransactionAsync(db =>
@@ -99,11 +99,15 @@ public partial class MusicDatabaseService
             }
         }).ConfigureAwait(false);
         // The batch is already durable. Finish publishing song ownership even when the scan is cancelled here.
-        if (changed.Count != 0) await ApplyAutomaticSongLinksAsync(changed).ConfigureAwait(false);
+        if (changed.Count != 0)
+        {
+            onCommitted?.Invoke();
+            await ApplyAutomaticSongLinksAsync(changed).ConfigureAwait(false);
+        }
         return changed;
     }
 
-    internal async Task<int> CompleteCatalogSyncAsync(WebDavSource source, string run, CancellationToken token)
+    internal async Task<int> CompleteCatalogSyncAsync(WebDavSource source, string run, CancellationToken token, Action? onCommitted = null)
     {
         int missing = 0;
         await _dbConnection.RunInTransactionAsync(db =>
@@ -116,7 +120,11 @@ public partial class MusicDatabaseService
             db.Execute("UPDATE WebDavSource SET LastScanUtc=? WHERE Id=?", DateTime.UtcNow, source.Id);
             if (source.Kind != RemoteSourceKind.WebDav && missing != 0) AdvanceRemoteSyncCatalogRevision(db);
         }).ConfigureAwait(false);
-        if (source.Kind != RemoteSourceKind.WebDav && missing != 0) NotifyRemoteSyncCatalogChanged();
+        if (missing != 0)
+        {
+            onCommitted?.Invoke();
+            if (source.Kind != RemoteSourceKind.WebDav) NotifyRemoteSyncCatalogChanged();
+        }
         return missing;
     }
 

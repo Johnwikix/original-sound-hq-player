@@ -230,10 +230,6 @@ public partial class WebDavSourcesViewModel : ObservableObject
         }
         catch { Status = ToolUtils.GetString("WebDavErrorConnectionFailed"); }
     }
-    public void ShowSongs(WebDavSource source)
-    {
-        foreach (var choice in Choices) if (choice.Id == source.Id) { SelectedSource = choice; break; }
-    }
     private void SaveCache()
     {
         if (_stopped || !_loaded) return;
@@ -273,7 +269,6 @@ public partial class WebDavSourceItem : ObservableObject
     public WebDavSource Source { get; }
     public string Name => Source.Name;
     public string Address { get; }
-    public string BrowseLabel { get; }
     public string Status { get; private set => SetProperty(ref field, value); } = "";
     public bool IsOffline { get; private set => SetProperty(ref field, value); }
     public int SongCount { get; internal set => SetProperty(ref field, value); }
@@ -286,7 +281,6 @@ public partial class WebDavSourceItem : ObservableObject
     {
         Source = source;
         Address = $"{WebDavText.SourceName(source.Kind)} · {source.BaseUri}";
-        BrowseLabel = ToolUtils.GetString(source.Kind == RemoteSourceKind.WebDav ? "WebDavBrowseAction" : "MusicSourcesShowSongs");
         ScanCommand = new AsyncRelayCommand(() => owner.ScanAsync(source), () => !_busy && source.Enabled);
         PauseCommand = new AsyncRelayCommand(() => owner.PauseAsync(source), () => _busy);
         RemoveCommand = new AsyncRelayCommand(() => owner.RemoveAsync(source));

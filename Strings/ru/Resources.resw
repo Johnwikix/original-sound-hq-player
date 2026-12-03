@@ -2319,9 +2319,6 @@
   <data name="WebDavMoreAction" xml:space="preserve">
     <value>Другие действия</value>
   </data>
-  <data name="WebDavBrowseAction" xml:space="preserve">
-    <value>Обзор</value>
-  </data>
   <data name="WebDavScanAction" xml:space="preserve">
     <value>Обновить</value>
   </data>
@@ -2975,9 +2972,6 @@ SHA-256: {5}
   </data>
   <data name="MusicSourcesTestSucceeded" xml:space="preserve">
     <value>Подключение проверено. Можно сохранить источник и просканировать медиатеку.</value>
-  </data>
-  <data name="MusicSourcesShowSongs" xml:space="preserve">
-    <value>Показать композиции</value>
   </data>
   <data name="MusicSourcesScanning" xml:space="preserve">
     <value>Синхронизация медиатеки</value>

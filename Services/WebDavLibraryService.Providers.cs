@@ -128,15 +128,16 @@ public sealed partial class WebDavLibraryService
         }
     }
 
-    private async Task ScanCatalogAsync(WebDavSource source, CancellationToken token)
+    private async Task<ScanResult?> ScanCatalogAsync(WebDavSource source, CancellationToken token)
     {
         int found = 0;
-        int changes = 0;
+        bool changed = false;
+        Action onCommitted = () => changed = true;
         string phase = "Completed";
         string? error = null;
         try
         {
-            if (!await IsCurrentSourceAsync(source).ConfigureAwait(false)) return;
+            if (!await IsCurrentSourceAsync(source).ConfigureAwait(false)) return null;
             var provider = _catalog.Get(source.Kind);
             var session = await ConnectCatalogAsync(source, provider, token).ConfigureAwait(false);
             string run = Guid.NewGuid().ToString("N");
@@ -149,13 +150,12 @@ public sealed partial class WebDavLibraryService
                 if (batch.Count == 64) await FlushAsync().ConfigureAwait(false);
             }
             if (batch.Count != 0) await FlushAsync().ConfigureAwait(false);
-            changes += await database.CompleteCatalogSyncAsync(source, run, token).ConfigureAwait(false);
+            await database.CompleteCatalogSyncAsync(source, run, token, onCommitted).ConfigureAwait(false);
 
             async Task FlushAsync()
             {
-                var changed = await database.CommitCatalogTracksAsync(source, run, batch, token).ConfigureAwait(false);
-                changes += changed.Count;
-                await PublishBatchAsync(changed).ConfigureAwait(false);
+                var updated = await database.CommitCatalogTracksAsync(source, run, batch, token, onCommitted).ConfigureAwait(false);
+                if (updated.Count != 0) await PublishBatchAsync(updated).ConfigureAwait(false);
                 batch.Clear();
                 Publish(new(source.Id, "Scanning", found, found));
             }
@@ -171,13 +171,7 @@ public sealed partial class WebDavLibraryService
             if (error == "AuthenticationFailed") _catalog.Forget(source);
             logger.LogWarning("Music source {SourceId} sync failed: {Error}", source.Id, error);
         }
-        if (changes != 0 && _library is not null && !_stop.IsCancellationRequested)
-        {
-            try { await _library.RefreshSongsSourceAsync(_stop.Token).ConfigureAwait(false); }
-            catch (OperationCanceledException) when (_stop.IsCancellationRequested) { }
-            catch { logger.LogWarning("Music source {SourceId} index refresh failed", source.Id); }
-        }
-        Publish(new(source.Id, phase, found, found, error));
+        return new(new(source.Id, phase, found, found, error), changed);
     }
 
     private async Task<(byte[] Bytes, bool NotFound)> ReadCatalogCoverAsync(WebDavSource source, RemoteTrack track, CancellationToken token)

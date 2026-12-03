@@ -2319,9 +2319,6 @@
   <data name="WebDavMoreAction" xml:space="preserve">
     <value>Diğer eylemler</value>
   </data>
-  <data name="WebDavBrowseAction" xml:space="preserve">
-    <value>Gözat</value>
-  </data>
   <data name="WebDavScanAction" xml:space="preserve">
     <value>Güncelleştir</value>
   </data>
@@ -2975,9 +2972,6 @@ Tüm ayrıntılar için günlüğe bakın.</value></data>
   </data>
   <data name="MusicSourcesTestSucceeded" xml:space="preserve">
     <value>Bağlantı doğrulandı. Kaynağı kaydedip kitaplığı tarayabilirsiniz.</value>
-  </data>
-  <data name="MusicSourcesShowSongs" xml:space="preserve">
-    <value>Şarkıları göster</value>
   </data>
   <data name="MusicSourcesScanning" xml:space="preserve">
     <value>Kitaplık eşitleniyor</value>

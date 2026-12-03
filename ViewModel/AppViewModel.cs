@@ -611,6 +611,7 @@ namespace WinUIMusicPlayer.ViewModel
             {
                 // WinUI ListView does not support multi-item Add notifications. Bounded per-item Add
                 // avoids Reset/re-sorting the entire library every 500 ms and preserves realized rows.
+                if (!LibraryQueries.MatchesSource(music, State.Browse.SourceFilterId)) continue;
                 if (string.IsNullOrWhiteSpace(SearchText) || LibraryProjectionService.MusicMatchesSearch(music, SearchText))
                     if (music.SongId <= 0 || _appendedSongIds.Add(music.SongId)) ListSongs.Add(music);
             }
