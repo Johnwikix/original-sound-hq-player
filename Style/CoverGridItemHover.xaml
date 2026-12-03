@@ -17,14 +17,13 @@
         </ResourceDictionary>
     </ResourceDictionary.ThemeDictionaries>
 
-    <!--  The item template draws the animated hover fill. Keep the native press and selection states.  -->
+    <!--  The item template draws the hover fill. Keep the native press and selection states.  -->
     <SolidColorBrush x:Key="GridViewItemBackgroundPointerOver" Color="Transparent" />
     <SolidColorBrush x:Key="GridViewItemPointerOverBorderBrush" Color="Transparent" />
 
     <Style x:Key="CoverGridItemStyle" BasedOn="{StaticResource DefaultGridViewItemStyle}" TargetType="GridViewItem">
         <Setter Property="behaviors:CoverGridItemHover.IsEnabled" Value="True" />
     </Style>
-    <ScalarTransition x:Key="CoverGridHoverTransition" Duration="0:0:0.16" />
     <Style x:Key="CoverGridItemHoverBackgroundStyle" TargetType="Border">
         <Setter Property="Background" Value="{ThemeResource CoverGridItemHoverFill}" />
         <Setter Property="BorderBrush" Value="{ThemeResource CoverGridItemHoverStroke}" />
