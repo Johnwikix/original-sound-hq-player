@@ -53,7 +53,7 @@ public sealed partial class MusicListRowControl : UserControl
     }
 
     private GridLength TrackColumnWidth(bool visible) => visible
-        ? new GridLength(0.5, GridUnitType.Star) : new GridLength(0);
+        ? GridLength.Auto : new GridLength(0);
 
     private static void OnMusicChanged(DependencyObject sender, DependencyPropertyChangedEventArgs args)
     {

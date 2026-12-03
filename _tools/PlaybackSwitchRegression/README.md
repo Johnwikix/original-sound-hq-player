@@ -39,6 +39,13 @@ dotnet run --project _tools/PlaybackSwitchRegression -- --test-pcm-file "D:\path
 
 该测试验证 PCM 兼容播放，不验证 Atmos 空间对象渲染或硬件出声。
 
+`--test-dts-core-only` 验证 14-bit DTS-CD WAV 的六声道、立体声下混和定位，
+以及带 XLL 或内嵌 X96 的文件逐样本匹配裸 Core。纯 XLL 和 DTS Express 会被拒绝，
+包括封装为 PCM WAV 的单帧或多帧 Express。普通 PCM WAV 即使以 DTS 同步字
+或校验无效的 EXSS 头开头，仍需逐样本一致。测试还检查原生解码器选项。
+`--test-dts-full-reference` 使用完整 FFmpeg DLL 验证合成扩展样本确实能解出 PCM；
+需先把完整 DLL 放到回归程序的独立输出目录。
+
 导出回归直接编译生产 `FFmpegAudioConverter`，覆盖 E-AC-3 5.1(side) 与普通
 立体声 WAV 到 WAV/FLAC/MP3/AAC/ALAC/OGG/Opus 的完整转换，再解码输出验证
 声道数、时长、非静音及有限样本。MP3 下混为立体声，其余测试格式保留声道数。

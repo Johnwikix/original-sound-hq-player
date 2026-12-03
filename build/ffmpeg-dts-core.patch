@@ -1,0 +1,2658 @@
+--- a/libavcodec/Makefile
++++ b/libavcodec/Makefile
+@@ -326,7 +326,7 @@
+ OBJS-$(CONFIG_CSCD_DECODER)            += cscd.o
+ OBJS-$(CONFIG_CYUV_DECODER)            += cyuv.o
+ OBJS-$(CONFIG_DCA_DECODER)             += dcadec.o dca.o dcadata.o dcahuff.o \
+-                                          dca_core.o dca_exss.o dca_xll.o dca_lbr.o \
++                                          dca_core.o \
+                                           dcadsp.o dcadct.o dca_sample_rate_tab.o \
+                                           synth_filter.o
+ OBJS-$(CONFIG_DCA_ENCODER)             += dcaenc.o dcadata.o dcahuff.o \
+@@ -1247,7 +1247,7 @@
+ OBJS-$(CONFIG_CAVSVIDEO_PARSER)        += cavs_parser.o
+ OBJS-$(CONFIG_COOK_PARSER)             += cook_parser.o
+ OBJS-$(CONFIG_CRI_PARSER)              += cri_parser.o
+-OBJS-$(CONFIG_DCA_PARSER)              += dca_parser.o dca_exss.o dca.o \
++OBJS-$(CONFIG_DCA_PARSER)              += dca_parser.o dca.o \
+                                           dca_sample_rate_tab.o
+ OBJS-$(CONFIG_DIRAC_PARSER)            += dirac_parser.o
+ OBJS-$(CONFIG_DNXHD_PARSER)            += dnxhd_parser.o dnxhddata.o
+--- a/libavcodec/dca_core.c
++++ b/libavcodec/dca_core.c
+@@ -32,12 +32,6 @@
+ #include "arm/dca.h"
+ #endif
+ 
+-enum HeaderType {
+-    HEADER_CORE,
+-    HEADER_XCH,
+-    HEADER_XXCH
+-};
+-
+ static const int8_t prm_ch_to_spkr_map[DCA_AMODE_COUNT][5] = {
+     { DCA_SPEAKER_C,            -1,             -1,             -1,             -1 },
+     { DCA_SPEAKER_L, DCA_SPEAKER_R,             -1,             -1,             -1 },
+@@ -136,14 +130,11 @@
+     s->drc_present          = h.drc_present;
+     s->ts_present           = h.ts_present;
+     s->aux_present          = h.aux_present;
+-    s->ext_audio_type       = h.ext_audio_type;
+-    s->ext_audio_present    = h.ext_audio_present;
+     s->sync_ssf             = h.sync_ssf;
+     s->lfe_present          = h.lfe_present;
+     s->predictor_history    = h.predictor_history;
+     s->filter_perfect       = h.filter_perfect;
+     s->source_pcm_res       = ff_dca_bits_per_sample[h.pcmr_code];
+-    s->es_format            = h.pcmr_code & 1;
+     s->sumdiff_front        = h.sumdiff_front;
+     s->sumdiff_surround     = h.sumdiff_surround;
+ 
+@@ -151,130 +142,32 @@
+ }
+ 
+ // 5.3.2 - Primary audio coding header
+-static int parse_coding_header(DCACoreDecoder *s, enum HeaderType header, int xch_base)
+-{
+-    int n, ch, nchannels, header_size = 0, header_pos = get_bits_count(&s->gb);
+-    unsigned int mask, index;
++static int parse_coding_header(DCACoreDecoder *s)
++{
++    int n, ch;
+ 
+     if (get_bits_left(&s->gb) < 0)
+         return AVERROR_INVALIDDATA;
+ 
+-    switch (header) {
+-    case HEADER_CORE:
+-        // Number of subframes
+-        s->nsubframes = get_bits(&s->gb, 4) + 1;
+-
+-        // Number of primary audio channels
+-        s->nchannels = get_bits(&s->gb, 3) + 1;
+-        if (s->nchannels != ff_dca_channels[s->audio_mode]) {
+-            av_log(s->avctx, AV_LOG_ERROR, "Invalid number of primary audio channels (%d) for audio channel arrangement (%d)\n", s->nchannels, s->audio_mode);
+-            return AVERROR_INVALIDDATA;
+-        }
+-        av_assert1(s->nchannels <= DCA_CHANNELS - 2);
+-
+-        s->ch_mask = audio_mode_ch_mask[s->audio_mode];
+-
+-        // Add LFE channel if present
+-        if (s->lfe_present)
+-            s->ch_mask |= DCA_SPEAKER_MASK_LFE1;
+-        break;
+-
+-    case HEADER_XCH:
+-        s->nchannels = ff_dca_channels[s->audio_mode] + 1;
+-        av_assert1(s->nchannels <= DCA_CHANNELS - 1);
+-        s->ch_mask |= DCA_SPEAKER_MASK_Cs;
+-        break;
+-
+-    case HEADER_XXCH:
+-        // Channel set header length
+-        header_size = get_bits(&s->gb, 7) + 1;
+-
+-        // Check CRC
+-        if (s->xxch_crc_present
+-            && ff_dca_check_crc(s->avctx, &s->gb, header_pos, header_pos + header_size * 8)) {
+-            av_log(s->avctx, AV_LOG_ERROR, "Invalid XXCH channel set header checksum\n");
+-            return AVERROR_INVALIDDATA;
+-        }
+-
+-        // Number of channels in a channel set
+-        nchannels = get_bits(&s->gb, 3) + 1;
+-        if (nchannels > DCA_XXCH_CHANNELS_MAX) {
+-            avpriv_request_sample(s->avctx, "%d XXCH channels", nchannels);
+-            return AVERROR_PATCHWELCOME;
+-        }
+-        s->nchannels = ff_dca_channels[s->audio_mode] + nchannels;
+-        av_assert1(s->nchannels <= DCA_CHANNELS);
+-
+-        // Loudspeaker layout mask
+-        mask = get_bits_long(&s->gb, s->xxch_mask_nbits - DCA_SPEAKER_Cs);
+-        s->xxch_spkr_mask = mask << DCA_SPEAKER_Cs;
+-
+-        if (av_popcount(s->xxch_spkr_mask) != nchannels) {
+-            av_log(s->avctx, AV_LOG_ERROR, "Invalid XXCH speaker layout mask (%#x)\n", s->xxch_spkr_mask);
+-            return AVERROR_INVALIDDATA;
+-        }
+-
+-        if (s->xxch_core_mask & s->xxch_spkr_mask) {
+-            av_log(s->avctx, AV_LOG_ERROR, "XXCH speaker layout mask (%#x) overlaps with core (%#x)\n", s->xxch_spkr_mask, s->xxch_core_mask);
+-            return AVERROR_INVALIDDATA;
+-        }
+-
+-        // Combine core and XXCH masks together
+-        s->ch_mask = s->xxch_core_mask | s->xxch_spkr_mask;
+-
+-        // Downmix coefficients present in stream
+-        if (get_bits1(&s->gb)) {
+-            int *coeff_ptr = s->xxch_dmix_coeff;
+-
+-            // Downmix already performed by encoder
+-            s->xxch_dmix_embedded = get_bits1(&s->gb);
+-
+-            // Downmix scale factor
+-            index = get_bits(&s->gb, 6) * 4 - FF_DCA_DMIXTABLE_OFFSET - 3;
+-            if (index >= FF_DCA_INV_DMIXTABLE_SIZE) {
+-                av_log(s->avctx, AV_LOG_ERROR, "Invalid XXCH downmix scale index (%d)\n", index);
+-                return AVERROR_INVALIDDATA;
+-            }
+-            s->xxch_dmix_scale_inv = ff_dca_inv_dmixtable[index];
+-
+-            // Downmix channel mapping mask
+-            for (ch = 0; ch < nchannels; ch++) {
+-                mask = get_bits_long(&s->gb, s->xxch_mask_nbits);
+-                if ((mask & s->xxch_core_mask) != mask) {
+-                    av_log(s->avctx, AV_LOG_ERROR, "Invalid XXCH downmix channel mapping mask (%#x)\n", mask);
+-                    return AVERROR_INVALIDDATA;
+-                }
+-                s->xxch_dmix_mask[ch] = mask;
+-            }
+-
+-            // Downmix coefficients
+-            for (ch = 0; ch < nchannels; ch++) {
+-                for (n = 0; n < s->xxch_mask_nbits; n++) {
+-                    if (s->xxch_dmix_mask[ch] & (1U << n)) {
+-                        int code = get_bits(&s->gb, 7);
+-                        int sign = (code >> 6) - 1;
+-                        if (code &= 63) {
+-                            index = code * 4 - 3;
+-                            if (index >= FF_DCA_DMIXTABLE_SIZE) {
+-                                av_log(s->avctx, AV_LOG_ERROR, "Invalid XXCH downmix coefficient index (%d)\n", index);
+-                                return AVERROR_INVALIDDATA;
+-                            }
+-                            *coeff_ptr++ = (ff_dca_dmixtable[index] ^ sign) - sign;
+-                        } else {
+-                            *coeff_ptr++ = 0;
+-                        }
+-                    }
+-                }
+-            }
+-        } else {
+-            s->xxch_dmix_embedded = 0;
+-        }
+-
+-        break;
+-    }
++    // Number of subframes
++    s->nsubframes = get_bits(&s->gb, 4) + 1;
++
++    // Number of primary audio channels
++    s->nchannels = get_bits(&s->gb, 3) + 1;
++    if (s->nchannels != ff_dca_channels[s->audio_mode]) {
++        av_log(s->avctx, AV_LOG_ERROR, "Invalid number of primary audio channels (%d) for audio channel arrangement (%d)\n", s->nchannels, s->audio_mode);
++        return AVERROR_INVALIDDATA;
++    }
++    av_assert1(s->nchannels <= DCA_CHANNELS - 2);
++
++    s->ch_mask = audio_mode_ch_mask[s->audio_mode];
++
++    // Add LFE channel if present
++    if (s->lfe_present)
++        s->ch_mask |= DCA_SPEAKER_MASK_LFE1;
+ 
+     // Subband activity count
+-    for (ch = xch_base; ch < s->nchannels; ch++) {
++    for (ch = 0; ch < s->nchannels; ch++) {
+         s->nsubbands[ch] = get_bits(&s->gb, 5) + 2;
+         if (s->nsubbands[ch] > DCA_SUBBANDS) {
+             av_log(s->avctx, AV_LOG_ERROR, "Invalid subband activity count\n");
+@@ -283,13 +176,12 @@
+     }
+ 
+     // High frequency VQ start subband
+-    for (ch = xch_base; ch < s->nchannels; ch++)
++    for (ch = 0; ch < s->nchannels; ch++)
+         s->subband_vq_start[ch] = get_bits(&s->gb, 5) + 1;
+ 
+     // Joint intensity coding index
+-    for (ch = xch_base; ch < s->nchannels; ch++) {
+-        if ((n = get_bits(&s->gb, 3)) && header == HEADER_XXCH)
+-            n += xch_base - 1;
++    for (ch = 0; ch < s->nchannels; ch++) {
++        n = get_bits(&s->gb, 3);
+         if (n > s->nchannels) {
+             av_log(s->avctx, AV_LOG_ERROR, "Invalid joint intensity coding index\n");
+             return AVERROR_INVALIDDATA;
+@@ -298,11 +190,11 @@
+     }
+ 
+     // Transient mode code book
+-    for (ch = xch_base; ch < s->nchannels; ch++)
++    for (ch = 0; ch < s->nchannels; ch++)
+         s->transition_mode_sel[ch] = get_bits(&s->gb, 2);
+ 
+     // Scale factor code book
+-    for (ch = xch_base; ch < s->nchannels; ch++) {
++    for (ch = 0; ch < s->nchannels; ch++) {
+         s->scale_factor_sel[ch] = get_bits(&s->gb, 3);
+         if (s->scale_factor_sel[ch] == 7) {
+             av_log(s->avctx, AV_LOG_ERROR, "Invalid scale factor code book\n");
+@@ -311,7 +203,7 @@
+     }
+ 
+     // Bit allocation quantizer select
+-    for (ch = xch_base; ch < s->nchannels; ch++) {
++    for (ch = 0; ch < s->nchannels; ch++) {
+         s->bit_allocation_sel[ch] = get_bits(&s->gb, 3);
+         if (s->bit_allocation_sel[ch] == 7) {
+             av_log(s->avctx, AV_LOG_ERROR, "Invalid bit allocation quantizer select\n");
+@@ -321,28 +213,14 @@
+ 
+     // Quantization index codebook select
+     for (n = 0; n < DCA_CODE_BOOKS; n++)
+-        for (ch = xch_base; ch < s->nchannels; ch++)
++        for (ch = 0; ch < s->nchannels; ch++)
+             s->quant_index_sel[ch][n] = get_bits(&s->gb, ff_dca_quant_index_sel_nbits[n]);
+ 
+     // Scale factor adjustment index
+     for (n = 0; n < DCA_CODE_BOOKS; n++)
+-        for (ch = xch_base; ch < s->nchannels; ch++)
++        for (ch = 0; ch < s->nchannels; ch++)
+             if (s->quant_index_sel[ch][n] < ff_dca_quant_index_group_size[n])
+                 s->scale_factor_adj[ch][n] = ff_dca_scale_factor_adj[get_bits(&s->gb, 2)];
+-
+-    if (header == HEADER_XXCH) {
+-        // Reserved
+-        // Byte align
+-        // CRC16 of channel set header
+-        if (ff_dca_seek_bits(&s->gb, header_pos + header_size * 8)) {
+-            av_log(s->avctx, AV_LOG_ERROR, "Read past end of XXCH channel set header\n");
+-            return AVERROR_INVALIDDATA;
+-        }
+-    } else {
+-        // Audio header CRC check word
+-        if (s->crc_present)
+-            skip_bits(&s->gb, 16);
+-    }
+ 
+     return 0;
+ }
+@@ -401,35 +279,32 @@
+ }
+ 
+ // 5.4.1 - Primary audio coding side information
+-static int parse_subframe_header(DCACoreDecoder *s, int sf,
+-                                 enum HeaderType header, int xch_base)
++static int parse_subframe_header(DCACoreDecoder *s, int sf)
+ {
+     int ch, band, ret;
+ 
+     if (get_bits_left(&s->gb) < 0)
+         return AVERROR_INVALIDDATA;
+ 
+-    if (header == HEADER_CORE) {
+-        // Subsubframe count
+-        s->nsubsubframes[sf] = get_bits(&s->gb, 2) + 1;
+-
+-        // Partial subsubframe sample count
+-        skip_bits(&s->gb, 3);
+-    }
++    // Subsubframe count
++    s->nsubsubframes[sf] = get_bits(&s->gb, 2) + 1;
++
++    // Partial subsubframe sample count
++    skip_bits(&s->gb, 3);
+ 
+     // Prediction mode
+-    for (ch = xch_base; ch < s->nchannels; ch++)
++    for (ch = 0; ch < s->nchannels; ch++)
+         for (band = 0; band < s->nsubbands[ch]; band++)
+             s->prediction_mode[ch][band] = get_bits1(&s->gb);
+ 
+     // Prediction coefficients VQ address
+-    for (ch = xch_base; ch < s->nchannels; ch++)
++    for (ch = 0; ch < s->nchannels; ch++)
+         for (band = 0; band < s->nsubbands[ch]; band++)
+             if (s->prediction_mode[ch][band])
+                 s->prediction_vq_index[ch][band] = get_bits(&s->gb, 12);
+ 
+     // Bit allocation index
+-    for (ch = xch_base; ch < s->nchannels; ch++) {
++    for (ch = 0; ch < s->nchannels; ch++) {
+         int sel = s->bit_allocation_sel[ch];
+ 
+         for (band = 0; band < s->subband_vq_start[ch]; band++) {
+@@ -450,7 +325,7 @@
+     }
+ 
+     // Transition mode
+-    for (ch = xch_base; ch < s->nchannels; ch++) {
++    for (ch = 0; ch < s->nchannels; ch++) {
+         // Clear transition mode for all subbands
+         memset(s->transition_mode[sf][ch], 0, sizeof(s->transition_mode[0][0]));
+ 
+@@ -465,7 +340,7 @@
+     }
+ 
+     // Scale factors
+-    for (ch = xch_base; ch < s->nchannels; ch++) {
++    for (ch = 0; ch < s->nchannels; ch++) {
+         int sel = s->scale_factor_sel[ch];
+         int scale_index = 0;
+ 
+@@ -494,7 +369,7 @@
+     }
+ 
+     // Joint subband codebook select
+-    for (ch = xch_base; ch < s->nchannels; ch++) {
++    for (ch = 0; ch < s->nchannels; ch++) {
+         if (s->joint_intensity_index[ch]) {
+             s->joint_scale_sel[ch] = get_bits(&s->gb, 3);
+             if (s->joint_scale_sel[ch] == 7) {
+@@ -505,7 +380,7 @@
+     }
+ 
+     // Scale factors for joint subband coding
+-    for (ch = xch_base; ch < s->nchannels; ch++) {
++    for (ch = 0; ch < s->nchannels; ch++) {
+         int src_ch = s->joint_intensity_index[ch] - 1;
+         if (src_ch >= 0) {
+             int sel = s->joint_scale_sel[ch];
+@@ -518,7 +393,7 @@
+     }
+ 
+     // Dynamic range coefficient
+-    if (s->drc_present && header == HEADER_CORE)
++    if (s->drc_present)
+         skip_bits(&s->gb, 8);
+ 
+     // Side information CRC check word
+@@ -624,8 +499,7 @@
+ }
+ 
+ // 5.5 - Primary audio data arrays
+-static int parse_subframe_audio(DCACoreDecoder *s, int sf, enum HeaderType header,
+-                                int xch_base, int *sub_pos, int *lfe_pos)
++static int parse_subframe_audio(DCACoreDecoder *s, int sf, int *sub_pos, int *lfe_pos)
+ {
+     int32_t audio[16], scale;
+     int n, ssf, ofs, ch, band;
+@@ -641,7 +515,7 @@
+         return AVERROR_INVALIDDATA;
+ 
+     // VQ encoded subbands
+-    for (ch = xch_base; ch < s->nchannels; ch++) {
++    for (ch = 0; ch < s->nchannels; ch++) {
+         int32_t vq_index[DCA_SUBBANDS];
+ 
+         for (band = s->subband_vq_start[ch]; band < s->nsubbands[ch]; band++)
+@@ -657,7 +531,7 @@
+     }
+ 
+     // Low frequency effect data
+-    if (s->lfe_present && header == HEADER_CORE) {
++    if (s->lfe_present) {
+         unsigned int index;
+ 
+         // Determine number of LFE samples in this subframe
+@@ -690,7 +564,7 @@
+ 
+     // Audio data
+     for (ssf = 0, ofs = *sub_pos; ssf < s->nsubsubframes[sf]; ssf++) {
+-        for (ch = xch_base; ch < s->nchannels; ch++) {
++        for (ch = 0; ch < s->nchannels; ch++) {
+             if (get_bits_left(&s->gb) < 0)
+                 return AVERROR_INVALIDDATA;
+ 
+@@ -740,14 +614,14 @@
+     }
+ 
+     // Inverse ADPCM
+-    for (ch = xch_base; ch < s->nchannels; ch++) {
++    for (ch = 0; ch < s->nchannels; ch++) {
+         inverse_adpcm(s->subband_samples[ch], s->prediction_vq_index[ch],
+                       s->prediction_mode[ch], 0, s->nsubbands[ch],
+                       *sub_pos, nsamples);
+     }
+ 
+     // Joint subband coding
+-    for (ch = xch_base; ch < s->nchannels; ch++) {
++    for (ch = 0; ch < s->nchannels; ch++) {
+         int src_ch = s->joint_intensity_index[ch] - 1;
+         if (src_ch >= 0) {
+             s->dcadsp->decode_joint(s->subband_samples[ch], s->subband_samples[src_ch],
+@@ -800,21 +674,21 @@
+     return 0;
+ }
+ 
+-static int parse_frame_data(DCACoreDecoder *s, enum HeaderType header, int xch_base)
++static int parse_frame_data(DCACoreDecoder *s)
+ {
+     int sf, ch, ret, band, sub_pos, lfe_pos;
+ 
+-    if ((ret = parse_coding_header(s, header, xch_base)) < 0)
++    if ((ret = parse_coding_header(s)) < 0)
+         return ret;
+ 
+     for (sf = 0, sub_pos = 0, lfe_pos = DCA_LFE_HISTORY; sf < s->nsubframes; sf++) {
+-        if ((ret = parse_subframe_header(s, sf, header, xch_base)) < 0)
++        if ((ret = parse_subframe_header(s, sf)) < 0)
+             return ret;
+-        if ((ret = parse_subframe_audio(s, sf, header, xch_base, &sub_pos, &lfe_pos)) < 0)
++        if ((ret = parse_subframe_audio(s, sf, &sub_pos, &lfe_pos)) < 0)
+             return ret;
+     }
+ 
+-    for (ch = xch_base; ch < s->nchannels; ch++) {
++    for (ch = 0; ch < s->nchannels; ch++) {
+         // Determine number of active subbands for this channel
+         int nsubbands = s->nsubbands[ch];
+         if (s->joint_intensity_index[ch])
+@@ -830,782 +704,6 @@
+         for (; band < DCA_SUBBANDS; band++) {
+             int32_t *samples = s->subband_samples[ch][band] - DCA_ADPCM_COEFFS;
+             memset(samples, 0, (DCA_ADPCM_COEFFS + s->npcmblocks) * sizeof(int32_t));
+-        }
+-    }
+-
+-    return 0;
+-}
+-
+-static int parse_xch_frame(DCACoreDecoder *s)
+-{
+-    int ret;
+-
+-    if (s->ch_mask & DCA_SPEAKER_MASK_Cs) {
+-        av_log(s->avctx, AV_LOG_ERROR, "XCH with Cs speaker already present\n");
+-        return AVERROR_INVALIDDATA;
+-    }
+-
+-    if ((ret = parse_frame_data(s, HEADER_XCH, s->nchannels)) < 0)
+-        return ret;
+-
+-    // Seek to the end of core frame, don't trust XCH frame size
+-    if (ff_dca_seek_bits(&s->gb, s->frame_size * 8)) {
+-        av_log(s->avctx, AV_LOG_ERROR, "Read past end of XCH frame\n");
+-        return AVERROR_INVALIDDATA;
+-    }
+-
+-    return 0;
+-}
+-
+-static int parse_xxch_frame(DCACoreDecoder *s)
+-{
+-    int xxch_nchsets, xxch_frame_size;
+-    int ret, mask, header_size, header_pos = get_bits_count(&s->gb);
+-
+-    // XXCH sync word
+-    if (get_bits_long(&s->gb, 32) != DCA_SYNCWORD_XXCH) {
+-        av_log(s->avctx, AV_LOG_ERROR, "Invalid XXCH sync word\n");
+-        return AVERROR_INVALIDDATA;
+-    }
+-
+-    // XXCH frame header length
+-    header_size = get_bits(&s->gb, 6) + 1;
+-
+-    // Check XXCH frame header CRC
+-    if (ff_dca_check_crc(s->avctx, &s->gb, header_pos + 32, header_pos + header_size * 8)) {
+-        av_log(s->avctx, AV_LOG_ERROR, "Invalid XXCH frame header checksum\n");
+-        return AVERROR_INVALIDDATA;
+-    }
+-
+-    // CRC presence flag for channel set header
+-    s->xxch_crc_present = get_bits1(&s->gb);
+-
+-    // Number of bits for loudspeaker mask
+-    s->xxch_mask_nbits = get_bits(&s->gb, 5) + 1;
+-    if (s->xxch_mask_nbits <= DCA_SPEAKER_Cs) {
+-        av_log(s->avctx, AV_LOG_ERROR, "Invalid number of bits for XXCH speaker mask (%d)\n", s->xxch_mask_nbits);
+-        return AVERROR_INVALIDDATA;
+-    }
+-
+-    // Number of channel sets
+-    xxch_nchsets = get_bits(&s->gb, 2) + 1;
+-    if (xxch_nchsets > 1) {
+-        avpriv_request_sample(s->avctx, "%d XXCH channel sets", xxch_nchsets);
+-        return AVERROR_PATCHWELCOME;
+-    }
+-
+-    // Channel set 0 data byte size
+-    xxch_frame_size = get_bits(&s->gb, 14) + 1;
+-
+-    // Core loudspeaker activity mask
+-    s->xxch_core_mask = get_bits_long(&s->gb, s->xxch_mask_nbits);
+-
+-    // Validate the core mask
+-    mask = s->ch_mask;
+-
+-    if ((mask & DCA_SPEAKER_MASK_Ls) && (s->xxch_core_mask & DCA_SPEAKER_MASK_Lss))
+-        mask = (mask & ~DCA_SPEAKER_MASK_Ls) | DCA_SPEAKER_MASK_Lss;
+-
+-    if ((mask & DCA_SPEAKER_MASK_Rs) && (s->xxch_core_mask & DCA_SPEAKER_MASK_Rss))
+-        mask = (mask & ~DCA_SPEAKER_MASK_Rs) | DCA_SPEAKER_MASK_Rss;
+-
+-    if (mask != s->xxch_core_mask) {
+-        av_log(s->avctx, AV_LOG_ERROR, "XXCH core speaker activity mask (%#x) disagrees with core (%#x)\n", s->xxch_core_mask, mask);
+-        return AVERROR_INVALIDDATA;
+-    }
+-
+-    // Reserved
+-    // Byte align
+-    // CRC16 of XXCH frame header
+-    if (ff_dca_seek_bits(&s->gb, header_pos + header_size * 8)) {
+-        av_log(s->avctx, AV_LOG_ERROR, "Read past end of XXCH frame header\n");
+-        return AVERROR_INVALIDDATA;
+-    }
+-
+-    // Parse XXCH channel set 0
+-    if ((ret = parse_frame_data(s, HEADER_XXCH, s->nchannels)) < 0)
+-        return ret;
+-
+-    if (ff_dca_seek_bits(&s->gb, header_pos + header_size * 8 + xxch_frame_size * 8)) {
+-        av_log(s->avctx, AV_LOG_ERROR, "Read past end of XXCH channel set\n");
+-        return AVERROR_INVALIDDATA;
+-    }
+-
+-    return 0;
+-}
+-
+-static int parse_xbr_subframe(DCACoreDecoder *s, int xbr_base_ch, int xbr_nchannels,
+-                              int *xbr_nsubbands, int xbr_transition_mode, int sf, int *sub_pos)
+-{
+-    int     xbr_nabits[DCA_CHANNELS];
+-    int     xbr_bit_allocation[DCA_CHANNELS][DCA_SUBBANDS];
+-    int     xbr_scale_nbits[DCA_CHANNELS];
+-    int32_t xbr_scale_factors[DCA_CHANNELS][DCA_SUBBANDS][2];
+-    int     ssf, ch, band, ofs;
+-
+-    // Check number of subband samples in this subframe
+-    if (*sub_pos + s->nsubsubframes[sf] * DCA_SUBBAND_SAMPLES > s->npcmblocks) {
+-        av_log(s->avctx, AV_LOG_ERROR, "Subband sample buffer overflow\n");
+-        return AVERROR_INVALIDDATA;
+-    }
+-
+-    if (get_bits_left(&s->gb) < 0)
+-        return AVERROR_INVALIDDATA;
+-
+-    // Number of bits for XBR bit allocation index
+-    for (ch = xbr_base_ch; ch < xbr_nchannels; ch++)
+-        xbr_nabits[ch] = get_bits(&s->gb, 2) + 2;
+-
+-    // XBR bit allocation index
+-    for (ch = xbr_base_ch; ch < xbr_nchannels; ch++) {
+-        for (band = 0; band < xbr_nsubbands[ch]; band++) {
+-            xbr_bit_allocation[ch][band] = get_bits(&s->gb, xbr_nabits[ch]);
+-            if (xbr_bit_allocation[ch][band] > DCA_ABITS_MAX) {
+-                av_log(s->avctx, AV_LOG_ERROR, "Invalid XBR bit allocation index\n");
+-                return AVERROR_INVALIDDATA;
+-            }
+-        }
+-    }
+-
+-    // Number of bits for scale indices
+-    for (ch = xbr_base_ch; ch < xbr_nchannels; ch++) {
+-        xbr_scale_nbits[ch] = get_bits(&s->gb, 3);
+-        if (!xbr_scale_nbits[ch]) {
+-            av_log(s->avctx, AV_LOG_ERROR, "Invalid number of bits for XBR scale factor index\n");
+-            return AVERROR_INVALIDDATA;
+-        }
+-    }
+-
+-    // XBR scale factors
+-    for (ch = xbr_base_ch; ch < xbr_nchannels; ch++) {
+-        const uint32_t *scale_table;
+-        int scale_size;
+-
+-        // Select the root square table
+-        if (s->scale_factor_sel[ch] > 5) {
+-            scale_table = ff_dca_scale_factor_quant7;
+-            scale_size = FF_ARRAY_ELEMS(ff_dca_scale_factor_quant7);
+-        } else {
+-            scale_table = ff_dca_scale_factor_quant6;
+-            scale_size = FF_ARRAY_ELEMS(ff_dca_scale_factor_quant6);
+-        }
+-
+-        // Parse scale factor indices and look up scale factors from the root
+-        // square table
+-        for (band = 0; band < xbr_nsubbands[ch]; band++) {
+-            if (xbr_bit_allocation[ch][band]) {
+-                int scale_index = get_bits(&s->gb, xbr_scale_nbits[ch]);
+-                if (scale_index >= scale_size) {
+-                    av_log(s->avctx, AV_LOG_ERROR, "Invalid XBR scale factor index\n");
+-                    return AVERROR_INVALIDDATA;
+-                }
+-                xbr_scale_factors[ch][band][0] = scale_table[scale_index];
+-                if (xbr_transition_mode && s->transition_mode[sf][ch][band]) {
+-                    scale_index = get_bits(&s->gb, xbr_scale_nbits[ch]);
+-                    if (scale_index >= scale_size) {
+-                        av_log(s->avctx, AV_LOG_ERROR, "Invalid XBR scale factor index\n");
+-                        return AVERROR_INVALIDDATA;
+-                    }
+-                    xbr_scale_factors[ch][band][1] = scale_table[scale_index];
+-                }
+-            }
+-        }
+-    }
+-
+-    // Audio data
+-    for (ssf = 0, ofs = *sub_pos; ssf < s->nsubsubframes[sf]; ssf++) {
+-        for (ch = xbr_base_ch; ch < xbr_nchannels; ch++) {
+-            if (get_bits_left(&s->gb) < 0)
+-                return AVERROR_INVALIDDATA;
+-
+-            for (band = 0; band < xbr_nsubbands[ch]; band++) {
+-                int ret, trans_ssf, abits = xbr_bit_allocation[ch][band];
+-                int32_t audio[DCA_SUBBAND_SAMPLES], step_size, scale;
+-
+-                // Extract bits from the bit stream
+-                if (abits > 7) {
+-                    // No further encoding
+-                    get_array(&s->gb, audio, DCA_SUBBAND_SAMPLES, abits - 3);
+-                } else if (abits > 0) {
+-                    // Block codes
+-                    if ((ret = parse_block_codes(s, audio, abits)) < 0)
+-                        return ret;
+-                } else {
+-                    // No bits allocated
+-                    continue;
+-                }
+-
+-                // Look up quantization step size
+-                step_size = ff_dca_lossless_quant[abits];
+-
+-                // Identify transient location
+-                if (xbr_transition_mode)
+-                    trans_ssf = s->transition_mode[sf][ch][band];
+-                else
+-                    trans_ssf = 0;
+-
+-                // Determine proper scale factor
+-                if (trans_ssf == 0 || ssf < trans_ssf)
+-                    scale = xbr_scale_factors[ch][band][0];
+-                else
+-                    scale = xbr_scale_factors[ch][band][1];
+-
+-                ff_dca_core_dequantize(s->subband_samples[ch][band] + ofs,
+-                           audio, step_size, scale, 1, DCA_SUBBAND_SAMPLES);
+-            }
+-        }
+-
+-        // DSYNC
+-        if ((ssf == s->nsubsubframes[sf] - 1 || s->sync_ssf) && get_bits(&s->gb, 16) != 0xffff) {
+-            av_log(s->avctx, AV_LOG_ERROR, "XBR-DSYNC check failed\n");
+-            return AVERROR_INVALIDDATA;
+-        }
+-
+-        ofs += DCA_SUBBAND_SAMPLES;
+-    }
+-
+-    // Advance subband sample pointer for the next subframe
+-    *sub_pos = ofs;
+-    return 0;
+-}
+-
+-static int parse_xbr_frame(DCACoreDecoder *s)
+-{
+-    int     xbr_frame_size[DCA_EXSS_CHSETS_MAX];
+-    int     xbr_nchannels[DCA_EXSS_CHSETS_MAX];
+-    int     xbr_nsubbands[DCA_EXSS_CHSETS_MAX * DCA_EXSS_CHANNELS_MAX];
+-    int     xbr_nchsets, xbr_transition_mode, xbr_band_nbits, xbr_base_ch;
+-    int     i, ch1, ch2, ret, header_size, header_pos = get_bits_count(&s->gb);
+-
+-    // XBR sync word
+-    if (get_bits_long(&s->gb, 32) != DCA_SYNCWORD_XBR) {
+-        av_log(s->avctx, AV_LOG_ERROR, "Invalid XBR sync word\n");
+-        return AVERROR_INVALIDDATA;
+-    }
+-
+-    // XBR frame header length
+-    header_size = get_bits(&s->gb, 6) + 1;
+-
+-    // Check XBR frame header CRC
+-    if (ff_dca_check_crc(s->avctx, &s->gb, header_pos + 32, header_pos + header_size * 8)) {
+-        av_log(s->avctx, AV_LOG_ERROR, "Invalid XBR frame header checksum\n");
+-        return AVERROR_INVALIDDATA;
+-    }
+-
+-    // Number of channel sets
+-    xbr_nchsets = get_bits(&s->gb, 2) + 1;
+-
+-    // Channel set data byte size
+-    for (i = 0; i < xbr_nchsets; i++)
+-        xbr_frame_size[i] = get_bits(&s->gb, 14) + 1;
+-
+-    // Transition mode flag
+-    xbr_transition_mode = get_bits1(&s->gb);
+-
+-    // Channel set headers
+-    for (i = 0, ch2 = 0; i < xbr_nchsets; i++) {
+-        xbr_nchannels[i] = get_bits(&s->gb, 3) + 1;
+-        xbr_band_nbits = get_bits(&s->gb, 2) + 5;
+-        for (ch1 = 0; ch1 < xbr_nchannels[i]; ch1++, ch2++) {
+-            xbr_nsubbands[ch2] = get_bits(&s->gb, xbr_band_nbits) + 1;
+-            if (xbr_nsubbands[ch2] > DCA_SUBBANDS) {
+-                av_log(s->avctx, AV_LOG_ERROR, "Invalid number of active XBR subbands (%d)\n", xbr_nsubbands[ch2]);
+-                return AVERROR_INVALIDDATA;
+-            }
+-        }
+-    }
+-
+-    // Reserved
+-    // Byte align
+-    // CRC16 of XBR frame header
+-    if (ff_dca_seek_bits(&s->gb, header_pos + header_size * 8)) {
+-        av_log(s->avctx, AV_LOG_ERROR, "Read past end of XBR frame header\n");
+-        return AVERROR_INVALIDDATA;
+-    }
+-
+-    // Channel set data
+-    for (i = 0, xbr_base_ch = 0; i < xbr_nchsets; i++) {
+-        header_pos = get_bits_count(&s->gb);
+-
+-        if (xbr_base_ch + xbr_nchannels[i] <= s->nchannels) {
+-            int sf, sub_pos;
+-
+-            for (sf = 0, sub_pos = 0; sf < s->nsubframes; sf++) {
+-                if ((ret = parse_xbr_subframe(s, xbr_base_ch,
+-                                              xbr_base_ch + xbr_nchannels[i],
+-                                              xbr_nsubbands, xbr_transition_mode,
+-                                              sf, &sub_pos)) < 0)
+-                    return ret;
+-            }
+-        }
+-
+-        xbr_base_ch += xbr_nchannels[i];
+-
+-        if (ff_dca_seek_bits(&s->gb, header_pos + xbr_frame_size[i] * 8)) {
+-            av_log(s->avctx, AV_LOG_ERROR, "Read past end of XBR channel set\n");
+-            return AVERROR_INVALIDDATA;
+-        }
+-    }
+-
+-    return 0;
+-}
+-
+-// Modified ISO/IEC 9899 linear congruential generator
+-// Returns pseudorandom integer in range [-2^30, 2^30 - 1]
+-static int rand_x96(DCACoreDecoder *s)
+-{
+-    s->x96_rand = 1103515245U * s->x96_rand + 12345U;
+-    return (s->x96_rand & 0x7fffffff) - 0x40000000;
+-}
+-
+-static int parse_x96_subframe_audio(DCACoreDecoder *s, int sf, int xch_base, int *sub_pos)
+-{
+-    int n, ssf, ch, band, ofs;
+-
+-    // Check number of subband samples in this subframe
+-    int nsamples = s->nsubsubframes[sf] * DCA_SUBBAND_SAMPLES;
+-    if (*sub_pos + nsamples > s->npcmblocks) {
+-        av_log(s->avctx, AV_LOG_ERROR, "Subband sample buffer overflow\n");
+-        return AVERROR_INVALIDDATA;
+-    }
+-
+-    if (get_bits_left(&s->gb) < 0)
+-        return AVERROR_INVALIDDATA;
+-
+-    // VQ encoded or unallocated subbands
+-    for (ch = xch_base; ch < s->x96_nchannels; ch++) {
+-        for (band = s->x96_subband_start; band < s->nsubbands[ch]; band++) {
+-            // Get the sample pointer and scale factor
+-            int32_t *samples = s->x96_subband_samples[ch][band] + *sub_pos;
+-            int32_t scale    = s->scale_factors[ch][band >> 1][band & 1];
+-
+-            switch (s->bit_allocation[ch][band]) {
+-            case 0: // No bits allocated for subband
+-                if (scale <= 1)
+-                    memset(samples, 0, nsamples * sizeof(int32_t));
+-                else for (n = 0; n < nsamples; n++)
+-                    // Generate scaled random samples
+-                    samples[n] = mul31(rand_x96(s), scale);
+-                break;
+-
+-            case 1: // VQ encoded subband
+-                for (ssf = 0; ssf < (s->nsubsubframes[sf] + 1) / 2; ssf++) {
+-                    // Extract the VQ address from the bit stream and look up
+-                    // the VQ code book for up to 16 subband samples
+-                    const int8_t *vq_samples = ff_dca_high_freq_vq[get_bits(&s->gb, 10)];
+-                    // Scale and take the samples
+-                    for (n = 0; n < FFMIN(nsamples - ssf * 16, 16); n++)
+-                        *samples++ = clip23(vq_samples[n] * scale + (1 << 3) >> 4);
+-                }
+-                break;
+-            }
+-        }
+-    }
+-
+-    // Audio data
+-    for (ssf = 0, ofs = *sub_pos; ssf < s->nsubsubframes[sf]; ssf++) {
+-        for (ch = xch_base; ch < s->x96_nchannels; ch++) {
+-            if (get_bits_left(&s->gb) < 0)
+-                return AVERROR_INVALIDDATA;
+-
+-            for (band = s->x96_subband_start; band < s->nsubbands[ch]; band++) {
+-                int ret, abits = s->bit_allocation[ch][band] - 1;
+-                int32_t audio[DCA_SUBBAND_SAMPLES], step_size, scale;
+-
+-                // Not VQ encoded or unallocated subbands
+-                if (abits < 1)
+-                    continue;
+-
+-                // Extract bits from the bit stream
+-                if ((ret = extract_audio(s, audio, abits, ch)) < 0)
+-                    return ret;
+-
+-                // Select quantization step size table and look up quantization
+-                // step size
+-                if (s->bit_rate == 3)
+-                    step_size = ff_dca_lossless_quant[abits];
+-                else
+-                    step_size = ff_dca_lossy_quant[abits];
+-
+-                // Get the scale factor
+-                scale = s->scale_factors[ch][band >> 1][band & 1];
+-
+-                ff_dca_core_dequantize(s->x96_subband_samples[ch][band] + ofs,
+-                           audio, step_size, scale, 0, DCA_SUBBAND_SAMPLES);
+-            }
+-        }
+-
+-        // DSYNC
+-        if ((ssf == s->nsubsubframes[sf] - 1 || s->sync_ssf) && get_bits(&s->gb, 16) != 0xffff) {
+-            av_log(s->avctx, AV_LOG_ERROR, "X96-DSYNC check failed\n");
+-            return AVERROR_INVALIDDATA;
+-        }
+-
+-        ofs += DCA_SUBBAND_SAMPLES;
+-    }
+-
+-    // Inverse ADPCM
+-    for (ch = xch_base; ch < s->x96_nchannels; ch++) {
+-        inverse_adpcm(s->x96_subband_samples[ch], s->prediction_vq_index[ch],
+-                      s->prediction_mode[ch], s->x96_subband_start, s->nsubbands[ch],
+-                      *sub_pos, nsamples);
+-    }
+-
+-    // Joint subband coding
+-    for (ch = xch_base; ch < s->x96_nchannels; ch++) {
+-        int src_ch = s->joint_intensity_index[ch] - 1;
+-        if (src_ch >= 0) {
+-            s->dcadsp->decode_joint(s->x96_subband_samples[ch], s->x96_subband_samples[src_ch],
+-                                    s->joint_scale_factors[ch], s->nsubbands[ch],
+-                                    s->nsubbands[src_ch], *sub_pos, nsamples);
+-        }
+-    }
+-
+-    // Advance subband sample pointer for the next subframe
+-    *sub_pos = ofs;
+-    return 0;
+-}
+-
+-static void erase_x96_adpcm_history(DCACoreDecoder *s)
+-{
+-    int ch, band;
+-
+-    // Erase ADPCM history from previous frame if
+-    // predictor history switch was disabled
+-    for (ch = 0; ch < DCA_CHANNELS; ch++)
+-        for (band = 0; band < DCA_SUBBANDS_X96; band++)
+-            AV_ZERO128(s->x96_subband_samples[ch][band] - DCA_ADPCM_COEFFS);
+-}
+-
+-static int alloc_x96_sample_buffer(DCACoreDecoder *s)
+-{
+-    int nchsamples = DCA_ADPCM_COEFFS + s->npcmblocks;
+-    int nframesamples = nchsamples * DCA_CHANNELS * DCA_SUBBANDS_X96;
+-    unsigned int size = s->x96_subband_size;
+-    int ch, band;
+-
+-    // Reallocate subband sample buffer
+-    av_fast_mallocz(&s->x96_subband_buffer, &s->x96_subband_size,
+-                    nframesamples * sizeof(int32_t));
+-    if (!s->x96_subband_buffer)
+-        return AVERROR(ENOMEM);
+-
+-    if (size != s->x96_subband_size) {
+-        for (ch = 0; ch < DCA_CHANNELS; ch++)
+-            for (band = 0; band < DCA_SUBBANDS_X96; band++)
+-                s->x96_subband_samples[ch][band] = s->x96_subband_buffer +
+-                    (ch * DCA_SUBBANDS_X96 + band) * nchsamples + DCA_ADPCM_COEFFS;
+-    }
+-
+-    if (!s->predictor_history)
+-        erase_x96_adpcm_history(s);
+-
+-    return 0;
+-}
+-
+-static int parse_x96_subframe_header(DCACoreDecoder *s, int xch_base)
+-{
+-    int ch, band, ret;
+-
+-    if (get_bits_left(&s->gb) < 0)
+-        return AVERROR_INVALIDDATA;
+-
+-    // Prediction mode
+-    for (ch = xch_base; ch < s->x96_nchannels; ch++)
+-        for (band = s->x96_subband_start; band < s->nsubbands[ch]; band++)
+-            s->prediction_mode[ch][band] = get_bits1(&s->gb);
+-
+-    // Prediction coefficients VQ address
+-    for (ch = xch_base; ch < s->x96_nchannels; ch++)
+-        for (band = s->x96_subband_start; band < s->nsubbands[ch]; band++)
+-            if (s->prediction_mode[ch][band])
+-                s->prediction_vq_index[ch][band] = get_bits(&s->gb, 12);
+-
+-    // Bit allocation index
+-    for (ch = xch_base; ch < s->x96_nchannels; ch++) {
+-        int sel = s->bit_allocation_sel[ch];
+-        int abits = 0;
+-
+-        for (band = s->x96_subband_start; band < s->nsubbands[ch]; band++) {
+-            // If Huffman code was used, the difference of abits was encoded
+-            if (sel < 7)
+-                abits += dca_get_vlc(&s->gb, &ff_dca_vlc_quant_index[5 + 2 * s->x96_high_res][sel]);
+-            else
+-                abits = get_bits(&s->gb, 3 + s->x96_high_res);
+-
+-            if (abits < 0 || abits > 7 + 8 * s->x96_high_res) {
+-                av_log(s->avctx, AV_LOG_ERROR, "Invalid X96 bit allocation index\n");
+-                return AVERROR_INVALIDDATA;
+-            }
+-
+-            s->bit_allocation[ch][band] = abits;
+-        }
+-    }
+-
+-    // Scale factors
+-    for (ch = xch_base; ch < s->x96_nchannels; ch++) {
+-        int sel = s->scale_factor_sel[ch];
+-        int scale_index = 0;
+-
+-        // Extract scales for subbands which are transmitted even for
+-        // unallocated subbands
+-        for (band = s->x96_subband_start; band < s->nsubbands[ch]; band++) {
+-            if ((ret = parse_scale(s, &scale_index, sel)) < 0)
+-                return ret;
+-            s->scale_factors[ch][band >> 1][band & 1] = ret;
+-        }
+-    }
+-
+-    // Joint subband codebook select
+-    for (ch = xch_base; ch < s->x96_nchannels; ch++) {
+-        if (s->joint_intensity_index[ch]) {
+-            s->joint_scale_sel[ch] = get_bits(&s->gb, 3);
+-            if (s->joint_scale_sel[ch] == 7) {
+-                av_log(s->avctx, AV_LOG_ERROR, "Invalid X96 joint scale factor code book\n");
+-                return AVERROR_INVALIDDATA;
+-            }
+-        }
+-    }
+-
+-    // Scale factors for joint subband coding
+-    for (ch = xch_base; ch < s->x96_nchannels; ch++) {
+-        int src_ch = s->joint_intensity_index[ch] - 1;
+-        if (src_ch >= 0) {
+-            int sel = s->joint_scale_sel[ch];
+-            for (band = s->nsubbands[ch]; band < s->nsubbands[src_ch]; band++) {
+-                if ((ret = parse_joint_scale(s, sel)) < 0)
+-                    return ret;
+-                s->joint_scale_factors[ch][band] = ret;
+-            }
+-        }
+-    }
+-
+-    // Side information CRC check word
+-    if (s->crc_present)
+-        skip_bits(&s->gb, 16);
+-
+-    return 0;
+-}
+-
+-static int parse_x96_coding_header(DCACoreDecoder *s, int exss, int xch_base)
+-{
+-    int n, ch, header_size = 0, header_pos = get_bits_count(&s->gb);
+-
+-    if (get_bits_left(&s->gb) < 0)
+-        return AVERROR_INVALIDDATA;
+-
+-    if (exss) {
+-        // Channel set header length
+-        header_size = get_bits(&s->gb, 7) + 1;
+-
+-        // Check CRC
+-        if (s->x96_crc_present
+-            && ff_dca_check_crc(s->avctx, &s->gb, header_pos, header_pos + header_size * 8)) {
+-            av_log(s->avctx, AV_LOG_ERROR, "Invalid X96 channel set header checksum\n");
+-            return AVERROR_INVALIDDATA;
+-        }
+-    }
+-
+-    // High resolution flag
+-    s->x96_high_res = get_bits1(&s->gb);
+-
+-    // First encoded subband
+-    if (s->x96_rev_no < 8) {
+-        s->x96_subband_start = get_bits(&s->gb, 5);
+-        if (s->x96_subband_start > 27) {
+-            av_log(s->avctx, AV_LOG_ERROR, "Invalid X96 subband start index (%d)\n", s->x96_subband_start);
+-            return AVERROR_INVALIDDATA;
+-        }
+-    } else {
+-        s->x96_subband_start = DCA_SUBBANDS;
+-    }
+-
+-    // Subband activity count
+-    for (ch = xch_base; ch < s->x96_nchannels; ch++) {
+-        s->nsubbands[ch] = get_bits(&s->gb, 6) + 1;
+-        if (s->nsubbands[ch] < DCA_SUBBANDS) {
+-            av_log(s->avctx, AV_LOG_ERROR, "Invalid X96 subband activity count (%d)\n", s->nsubbands[ch]);
+-            return AVERROR_INVALIDDATA;
+-        }
+-    }
+-
+-    // Joint intensity coding index
+-    for (ch = xch_base; ch < s->x96_nchannels; ch++) {
+-        if ((n = get_bits(&s->gb, 3)) && xch_base)
+-            n += xch_base - 1;
+-        if (n > s->x96_nchannels) {
+-            av_log(s->avctx, AV_LOG_ERROR, "Invalid X96 joint intensity coding index\n");
+-            return AVERROR_INVALIDDATA;
+-        }
+-        s->joint_intensity_index[ch] = n;
+-    }
+-
+-    // Scale factor code book
+-    for (ch = xch_base; ch < s->x96_nchannels; ch++) {
+-        s->scale_factor_sel[ch] = get_bits(&s->gb, 3);
+-        if (s->scale_factor_sel[ch] >= 6) {
+-            av_log(s->avctx, AV_LOG_ERROR, "Invalid X96 scale factor code book\n");
+-            return AVERROR_INVALIDDATA;
+-        }
+-    }
+-
+-    // Bit allocation quantizer select
+-    for (ch = xch_base; ch < s->x96_nchannels; ch++)
+-        s->bit_allocation_sel[ch] = get_bits(&s->gb, 3);
+-
+-    // Quantization index codebook select
+-    for (n = 0; n < 6 + 4 * s->x96_high_res; n++)
+-        for (ch = xch_base; ch < s->x96_nchannels; ch++)
+-            s->quant_index_sel[ch][n] = get_bits(&s->gb, ff_dca_quant_index_sel_nbits[n]);
+-
+-    if (exss) {
+-        // Reserved
+-        // Byte align
+-        // CRC16 of channel set header
+-        if (ff_dca_seek_bits(&s->gb, header_pos + header_size * 8)) {
+-            av_log(s->avctx, AV_LOG_ERROR, "Read past end of X96 channel set header\n");
+-            return AVERROR_INVALIDDATA;
+-        }
+-    } else {
+-        if (s->crc_present)
+-            skip_bits(&s->gb, 16);
+-    }
+-
+-    return 0;
+-}
+-
+-static int parse_x96_frame_data(DCACoreDecoder *s, int exss, int xch_base)
+-{
+-    int sf, ch, ret, band, sub_pos;
+-
+-    if ((ret = parse_x96_coding_header(s, exss, xch_base)) < 0)
+-        return ret;
+-
+-    for (sf = 0, sub_pos = 0; sf < s->nsubframes; sf++) {
+-        if ((ret = parse_x96_subframe_header(s, xch_base)) < 0)
+-            return ret;
+-        if ((ret = parse_x96_subframe_audio(s, sf, xch_base, &sub_pos)) < 0)
+-            return ret;
+-    }
+-
+-    for (ch = xch_base; ch < s->x96_nchannels; ch++) {
+-        // Determine number of active subbands for this channel
+-        int nsubbands = s->nsubbands[ch];
+-        if (s->joint_intensity_index[ch])
+-            nsubbands = FFMAX(nsubbands, s->nsubbands[s->joint_intensity_index[ch] - 1]);
+-
+-        // Update history for ADPCM and clear inactive subbands
+-        for (band = 0; band < DCA_SUBBANDS_X96; band++) {
+-            int32_t *samples = s->x96_subband_samples[ch][band] - DCA_ADPCM_COEFFS;
+-            if (band >= s->x96_subband_start && band < nsubbands)
+-                AV_COPY128(samples, samples + s->npcmblocks);
+-            else
+-                memset(samples, 0, (DCA_ADPCM_COEFFS + s->npcmblocks) * sizeof(int32_t));
+-        }
+-    }
+-
+-    return 0;
+-}
+-
+-static int parse_x96_frame(DCACoreDecoder *s)
+-{
+-    int ret;
+-
+-    // Revision number
+-    s->x96_rev_no = get_bits(&s->gb, 4);
+-    if (s->x96_rev_no < 1 || s->x96_rev_no > 8) {
+-        av_log(s->avctx, AV_LOG_ERROR, "Invalid X96 revision (%d)\n", s->x96_rev_no);
+-        return AVERROR_INVALIDDATA;
+-    }
+-
+-    s->x96_crc_present = 0;
+-    s->x96_nchannels = s->nchannels;
+-
+-    if ((ret = alloc_x96_sample_buffer(s)) < 0)
+-        return ret;
+-
+-    if ((ret = parse_x96_frame_data(s, 0, 0)) < 0)
+-        return ret;
+-
+-    // Seek to the end of core frame
+-    if (ff_dca_seek_bits(&s->gb, s->frame_size * 8)) {
+-        av_log(s->avctx, AV_LOG_ERROR, "Read past end of X96 frame\n");
+-        return AVERROR_INVALIDDATA;
+-    }
+-
+-    return 0;
+-}
+-
+-static int parse_x96_frame_exss(DCACoreDecoder *s)
+-{
+-    int     x96_frame_size[DCA_EXSS_CHSETS_MAX];
+-    int     x96_nchannels[DCA_EXSS_CHSETS_MAX];
+-    int     x96_nchsets, x96_base_ch;
+-    int     i, ret, header_size, header_pos = get_bits_count(&s->gb);
+-
+-    // X96 sync word
+-    if (get_bits_long(&s->gb, 32) != DCA_SYNCWORD_X96) {
+-        av_log(s->avctx, AV_LOG_ERROR, "Invalid X96 sync word\n");
+-        return AVERROR_INVALIDDATA;
+-    }
+-
+-    // X96 frame header length
+-    header_size = get_bits(&s->gb, 6) + 1;
+-
+-    // Check X96 frame header CRC
+-    if (ff_dca_check_crc(s->avctx, &s->gb, header_pos + 32, header_pos + header_size * 8)) {
+-        av_log(s->avctx, AV_LOG_ERROR, "Invalid X96 frame header checksum\n");
+-        return AVERROR_INVALIDDATA;
+-    }
+-
+-    // Revision number
+-    s->x96_rev_no = get_bits(&s->gb, 4);
+-    if (s->x96_rev_no < 1 || s->x96_rev_no > 8) {
+-        av_log(s->avctx, AV_LOG_ERROR, "Invalid X96 revision (%d)\n", s->x96_rev_no);
+-        return AVERROR_INVALIDDATA;
+-    }
+-
+-    // CRC presence flag for channel set header
+-    s->x96_crc_present = get_bits1(&s->gb);
+-
+-    // Number of channel sets
+-    x96_nchsets = get_bits(&s->gb, 2) + 1;
+-
+-    // Channel set data byte size
+-    for (i = 0; i < x96_nchsets; i++)
+-        x96_frame_size[i] = get_bits(&s->gb, 12) + 1;
+-
+-    // Number of channels in channel set
+-    for (i = 0; i < x96_nchsets; i++)
+-        x96_nchannels[i] = get_bits(&s->gb, 3) + 1;
+-
+-    // Reserved
+-    // Byte align
+-    // CRC16 of X96 frame header
+-    if (ff_dca_seek_bits(&s->gb, header_pos + header_size * 8)) {
+-        av_log(s->avctx, AV_LOG_ERROR, "Read past end of X96 frame header\n");
+-        return AVERROR_INVALIDDATA;
+-    }
+-
+-    if ((ret = alloc_x96_sample_buffer(s)) < 0)
+-        return ret;
+-
+-    // Channel set data
+-    s->x96_nchannels = 0;
+-    for (i = 0, x96_base_ch = 0; i < x96_nchsets; i++) {
+-        header_pos = get_bits_count(&s->gb);
+-
+-        if (x96_base_ch + x96_nchannels[i] <= s->nchannels) {
+-            s->x96_nchannels = x96_base_ch + x96_nchannels[i];
+-            if ((ret = parse_x96_frame_data(s, 1, x96_base_ch)) < 0)
+-                return ret;
+-        }
+-
+-        x96_base_ch += x96_nchannels[i];
+-
+-        if (ff_dca_seek_bits(&s->gb, header_pos + x96_frame_size[i] * 8)) {
+-            av_log(s->avctx, AV_LOG_ERROR, "Read past end of X96 channel set\n");
+-            return AVERROR_INVALIDDATA;
+         }
+     }
+ 
+@@ -1682,7 +780,6 @@
+ 
+ static int parse_optional_info(DCACoreDecoder *s)
+ {
+-    DCAContext *dca = s->avctx->priv_data;
+     int ret = -1;
+ 
+     // Time code stamp
+@@ -1697,99 +794,6 @@
+     if (ret < 0)
+         s->prim_dmix_embedded = 0;
+ 
+-    // Core extensions
+-    if (s->ext_audio_present && !dca->core_only) {
+-        int sync_pos = FFMIN(s->frame_size / 4, s->gb.size_in_bits / 32) - 1;
+-        int last_pos = get_bits_count(&s->gb) / 32;
+-        int size, dist;
+-        uint32_t w1, w2 = 0;
+-
+-        // Search for extension sync words aligned on 4-byte boundary. Search
+-        // must be done backwards from the end of core frame to work around
+-        // sync word aliasing issues.
+-        switch (s->ext_audio_type) {
+-        case DCA_EXT_AUDIO_XCH:
+-            if (dca->request_channel_layout)
+-                break;
+-
+-            // The distance between XCH sync word and end of the core frame
+-            // must be equal to XCH frame size. Off by one error is allowed for
+-            // compatibility with legacy bitstreams. Minimum XCH frame size is
+-            // 96 bytes. AMODE and PCHS are further checked to reduce
+-            // probability of alias sync detection.
+-            for (; sync_pos >= last_pos; sync_pos--, w2 = w1) {
+-                w1 = AV_RB32(s->gb.buffer + sync_pos * 4);
+-                if (w1 == DCA_SYNCWORD_XCH) {
+-                    size = (w2 >> 22) + 1;
+-                    dist = s->frame_size - sync_pos * 4;
+-                    if (size >= 96
+-                        && (size == dist || size - 1 == dist)
+-                        && (w2 >> 15 & 0x7f) == 0x08) {
+-                        s->xch_pos = sync_pos * 32 + 49;
+-                        break;
+-                    }
+-                }
+-            }
+-
+-            if (!s->xch_pos) {
+-                av_log(s->avctx, AV_LOG_ERROR, "XCH sync word not found\n");
+-                if (s->avctx->err_recognition & AV_EF_EXPLODE)
+-                    return AVERROR_INVALIDDATA;
+-            }
+-            break;
+-
+-        case DCA_EXT_AUDIO_X96:
+-            // The distance between X96 sync word and end of the core frame
+-            // must be equal to X96 frame size. Minimum X96 frame size is 96
+-            // bytes.
+-            for (; sync_pos >= last_pos; sync_pos--, w2 = w1) {
+-                w1 = AV_RB32(s->gb.buffer + sync_pos * 4);
+-                if (w1 == DCA_SYNCWORD_X96) {
+-                    size = (w2 >> 20) + 1;
+-                    dist = s->frame_size - sync_pos * 4;
+-                    if (size >= 96 && size == dist) {
+-                        s->x96_pos = sync_pos * 32 + 44;
+-                        break;
+-                    }
+-                }
+-            }
+-
+-            if (!s->x96_pos) {
+-                av_log(s->avctx, AV_LOG_ERROR, "X96 sync word not found\n");
+-                if (s->avctx->err_recognition & AV_EF_EXPLODE)
+-                    return AVERROR_INVALIDDATA;
+-            }
+-            break;
+-
+-        case DCA_EXT_AUDIO_XXCH:
+-            if (dca->request_channel_layout)
+-                break;
+-
+-            // XXCH frame header CRC must be valid. Minimum XXCH frame header
+-            // size is 11 bytes.
+-            for (; sync_pos >= last_pos; sync_pos--, w2 = w1) {
+-                w1 = AV_RB32(s->gb.buffer + sync_pos * 4);
+-                if (w1 == DCA_SYNCWORD_XXCH) {
+-                    size = (w2 >> 26) + 1;
+-                    dist = s->gb.size_in_bits / 8 - sync_pos * 4;
+-                    if (size >= 11 && size <= dist &&
+-                        !av_crc(dca->crctab, 0xffff, s->gb.buffer +
+-                                (sync_pos + 1) * 4, size - 4)) {
+-                        s->xxch_pos = sync_pos * 32;
+-                        break;
+-                    }
+-                }
+-            }
+-
+-            if (!s->xxch_pos) {
+-                av_log(s->avctx, AV_LOG_ERROR, "XXCH sync word not found\n");
+-                if (s->avctx->err_recognition & AV_EF_EXPLODE)
+-                    return AVERROR_INVALIDDATA;
+-            }
+-            break;
+-        }
+-    }
+-
+     return 0;
+ }
+ 
+@@ -1797,25 +801,22 @@
+ {
+     int ret;
+ 
+-    s->ext_audio_mask = 0;
+-    s->xch_pos = s->xxch_pos = s->x96_pos = 0;
+-
+     if ((ret = init_get_bits8(&s->gb, data, size)) < 0)
+         return ret;
+-    s->gb_in = s->gb;
+ 
+     if ((ret = parse_frame_header(s)) < 0)
+         return ret;
++    // Keep the bit reader bounded to the core even if EXSS follows it.
++    s->frame_size = FFMIN(s->frame_size, size);
++    s->gb.size_in_bits = s->frame_size * 8;
++    s->gb.size_in_bits_plus8 = s->gb.size_in_bits + 8;
++
+     if ((ret = alloc_sample_buffer(s)) < 0)
+         return ret;
+-    if ((ret = parse_frame_data(s, HEADER_CORE, 0)) < 0)
++    if ((ret = parse_frame_data(s)) < 0)
+         return ret;
+     if ((ret = parse_optional_info(s)) < 0)
+         return ret;
+-
+-    // Workaround for DTS in WAV
+-    if (s->frame_size > size)
+-        s->frame_size = size;
+ 
+     if (ff_dca_seek_bits(&s->gb, s->frame_size * 8)) {
+         av_log(s->avctx, AV_LOG_ERROR, "Read past end of core frame\n");
+@@ -1826,124 +827,9 @@
+     return 0;
+ }
+ 
+-int ff_dca_core_parse_exss(DCACoreDecoder *s, const uint8_t *data, DCAExssAsset *asset)
+-{
+-    AVCodecContext *avctx = s->avctx;
+-    DCAContext *dca = avctx->priv_data;
+-    int exss_mask = asset ? asset->extension_mask : 0;
+-    int ret = 0, ext = 0;
+-
+-    // Parse (X)XCH unless downmixing
+-    if (!dca->request_channel_layout) {
+-        if (exss_mask & DCA_EXSS_XXCH) {
+-            if ((ret = init_get_bits8(&s->gb, data + asset->xxch_offset, asset->xxch_size)) < 0)
+-                return ret;
+-            ret = parse_xxch_frame(s);
+-            ext = DCA_EXSS_XXCH;
+-        } else if (s->xxch_pos) {
+-            s->gb = s->gb_in;
+-            skip_bits_long(&s->gb, s->xxch_pos);
+-            ret = parse_xxch_frame(s);
+-            ext = DCA_CSS_XXCH;
+-        } else if (s->xch_pos) {
+-            s->gb = s->gb_in;
+-            skip_bits_long(&s->gb, s->xch_pos);
+-            ret = parse_xch_frame(s);
+-            ext = DCA_CSS_XCH;
+-        }
+-
+-        // Revert to primary channel set in case (X)XCH parsing fails
+-        if (ret < 0) {
+-            if (avctx->err_recognition & AV_EF_EXPLODE)
+-                return ret;
+-            s->nchannels = ff_dca_channels[s->audio_mode];
+-            s->ch_mask = audio_mode_ch_mask[s->audio_mode];
+-            if (s->lfe_present)
+-                s->ch_mask |= DCA_SPEAKER_MASK_LFE1;
+-        } else {
+-            s->ext_audio_mask |= ext;
+-        }
+-    }
+-
+-    // Parse XBR
+-    if (exss_mask & DCA_EXSS_XBR) {
+-        if ((ret = init_get_bits8(&s->gb, data + asset->xbr_offset, asset->xbr_size)) < 0)
+-            return ret;
+-        if ((ret = parse_xbr_frame(s)) < 0) {
+-            if (avctx->err_recognition & AV_EF_EXPLODE)
+-                return ret;
+-        } else {
+-            s->ext_audio_mask |= DCA_EXSS_XBR;
+-        }
+-    }
+-
+-    // Parse X96 unless decoding XLL
+-    if (!(dca->packet & DCA_PACKET_XLL)) {
+-        if (exss_mask & DCA_EXSS_X96) {
+-            if ((ret = init_get_bits8(&s->gb, data + asset->x96_offset, asset->x96_size)) < 0)
+-                return ret;
+-            if ((ret = parse_x96_frame_exss(s)) < 0) {
+-                if (ret == AVERROR(ENOMEM) || (avctx->err_recognition & AV_EF_EXPLODE))
+-                    return ret;
+-            } else {
+-                s->ext_audio_mask |= DCA_EXSS_X96;
+-            }
+-        } else if (s->x96_pos) {
+-            s->gb = s->gb_in;
+-            skip_bits_long(&s->gb, s->x96_pos);
+-            if ((ret = parse_x96_frame(s)) < 0) {
+-                if (ret == AVERROR(ENOMEM) || (avctx->err_recognition & AV_EF_EXPLODE))
+-                    return ret;
+-            } else {
+-                s->ext_audio_mask |= DCA_CSS_X96;
+-            }
+-        }
+-    }
+-
+-    return 0;
+-}
+-
+-static int map_prm_ch_to_spkr(DCACoreDecoder *s, int ch)
+-{
+-    int pos, spkr;
+-
+-    // Try to map this channel to core first
+-    pos = ff_dca_channels[s->audio_mode];
+-    if (ch < pos) {
+-        spkr = prm_ch_to_spkr_map[s->audio_mode][ch];
+-        if (s->ext_audio_mask & (DCA_CSS_XXCH | DCA_EXSS_XXCH)) {
+-            if (s->xxch_core_mask & (1U << spkr))
+-                return spkr;
+-            if (spkr == DCA_SPEAKER_Ls && (s->xxch_core_mask & DCA_SPEAKER_MASK_Lss))
+-                return DCA_SPEAKER_Lss;
+-            if (spkr == DCA_SPEAKER_Rs && (s->xxch_core_mask & DCA_SPEAKER_MASK_Rss))
+-                return DCA_SPEAKER_Rss;
+-            return -1;
+-        }
+-        return spkr;
+-    }
+-
+-    // Then XCH
+-    if ((s->ext_audio_mask & DCA_CSS_XCH) && ch == pos)
+-        return DCA_SPEAKER_Cs;
+-
+-    // Then XXCH
+-    if (s->ext_audio_mask & (DCA_CSS_XXCH | DCA_EXSS_XXCH)) {
+-        for (spkr = DCA_SPEAKER_Cs; spkr < s->xxch_mask_nbits; spkr++)
+-            if (s->xxch_spkr_mask & (1U << spkr))
+-                if (pos++ == ch)
+-                    return spkr;
+-    }
+-
+-    // No mapping
+-    return -1;
+-}
+-
+ static void erase_dsp_history(DCACoreDecoder *s)
+ {
+     memset(s->dcadsp_data, 0, sizeof(s->dcadsp_data));
+-    s->output_history_lfe_fixed = 0;
+-    s->output_history_lfe_float = 0;
+ }
+ 
+ static void set_filter_mode(DCACoreDecoder *s, int mode)
+@@ -1954,25 +840,13 @@
+     }
+ }
+ 
+-int ff_dca_core_filter_fixed(DCACoreDecoder *s, int x96_synth)
+-{
+-    int n, ch, spkr, nsamples, x96_nchannels = 0;
++static int filter_fixed(DCACoreDecoder *s)
++{
++    int n, ch, spkr, nsamples;
+     const int32_t *filter_coeff;
+     int32_t *ptr;
+ 
+-    // Externally set x96_synth flag implies that X96 synthesis should be
+-    // enabled, yet actual X96 subband data should be discarded. This is a
+-    // special case for lossless residual decoder that ignores X96 data if
+-    // present.
+-    if (!x96_synth && (s->ext_audio_mask & (DCA_CSS_X96 | DCA_EXSS_X96))) {
+-        x96_nchannels = s->x96_nchannels;
+-        x96_synth = 1;
+-    }
+-    if (x96_synth < 0)
+-        x96_synth = 0;
+-
+-    s->output_rate = s->sample_rate << x96_synth;
+-    s->npcmsamples = nsamples = (s->npcmblocks * DCA_PCMBLOCK_SAMPLES) << x96_synth;
++    s->npcmsamples = nsamples = s->npcmblocks * DCA_PCMBLOCK_SAMPLES;
+ 
+     // Reallocate PCM output buffer
+     av_fast_malloc(&s->output_buffer, &s->output_size,
+@@ -1991,12 +865,10 @@
+     }
+ 
+     // Handle change of filtering mode
+-    set_filter_mode(s, x96_synth | DCA_FILTER_MODE_FIXED);
++    set_filter_mode(s, DCA_FILTER_MODE_FIXED);
+ 
+     // Select filter
+-    if (x96_synth)
+-        filter_coeff = ff_dca_fir_64bands_fixed;
+-    else if (s->filter_perfect)
++    if (s->filter_perfect)
+         filter_coeff = ff_dca_fir_32bands_perfect_fixed;
+     else
+         filter_coeff = ff_dca_fir_32bands_nonperfect_fixed;
+@@ -2004,17 +876,15 @@
+     // Filter primary channels
+     for (ch = 0; ch < s->nchannels; ch++) {
+         // Map this primary channel to speaker
+-        spkr = map_prm_ch_to_spkr(s, ch);
+-        if (spkr < 0)
+-            return AVERROR(EINVAL);
++        spkr = prm_ch_to_spkr_map[s->audio_mode][ch];
+ 
+         // Filter bank reconstruction
+-        s->dcadsp->sub_qmf_fixed[x96_synth](
++        s->dcadsp->sub_qmf_fixed[0](
+             &s->synth,
+             &s->dcadct,
+             s->output_samples[spkr],
+             s->subband_samples[ch],
+-            ch < x96_nchannels ? s->x96_subband_samples[ch] : NULL,
++            NULL,
+             s->dcadsp_data[ch].u.fix.hist1,
+             &s->dcadsp_data[ch].offset,
+             s->dcadsp_data[ch].u.fix.hist2,
+@@ -2033,23 +903,10 @@
+             return AVERROR(EINVAL);
+         }
+ 
+-        // Offset intermediate buffer for X96
+-        if (x96_synth)
+-            samples += nsamples / 2;
+-
+         // Interpolate LFE channel
+         s->dcadsp->lfe_fir_fixed(samples, s->lfe_samples + DCA_LFE_HISTORY,
+                                  ff_dca_lfe_fir_64_fixed, s->npcmblocks);
+ 
+-        if (x96_synth) {
+-            // Filter 96 kHz oversampled LFE PCM to attenuate high frequency
+-            // (47.6 - 48.0 kHz) components of interpolation image
+-            s->dcadsp->lfe_x96_fixed(s->output_samples[DCA_SPEAKER_LFE1],
+-                                     samples, &s->output_history_lfe_fixed,
+-                                     nsamples / 2);
+-
+-        }
+-
+         // Update LFE history
+         for (n = DCA_LFE_HISTORY - 1; n >= 0; n--)
+             s->lfe_samples[n] = s->lfe_samples[nlfesamples + n];
+@@ -2061,14 +918,12 @@
+ static int filter_frame_fixed(DCACoreDecoder *s, AVFrame *frame)
+ {
+     AVCodecContext *avctx = s->avctx;
+-    DCAContext *dca = avctx->priv_data;
+-    int i, n, ch, ret, spkr, nsamples;
+-
+-    // Don't filter twice when falling back from XLL
+-    if (!(dca->packet & DCA_PACKET_XLL) && (ret = ff_dca_core_filter_fixed(s, 0)) < 0)
+-        return ret;
+-
+-    avctx->sample_rate = s->output_rate;
++    int i, n, ret, nsamples;
++
++    if ((ret = filter_fixed(s)) < 0)
++        return ret;
++
++    avctx->sample_rate = s->sample_rate;
+     avctx->sample_fmt = AV_SAMPLE_FMT_S32P;
+     avctx->bits_per_raw_sample = 24;
+ 
+@@ -2076,65 +931,19 @@
+     if ((ret = ff_get_buffer(avctx, frame, 0)) < 0)
+         return ret;
+ 
+-    // Undo embedded XCH downmix
+-    if (s->es_format && (s->ext_audio_mask & DCA_CSS_XCH)
+-        && s->audio_mode >= DCA_AMODE_2F2R) {
+-        s->dcadsp->dmix_sub_xch(s->output_samples[DCA_SPEAKER_Ls],
+-                                s->output_samples[DCA_SPEAKER_Rs],
+-                                s->output_samples[DCA_SPEAKER_Cs],
+-                                nsamples);
+-
+-    }
+-
+-    // Undo embedded XXCH downmix
+-    if ((s->ext_audio_mask & (DCA_CSS_XXCH | DCA_EXSS_XXCH))
+-        && s->xxch_dmix_embedded) {
+-        int scale_inv   = s->xxch_dmix_scale_inv;
+-        int *coeff_ptr  = s->xxch_dmix_coeff;
+-        int xch_base    = ff_dca_channels[s->audio_mode];
+-        av_assert1(s->nchannels - xch_base <= DCA_XXCH_CHANNELS_MAX);
+-
+-        // Undo embedded core downmix pre-scaling
+-        for (spkr = 0; spkr < s->xxch_mask_nbits; spkr++) {
+-            if (s->xxch_core_mask & (1U << spkr)) {
+-                s->dcadsp->dmix_scale_inv(s->output_samples[spkr],
+-                                          scale_inv, nsamples);
+-            }
+-        }
+-
+-        // Undo downmix
+-        for (ch = xch_base; ch < s->nchannels; ch++) {
+-            int src_spkr = map_prm_ch_to_spkr(s, ch);
+-            if (src_spkr < 0)
+-                return AVERROR(EINVAL);
+-            for (spkr = 0; spkr < s->xxch_mask_nbits; spkr++) {
+-                if (s->xxch_dmix_mask[ch - xch_base] & (1U << spkr)) {
+-                    int coeff = mul16(*coeff_ptr++, scale_inv);
+-                    if (coeff) {
+-                        s->dcadsp->dmix_sub(s->output_samples[spkr    ],
+-                                            s->output_samples[src_spkr],
+-                                            coeff, nsamples);
+-                    }
+-                }
+-            }
+-        }
+-    }
+-
+-    if (!(s->ext_audio_mask & (DCA_CSS_XXCH | DCA_CSS_XCH | DCA_EXSS_XXCH))) {
+-        // Front sum/difference decoding
+-        if ((s->sumdiff_front && s->audio_mode > DCA_AMODE_MONO)
+-            || s->audio_mode == DCA_AMODE_STEREO_SUMDIFF) {
+-            s->fixed_dsp->butterflies_fixed(s->output_samples[DCA_SPEAKER_L],
+-                                            s->output_samples[DCA_SPEAKER_R],
+-                                            nsamples);
+-        }
+-
+-        // Surround sum/difference decoding
+-        if (s->sumdiff_surround && s->audio_mode >= DCA_AMODE_2F2R) {
+-            s->fixed_dsp->butterflies_fixed(s->output_samples[DCA_SPEAKER_Ls],
+-                                            s->output_samples[DCA_SPEAKER_Rs],
+-                                            nsamples);
+-        }
++    // Front sum/difference decoding
++    if ((s->sumdiff_front && s->audio_mode > DCA_AMODE_MONO)
++        || s->audio_mode == DCA_AMODE_STEREO_SUMDIFF) {
++        s->fixed_dsp->butterflies_fixed(s->output_samples[DCA_SPEAKER_L],
++                                        s->output_samples[DCA_SPEAKER_R],
++                                        nsamples);
++    }
++
++    // Surround sum/difference decoding
++    if (s->sumdiff_surround && s->audio_mode >= DCA_AMODE_2F2R) {
++        s->fixed_dsp->butterflies_fixed(s->output_samples[DCA_SPEAKER_Ls],
++                                        s->output_samples[DCA_SPEAKER_Rs],
++                                        nsamples);
+     }
+ 
+     // Downmix primary channel set to stereo
+@@ -2158,21 +967,15 @@
+ static int filter_frame_float(DCACoreDecoder *s, AVFrame *frame)
+ {
+     AVCodecContext *avctx = s->avctx;
+-    int x96_nchannels = 0, x96_synth = 0;
+     int i, n, ch, ret, spkr, nsamples, nchannels;
+     float *output_samples[DCA_SPEAKER_COUNT] = { NULL }, *ptr;
+     const float *filter_coeff;
+ 
+-    if (s->ext_audio_mask & (DCA_CSS_X96 | DCA_EXSS_X96)) {
+-        x96_nchannels = s->x96_nchannels;
+-        x96_synth = 1;
+-    }
+-
+-    avctx->sample_rate = s->sample_rate << x96_synth;
++    avctx->sample_rate = s->sample_rate;
+     avctx->sample_fmt = AV_SAMPLE_FMT_FLTP;
+     avctx->bits_per_raw_sample = 0;
+ 
+-    frame->nb_samples = nsamples = (s->npcmblocks * DCA_PCMBLOCK_SAMPLES) << x96_synth;
++    frame->nb_samples = nsamples = s->npcmblocks * DCA_PCMBLOCK_SAMPLES;
+     if ((ret = ff_get_buffer(avctx, frame, 0)) < 0)
+         return ret;
+ 
+@@ -2200,12 +1003,10 @@
+     }
+ 
+     // Handle change of filtering mode
+-    set_filter_mode(s, x96_synth);
++    set_filter_mode(s, 0);
+ 
+     // Select filter
+-    if (x96_synth)
+-        filter_coeff = ff_dca_fir_64bands;
+-    else if (s->filter_perfect)
++    if (s->filter_perfect)
+         filter_coeff = ff_dca_fir_32bands_perfect;
+     else
+         filter_coeff = ff_dca_fir_32bands_nonperfect;
+@@ -2213,24 +1014,22 @@
+     // Filter primary channels
+     for (ch = 0; ch < s->nchannels; ch++) {
+         // Map this primary channel to speaker
+-        spkr = map_prm_ch_to_spkr(s, ch);
+-        if (spkr < 0)
+-            return AVERROR(EINVAL);
++        spkr = prm_ch_to_spkr_map[s->audio_mode][ch];
+ 
+         // Filter bank reconstruction
+-        s->dcadsp->sub_qmf_float[x96_synth](
++        s->dcadsp->sub_qmf_float[0](
+             &s->synth,
+-            s->imdct[x96_synth],
+-            s->imdct_fn[x96_synth],
++            s->imdct,
++            s->imdct_fn,
+             output_samples[spkr],
+             s->subband_samples[ch],
+-            ch < x96_nchannels ? s->x96_subband_samples[ch] : NULL,
++            NULL,
+             s->dcadsp_data[ch].u.flt.hist1,
+             &s->dcadsp_data[ch].offset,
+             s->dcadsp_data[ch].u.flt.hist2,
+             filter_coeff,
+             s->npcmblocks,
+-            1.0f / (1 << (17 - x96_synth)));
++            1.0f / (1 << 17));
+     }
+ 
+     // Filter LFE channel
+@@ -2239,10 +1038,6 @@
+         float *samples = output_samples[DCA_SPEAKER_LFE1];
+         int nlfesamples = s->npcmblocks >> (dec_select + 1);
+ 
+-        // Offset intermediate buffer for X96
+-        if (x96_synth)
+-            samples += nsamples / 2;
+-
+         // Select filter
+         if (dec_select)
+             filter_coeff = ff_dca_lfe_fir_128;
+@@ -2254,81 +1049,24 @@
+             samples, s->lfe_samples + DCA_LFE_HISTORY,
+             filter_coeff, s->npcmblocks);
+ 
+-        if (x96_synth) {
+-            // Filter 96 kHz oversampled LFE PCM to attenuate high frequency
+-            // (47.6 - 48.0 kHz) components of interpolation image
+-            s->dcadsp->lfe_x96_float(output_samples[DCA_SPEAKER_LFE1],
+-                                     samples, &s->output_history_lfe_float,
+-                                     nsamples / 2);
+-        }
+-
+         // Update LFE history
+         for (n = DCA_LFE_HISTORY - 1; n >= 0; n--)
+             s->lfe_samples[n] = s->lfe_samples[nlfesamples + n];
+     }
+ 
+-    // Undo embedded XCH downmix
+-    if (s->es_format && (s->ext_audio_mask & DCA_CSS_XCH)
+-        && s->audio_mode >= DCA_AMODE_2F2R) {
+-        s->float_dsp->vector_fmac_scalar(output_samples[DCA_SPEAKER_Ls],
+-                                         output_samples[DCA_SPEAKER_Cs],
+-                                         -M_SQRT1_2, nsamples);
+-        s->float_dsp->vector_fmac_scalar(output_samples[DCA_SPEAKER_Rs],
+-                                         output_samples[DCA_SPEAKER_Cs],
+-                                         -M_SQRT1_2, nsamples);
+-    }
+-
+-    // Undo embedded XXCH downmix
+-    if ((s->ext_audio_mask & (DCA_CSS_XXCH | DCA_EXSS_XXCH))
+-        && s->xxch_dmix_embedded) {
+-        float scale_inv = s->xxch_dmix_scale_inv * (1.0f / (1 << 16));
+-        int *coeff_ptr  = s->xxch_dmix_coeff;
+-        int xch_base    = ff_dca_channels[s->audio_mode];
+-        av_assert1(s->nchannels - xch_base <= DCA_XXCH_CHANNELS_MAX);
+-
+-        // Undo downmix
+-        for (ch = xch_base; ch < s->nchannels; ch++) {
+-            int src_spkr = map_prm_ch_to_spkr(s, ch);
+-            if (src_spkr < 0)
+-                return AVERROR(EINVAL);
+-            for (spkr = 0; spkr < s->xxch_mask_nbits; spkr++) {
+-                if (s->xxch_dmix_mask[ch - xch_base] & (1U << spkr)) {
+-                    int coeff = *coeff_ptr++;
+-                    if (coeff) {
+-                        s->float_dsp->vector_fmac_scalar(output_samples[    spkr],
+-                                                         output_samples[src_spkr],
+-                                                         coeff * (-1.0f / (1 << 15)),
+-                                                         nsamples);
+-                    }
+-                }
+-            }
+-        }
+-
+-        // Undo embedded core downmix pre-scaling
+-        for (spkr = 0; spkr < s->xxch_mask_nbits; spkr++) {
+-            if (s->xxch_core_mask & (1U << spkr)) {
+-                s->float_dsp->vector_fmul_scalar(output_samples[spkr],
+-                                                 output_samples[spkr],
+-                                                 scale_inv, nsamples);
+-            }
+-        }
+-    }
+-
+-    if (!(s->ext_audio_mask & (DCA_CSS_XXCH | DCA_CSS_XCH | DCA_EXSS_XXCH))) {
+-        // Front sum/difference decoding
+-        if ((s->sumdiff_front && s->audio_mode > DCA_AMODE_MONO)
+-            || s->audio_mode == DCA_AMODE_STEREO_SUMDIFF) {
+-            s->float_dsp->butterflies_float(output_samples[DCA_SPEAKER_L],
+-                                            output_samples[DCA_SPEAKER_R],
+-                                            nsamples);
+-        }
+-
+-        // Surround sum/difference decoding
+-        if (s->sumdiff_surround && s->audio_mode >= DCA_AMODE_2F2R) {
+-            s->float_dsp->butterflies_float(output_samples[DCA_SPEAKER_Ls],
+-                                            output_samples[DCA_SPEAKER_Rs],
+-                                            nsamples);
+-        }
++    // Front sum/difference decoding
++    if ((s->sumdiff_front && s->audio_mode > DCA_AMODE_MONO)
++        || s->audio_mode == DCA_AMODE_STEREO_SUMDIFF) {
++        s->float_dsp->butterflies_float(output_samples[DCA_SPEAKER_L],
++                                        output_samples[DCA_SPEAKER_R],
++                                        nsamples);
++    }
++
++    // Surround sum/difference decoding
++    if (s->sumdiff_surround && s->audio_mode >= DCA_AMODE_2F2R) {
++        s->float_dsp->butterflies_float(output_samples[DCA_SPEAKER_Ls],
++                                        output_samples[DCA_SPEAKER_Rs],
++                                        nsamples);
+     }
+ 
+     // Downmix primary channel set to stereo
+@@ -2345,7 +1083,6 @@
+ {
+     AVCodecContext *avctx = s->avctx;
+     DCAContext *dca = avctx->priv_data;
+-    DCAExssAsset *asset = &dca->exss.assets[0];
+     enum AVMatrixEncoding matrix_encoding;
+     int ret;
+ 
+@@ -2360,29 +1097,15 @@
+     if (!ff_dca_set_channel_layout(avctx, s->ch_remap, s->request_mask))
+         return AVERROR(EINVAL);
+ 
+-    // Force fixed point mode when falling back from XLL
+-    if ((avctx->flags & AV_CODEC_FLAG_BITEXACT) || ((dca->packet & DCA_PACKET_EXSS)
+-                                                    && (asset->extension_mask & DCA_EXSS_XLL)))
++    if (avctx->flags & AV_CODEC_FLAG_BITEXACT)
+         ret = filter_frame_fixed(s, frame);
+     else
+         ret = filter_frame_float(s, frame);
+     if (ret < 0)
+         return ret;
+ 
+-    // Set profile, bit rate, etc
+-    if (s->ext_audio_mask & DCA_EXSS_MASK)
+-        avctx->profile = AV_PROFILE_DTS_HD_HRA;
+-    else if (s->ext_audio_mask & (DCA_CSS_XXCH | DCA_CSS_XCH))
+-        avctx->profile = AV_PROFILE_DTS_ES;
+-    else if (s->ext_audio_mask & DCA_CSS_X96)
+-        avctx->profile = AV_PROFILE_DTS_96_24;
+-    else
+-        avctx->profile = AV_PROFILE_DTS;
+-
+-    if (s->bit_rate > 3 && !(s->ext_audio_mask & DCA_EXSS_MASK))
+-        avctx->bit_rate = s->bit_rate;
+-    else
+-        avctx->bit_rate = 0;
++    avctx->profile = AV_PROFILE_DTS;
++    avctx->bit_rate = s->bit_rate > 3 ? s->bit_rate : 0;
+ 
+     if (s->audio_mode == DCA_AMODE_STEREO_TOTAL || (s->request_mask != s->ch_mask &&
+                                                     s->prim_dmix_type == DCA_DMIX_TYPE_LtRt))
+@@ -2402,9 +1125,6 @@
+         memset(s->lfe_samples, 0, DCA_LFE_HISTORY * sizeof(int32_t));
+     }
+ 
+-    if (s->x96_subband_buffer)
+-        erase_x96_adpcm_history(s);
+-
+     erase_dsp_history(s);
+ }
+ 
+@@ -2420,17 +1140,12 @@
+ 
+     ff_dcadct_init(&s->dcadct);
+ 
+-    if ((ret = av_tx_init(&s->imdct[0], &s->imdct_fn[0], AV_TX_FLOAT_MDCT,
++    if ((ret = av_tx_init(&s->imdct, &s->imdct_fn, AV_TX_FLOAT_MDCT,
+                           1, 32, &scale, 0)) < 0)
+         return ret;
+ 
+-    if ((ret = av_tx_init(&s->imdct[1], &s->imdct_fn[1], AV_TX_FLOAT_MDCT,
+-                          1, 64, &scale, 0)) < 0)
+-        return ret;
+-
+     ff_synth_filter_init(&s->synth);
+ 
+-    s->x96_rand = 1;
+     return 0;
+ }
+ 
+@@ -2439,15 +1154,11 @@
+     av_freep(&s->float_dsp);
+     av_freep(&s->fixed_dsp);
+ 
+-    av_tx_uninit(&s->imdct[0]);
+-    av_tx_uninit(&s->imdct[1]);
++    av_tx_uninit(&s->imdct);
+ 
+     av_freep(&s->subband_buffer);
+     s->subband_size = 0;
+ 
+-    av_freep(&s->x96_subband_buffer);
+-    s->x96_subband_size = 0;
+-
+     av_freep(&s->output_buffer);
+     s->output_size = 0;
+ }
+--- a/libavcodec/dca_core.h
++++ b/libavcodec/dca_core.h
+@@ -29,7 +29,6 @@
+ #include "avcodec.h"
+ #include "get_bits.h"
+ #include "dca.h"
+-#include "dca_exss.h"
+ #include "dcadsp.h"
+ #include "dcadct.h"
+ #include "dcamath.h"
+@@ -99,7 +98,6 @@
+ typedef struct DCACoreDecoder {
+     AVCodecContext  *avctx;
+     GetBitContext   gb;
+-    GetBitContext   gb_in;
+ 
+     // Bit stream header
+     int     crc_present;        ///< CRC present flag
+@@ -111,21 +109,18 @@
+     int     drc_present;        ///< Embedded dynamic range flag
+     int     ts_present;         ///< Embedded time stamp flag
+     int     aux_present;        ///< Auxiliary data flag
+-    int     ext_audio_type;     ///< Extension audio descriptor flag
+-    int     ext_audio_present;  ///< Extended coding flag
+     int     sync_ssf;           ///< Audio sync word insertion flag
+     int     lfe_present;        ///< Low frequency effects flag
+     int     predictor_history;  ///< Predictor history flag switch
+     int     filter_perfect;     ///< Multirate interpolator switch
+     int     source_pcm_res;     ///< Source PCM resolution
+-    int     es_format;          ///< Extended surround (ES) mastering flag
+     int     sumdiff_front;      ///< Front sum/difference flag
+     int     sumdiff_surround;   ///< Surround sum/difference flag
+ 
+     // Primary audio coding header
+     int         nsubframes;     ///< Number of subframes
+-    int         nchannels;      ///< Number of primary audio channels (incl. extension channels)
+-    int         ch_mask;        ///< Speaker layout mask (incl. LFE and extension channels)
++    int         nchannels;      ///< Number of primary audio channels
++    int         ch_mask;        ///< Speaker layout mask (incl. LFE)
+     int8_t      nsubbands[DCA_CHANNELS];                ///< Subband activity count
+     int8_t      subband_vq_start[DCA_CHANNELS];         ///< High frequency VQ start subband
+     int8_t      joint_intensity_index[DCA_CHANNELS];    ///< Joint intensity coding index
+@@ -137,50 +132,20 @@
+ 
+     // Primary audio coding side information
+     int8_t      nsubsubframes[DCA_SUBFRAMES];   ///< Subsubframe count for each subframe
+-    int8_t      prediction_mode[DCA_CHANNELS][DCA_SUBBANDS_X96];            ///< Prediction mode
+-    int16_t     prediction_vq_index[DCA_CHANNELS][DCA_SUBBANDS_X96];        ///< Prediction coefficients VQ address
+-    int8_t      bit_allocation[DCA_CHANNELS][DCA_SUBBANDS_X96];             ///< Bit allocation index
++    int8_t      prediction_mode[DCA_CHANNELS][DCA_SUBBANDS];            ///< Prediction mode
++    int16_t     prediction_vq_index[DCA_CHANNELS][DCA_SUBBANDS];        ///< Prediction coefficients VQ address
++    int8_t      bit_allocation[DCA_CHANNELS][DCA_SUBBANDS];             ///< Bit allocation index
+     int8_t      transition_mode[DCA_SUBFRAMES][DCA_CHANNELS][DCA_SUBBANDS]; ///< Transition mode
+-    int32_t     scale_factors[DCA_CHANNELS][DCA_SUBBANDS][2];               ///< Scale factors (2x for transients and X96)
++    int32_t     scale_factors[DCA_CHANNELS][DCA_SUBBANDS][2];               ///< Scale factors (2x for transients)
+     int8_t      joint_scale_sel[DCA_CHANNELS];                              ///< Joint subband codebook select
+-    int32_t     joint_scale_factors[DCA_CHANNELS][DCA_SUBBANDS_X96];        ///< Scale factors for joint subband coding
++    int32_t     joint_scale_factors[DCA_CHANNELS][DCA_SUBBANDS];        ///< Scale factors for joint subband coding
+ 
+     // Auxiliary data
+     int     prim_dmix_embedded; ///< Auxiliary dynamic downmix flag
+     int     prim_dmix_type;     ///< Auxiliary primary channel downmix type
+     int     prim_dmix_coeff[DCA_DMIX_CHANNELS_MAX * DCA_CORE_CHANNELS_MAX]; ///< Dynamic downmix code coefficients
+ 
+-    // Core extensions
+-    int     ext_audio_mask;     ///< Bit mask of fully decoded core extensions
+-
+-    // XCH extension data
+-    int     xch_pos;    ///< Bit position of XCH frame in core substream
+-
+-    // XXCH extension data
+-    int     xxch_crc_present;       ///< CRC presence flag for XXCH channel set header
+-    int     xxch_mask_nbits;        ///< Number of bits for loudspeaker mask
+-    int     xxch_core_mask;         ///< Core loudspeaker activity mask
+-    int     xxch_spkr_mask;         ///< Loudspeaker layout mask
+-    int     xxch_dmix_embedded;     ///< Downmix already performed by encoder
+-    int     xxch_dmix_scale_inv;    ///< Downmix scale factor
+-    int     xxch_dmix_mask[DCA_XXCH_CHANNELS_MAX];  ///< Downmix channel mapping mask
+-    int     xxch_dmix_coeff[DCA_XXCH_CHANNELS_MAX * DCA_CORE_CHANNELS_MAX];     ///< Downmix coefficients
+-    int     xxch_pos;   ///< Bit position of XXCH frame in core substream
+-
+-    // X96 extension data
+-    int     x96_rev_no;         ///< X96 revision number
+-    int     x96_crc_present;    ///< CRC presence flag for X96 channel set header
+-    int     x96_nchannels;      ///< Number of primary channels in X96 extension
+-    int     x96_high_res;       ///< X96 high resolution flag
+-    int     x96_subband_start;  ///< First encoded subband in X96 extension
+-    int     x96_rand;           ///< Random seed for generating samples for unallocated X96 subbands
+-    int     x96_pos;            ///< Bit position of X96 frame in core substream
+-
+     // Sample buffers
+-    unsigned int    x96_subband_size;
+-    int32_t         *x96_subband_buffer;    ///< X96 subband sample buffer base
+-    int32_t         *x96_subband_samples[DCA_CHANNELS][DCA_SUBBANDS_X96];   ///< X96 subband samples
+-
+     unsigned int    subband_size;
+     int32_t         *subband_buffer;    ///< Subband sample buffer base
+     int32_t         *subband_samples[DCA_CHANNELS][DCA_SUBBANDS];   ///< Subband samples
+@@ -190,8 +155,8 @@
+     DCADSPData              dcadsp_data[DCA_CHANNELS];    ///< FIR history buffers
+     DCADSPContext           *dcadsp;
+     DCADCTContext           dcadct;
+-    AVTXContext            *imdct[2];
+-    av_tx_fn                imdct_fn[2];
++    AVTXContext            *imdct;
++    av_tx_fn                imdct_fn;
+     SynthFilterContext      synth;
+     AVFloatDSPContext       *float_dsp;
+     AVFixedDSPContext       *fixed_dsp;
+@@ -200,14 +165,11 @@
+     unsigned int    output_size;
+     void            *output_buffer;                         ///< PCM output buffer base
+     int32_t         *output_samples[DCA_SPEAKER_COUNT];     ///< PCM output for fixed point mode
+-    int32_t         output_history_lfe_fixed;               ///< LFE PCM history for X96 filter
+-    float           output_history_lfe_float;               ///< LFE PCM history for X96 filter
+ 
+     int     ch_remap[DCA_SPEAKER_COUNT];   ///< Channel to speaker map
+     int     request_mask;   ///< Requested channel layout (for stereo downmix)
+ 
+     int     npcmsamples;    ///< Number of PCM samples per channel
+-    int     output_rate;    ///< Output sample rate (1x or 2x header rate)
+ 
+     int     filter_mode;    ///< Previous filtering mode for detecting changes
+ } DCACoreDecoder;
+@@ -247,8 +209,6 @@
+ }
+ 
+ int ff_dca_core_parse(DCACoreDecoder *s, const uint8_t *data, int size);
+-int ff_dca_core_parse_exss(DCACoreDecoder *s, const uint8_t *data, DCAExssAsset *asset);
+-int ff_dca_core_filter_fixed(DCACoreDecoder *s, int x96_synth);
+ int ff_dca_core_filter_frame(DCACoreDecoder *s, AVFrame *frame);
+ av_cold void ff_dca_core_flush(DCACoreDecoder *s);
+ av_cold int ff_dca_core_init(DCACoreDecoder *s);
+--- a/libavcodec/dca_parser.c
++++ b/libavcodec/dca_parser.c
+@@ -24,8 +24,6 @@
+ 
+ #include "dca.h"
+ #include "dca_core.h"
+-#include "dca_exss.h"
+-#include "dca_lbr.h"
+ #include "dca_syncwords.h"
+ #include "get_bits.h"
+ #include "parser.h"
+@@ -37,8 +35,6 @@
+     int size;
+     int framesize;
+     unsigned int startpos;
+-    DCAExssParser exss;
+-    unsigned int sr_code;
+ } DCAParseContext;
+ 
+ #define IS_CORE_MARKER(state) \
+@@ -182,85 +178,15 @@
+     return END_NOT_FOUND;
+ }
+ 
+-static av_cold int dca_parse_init(AVCodecParserContext *s)
++static int dca_parse_params(const uint8_t *buf, int buf_size, int *duration,
++                            int *sample_rate)
+ {
+-    DCAParseContext *pc1 = s->priv_data;
+-
+-    pc1->lastmarker = 0;
+-    pc1->sr_code = -1;
+-    return 0;
+-}
+-
+-static int dca_parse_params(DCAParseContext *pc1, const uint8_t *buf,
+-                            int buf_size, int *duration, int *sample_rate,
+-                            int *profile)
+-{
+-    DCAExssAsset *asset = &pc1->exss.assets[0];
+-    GetBitContext gb;
+     DCACoreFrameHeader h;
+     uint8_t hdr[DCA_CORE_FRAME_HEADER_SIZE + AV_INPUT_BUFFER_PADDING_SIZE] = { 0 };
+-    int ret, frame_size;
+-
+-    if (buf_size < DCA_CORE_FRAME_HEADER_SIZE)
++    int ret;
++
++    if (buf_size < DCA_CORE_FRAME_HEADER_SIZE || AV_RB32(buf) == DCA_SYNCWORD_SUBSTREAM)
+         return AVERROR_INVALIDDATA;
+-
+-    if (AV_RB32(buf) == DCA_SYNCWORD_SUBSTREAM) {
+-        if ((ret = ff_dca_exss_parse(&pc1->exss, buf, buf_size)) < 0)
+-            return ret;
+-
+-        if (asset->extension_mask & DCA_EXSS_LBR) {
+-            if ((ret = init_get_bits8(&gb, buf + asset->lbr_offset, asset->lbr_size)) < 0)
+-                return ret;
+-
+-            if (get_bits_long(&gb, 32) != DCA_SYNCWORD_LBR)
+-                return AVERROR_INVALIDDATA;
+-
+-            switch (get_bits(&gb, 8)) {
+-            case DCA_LBR_HEADER_DECODER_INIT:
+-                pc1->sr_code = get_bits(&gb, 8);
+-                break;
+-            case DCA_LBR_HEADER_SYNC_ONLY:
+-                break;
+-            default:
+-                return AVERROR_INVALIDDATA;
+-            }
+-
+-            if (pc1->sr_code >= FF_ARRAY_ELEMS(ff_dca_sampling_freqs))
+-                return AVERROR_INVALIDDATA;
+-
+-            *sample_rate = ff_dca_sampling_freqs[pc1->sr_code];
+-            *duration = 1024 << ff_dca_freq_ranges[pc1->sr_code];
+-            *profile = AV_PROFILE_DTS_EXPRESS;
+-            return 0;
+-        }
+-
+-        if (asset->extension_mask & DCA_EXSS_XLL) {
+-            int nsamples_log2;
+-
+-            if ((ret = init_get_bits8(&gb, buf + asset->xll_offset, asset->xll_size)) < 0)
+-                return ret;
+-
+-            if (get_bits_long(&gb, 32) != DCA_SYNCWORD_XLL)
+-                return AVERROR_INVALIDDATA;
+-
+-            if (get_bits(&gb, 4))
+-                return AVERROR_INVALIDDATA;
+-
+-            skip_bits(&gb, 8);
+-            skip_bits_long(&gb, get_bits(&gb, 5) + 1);
+-            skip_bits(&gb, 4);
+-            nsamples_log2 = get_bits(&gb, 4) + get_bits(&gb, 4);
+-            if (nsamples_log2 > 24)
+-                return AVERROR_INVALIDDATA;
+-
+-            *sample_rate = asset->max_sample_rate;
+-            *duration = (1 + (*sample_rate > 96000)) << nsamples_log2;
+-            *profile = AV_PROFILE_DTS_HD_MA;
+-            return 0;
+-        }
+-
+-        return AVERROR_INVALIDDATA;
+-    }
+ 
+     if ((ret = avpriv_dca_convert_bitstream(buf, DCA_CORE_FRAME_HEADER_SIZE,
+                                             hdr, DCA_CORE_FRAME_HEADER_SIZE)) < 0)
+@@ -270,38 +196,6 @@
+ 
+     *duration = h.npcmblocks * DCA_PCMBLOCK_SAMPLES;
+     *sample_rate = ff_dca_sample_rates[h.sr_code];
+-    if (*profile != AV_PROFILE_UNKNOWN)
+-        return 0;
+-
+-    *profile = AV_PROFILE_DTS;
+-    if (h.ext_audio_present) {
+-        switch (h.ext_audio_type) {
+-        case DCA_EXT_AUDIO_XCH:
+-        case DCA_EXT_AUDIO_XXCH:
+-            *profile = AV_PROFILE_DTS_ES;
+-            break;
+-        case DCA_EXT_AUDIO_X96:
+-            *profile = AV_PROFILE_DTS_96_24;
+-            break;
+-        }
+-    }
+-
+-    frame_size = FFALIGN(h.frame_size, 4);
+-    if (buf_size - 4 < frame_size)
+-        return 0;
+-
+-    buf      += frame_size;
+-    buf_size -= frame_size;
+-    if (AV_RB32(buf) != DCA_SYNCWORD_SUBSTREAM)
+-        return 0;
+-    if (ff_dca_exss_parse(&pc1->exss, buf, buf_size) < 0)
+-        return 0;
+-
+-    if (asset->extension_mask & DCA_EXSS_XLL)
+-        *profile = AV_PROFILE_DTS_HD_MA;
+-    else if (asset->extension_mask & (DCA_EXSS_XBR | DCA_EXSS_XXCH | DCA_EXSS_X96))
+-        *profile = AV_PROFILE_DTS_HD_HRA;
+-
+     return 0;
+ }
+ 
+@@ -333,9 +227,10 @@
+     }
+ 
+     /* read the duration and sample rate from the frame header */
+-    if (!dca_parse_params(pc1, buf, buf_size, &duration, &sample_rate, &avctx->profile)) {
++    if (!dca_parse_params(buf, buf_size, &duration, &sample_rate)) {
+         if (!avctx->sample_rate)
+             avctx->sample_rate = sample_rate;
++        avctx->profile = AV_PROFILE_DTS;
+         s->duration = av_rescale(duration, avctx->sample_rate, sample_rate);
+     } else
+         s->duration = 0;
+@@ -348,7 +243,6 @@
+ const FFCodecParser ff_dca_parser = {
+     PARSER_CODEC_LIST(AV_CODEC_ID_DTS),
+     .priv_data_size = sizeof(DCAParseContext),
+-    .init           = dca_parse_init,
+     .parse          = dca_parse,
+     .close          = ff_parse_close,
+ };
+--- a/libavcodec/dcadec.c
++++ b/libavcodec/dcadec.c
+@@ -156,150 +156,69 @@
+     }
+ }
+ 
++// Recover a core frame behind packet padding without searching an extension payload.
++static int find_core_offset(const uint8_t *input, int input_size)
++{
++    for (int offset = 0; offset <= input_size - MIN_PACKET_SIZE; offset++) {
++        switch (AV_RB32(input + offset)) {
++        case DCA_SYNCWORD_CORE_BE:
++        case DCA_SYNCWORD_CORE_LE:
++        case DCA_SYNCWORD_CORE_14B_BE:
++        case DCA_SYNCWORD_CORE_14B_LE:
++            return offset;
++        case DCA_SYNCWORD_SUBSTREAM:
++        case DCA_SYNCWORD_SUBSTREAM_CORE:
++        case DCA_SYNCWORD_LBR:
++        case DCA_SYNCWORD_XLL:
++        case DCA_SYNCWORD_XBR:
++        case DCA_SYNCWORD_XCH:
++        case DCA_SYNCWORD_XXCH:
++        case DCA_SYNCWORD_X96:
++            return AVERROR_INVALIDDATA;
++        }
++    }
++
++    return AVERROR_INVALIDDATA;
++}
++
+ static int dcadec_decode_frame(AVCodecContext *avctx, AVFrame *frame,
+                                int *got_frame_ptr, AVPacket *avpkt)
+ {
+     DCAContext *s = avctx->priv_data;
+     const uint8_t *input = avpkt->data;
+     int input_size = avpkt->size;
+-    int i, ret, prev_packet = s->packet;
+-    uint32_t mrk;
++    int offset, ret;
+ 
+     if (input_size < MIN_PACKET_SIZE || input_size > MAX_PACKET_SIZE) {
+         av_log(avctx, AV_LOG_ERROR, "Invalid packet size\n");
+         return AVERROR_INVALIDDATA;
+     }
+ 
+-    // Convert input to BE format
+-    mrk = AV_RB32(input);
+-    if (mrk != DCA_SYNCWORD_CORE_BE && mrk != DCA_SYNCWORD_SUBSTREAM) {
++    offset = find_core_offset(input, input_size);
++    if (offset < 0) {
++        av_log(avctx, AV_LOG_ERROR, "No DTS core in packet\n");
++        return offset;
++    }
++
++    input      += offset;
++    input_size -= offset;
++
++    if (AV_RB32(input) != DCA_SYNCWORD_CORE_BE) {
+         av_fast_padded_malloc(&s->buffer, &s->buffer_size, input_size);
+         if (!s->buffer)
+             return AVERROR(ENOMEM);
+ 
+-        for (i = 0, ret = AVERROR_INVALIDDATA; i < input_size - MIN_PACKET_SIZE + 1 && ret < 0; i++)
+-            ret = avpriv_dca_convert_bitstream(input + i, input_size - i, s->buffer, s->buffer_size);
+-
+-        if (ret < 0) {
+-            av_log(avctx, AV_LOG_ERROR, "Not a valid DCA frame\n");
++        ret = avpriv_dca_convert_bitstream(input, input_size, s->buffer, s->buffer_size);
++        if (ret < 0)
+             return ret;
+-        }
+-
+-        input      = s->buffer;
++        input = s->buffer;
+         input_size = ret;
+     }
+ 
+-    s->packet = 0;
+-
+-    // Parse backward compatible core sub-stream
+-    if (AV_RB32(input) == DCA_SYNCWORD_CORE_BE) {
+-        int frame_size;
+-
+-        if ((ret = ff_dca_core_parse(&s->core, input, input_size)) < 0)
+-            return ret;
+-
+-        s->packet |= DCA_PACKET_CORE;
+-
+-        // EXXS data must be aligned on 4-byte boundary
+-        frame_size = FFALIGN(s->core.frame_size, 4);
+-        if (input_size - 4 > frame_size) {
+-            input      += frame_size;
+-            input_size -= frame_size;
+-        }
+-    }
+-
+-    if (!s->core_only) {
+-        DCAExssAsset *asset = NULL;
+-
+-        // Parse extension sub-stream (EXSS)
+-        if (AV_RB32(input) == DCA_SYNCWORD_SUBSTREAM) {
+-            if ((ret = ff_dca_exss_parse(&s->exss, input, input_size)) < 0) {
+-                if (avctx->err_recognition & AV_EF_EXPLODE)
+-                    return ret;
+-            } else {
+-                s->packet |= DCA_PACKET_EXSS;
+-                asset = &s->exss.assets[0];
+-            }
+-        }
+-
+-        // Parse XLL component in EXSS
+-        if (asset && (asset->extension_mask & DCA_EXSS_XLL)) {
+-            if ((ret = ff_dca_xll_parse(&s->xll, input, asset)) < 0) {
+-                // Conceal XLL synchronization error
+-                if (ret == AVERROR(EAGAIN)) {
+-                    if ((prev_packet & DCA_PACKET_XLL) && (s->packet & DCA_PACKET_CORE))
+-                        s->packet |= DCA_PACKET_XLL | DCA_PACKET_RECOVERY;
+-                } else if (ret == AVERROR(ENOMEM) || (avctx->err_recognition & AV_EF_EXPLODE))
+-                    return ret;
+-            } else {
+-                s->packet |= DCA_PACKET_XLL;
+-            }
+-        }
+-
+-        // Parse LBR component in EXSS
+-        if (asset && (asset->extension_mask & DCA_EXSS_LBR)) {
+-            if ((ret = ff_dca_lbr_parse(&s->lbr, input, asset)) < 0) {
+-                if (ret == AVERROR(ENOMEM) || (avctx->err_recognition & AV_EF_EXPLODE))
+-                    return ret;
+-            } else {
+-                s->packet |= DCA_PACKET_LBR;
+-            }
+-        }
+-
+-        // Parse core extensions in EXSS or backward compatible core sub-stream
+-        if ((s->packet & DCA_PACKET_CORE)
+-            && (ret = ff_dca_core_parse_exss(&s->core, input, asset)) < 0)
+-            return ret;
+-    }
+-
+-    // Filter the frame
+-    if (s->packet & DCA_PACKET_LBR) {
+-        if ((ret = ff_dca_lbr_filter_frame(&s->lbr, frame)) < 0)
+-            return ret;
+-    } else if (s->packet & DCA_PACKET_XLL) {
+-        if (s->packet & DCA_PACKET_CORE) {
+-            int x96_synth = -1;
+-
+-            // Enable X96 synthesis if needed
+-            if (s->xll.chset[0].freq == 96000 && s->core.sample_rate == 48000)
+-                x96_synth = 1;
+-
+-            if ((ret = ff_dca_core_filter_fixed(&s->core, x96_synth)) < 0)
+-                return ret;
+-
+-            // Force lossy downmixed output on the first core frame filtered.
+-            // This prevents audible clicks when seeking and is consistent with
+-            // what reference decoder does when there are multiple channel sets.
+-            if (!(prev_packet & DCA_PACKET_RESIDUAL) && s->xll.nreschsets > 0
+-                && s->xll.nchsets > 1) {
+-                av_log(avctx, AV_LOG_VERBOSE, "Forcing XLL recovery mode\n");
+-                s->packet |= DCA_PACKET_RECOVERY;
+-            }
+-
+-            // Set 'residual ok' flag for the next frame
+-            s->packet |= DCA_PACKET_RESIDUAL;
+-        }
+-
+-        if ((ret = ff_dca_xll_filter_frame(&s->xll, frame)) < 0) {
+-            // Fall back to core unless hard error
+-            if (!(s->packet & DCA_PACKET_CORE))
+-                return ret;
+-            if (ret != AVERROR_INVALIDDATA || (avctx->err_recognition & AV_EF_EXPLODE))
+-                return ret;
+-            if ((ret = ff_dca_core_filter_frame(&s->core, frame)) < 0)
+-                return ret;
+-        }
+-    } else if (s->packet & DCA_PACKET_CORE) {
+-        if ((ret = ff_dca_core_filter_frame(&s->core, frame)) < 0)
+-            return ret;
+-        if (s->core.filter_mode & DCA_FILTER_MODE_FIXED)
+-            s->packet |= DCA_PACKET_RESIDUAL;
+-    } else {
+-        av_log(avctx, AV_LOG_ERROR, "No valid DCA sub-stream found\n");
+-        if (s->core_only)
+-            av_log(avctx, AV_LOG_WARNING, "Consider disabling 'core_only' option\n");
+-        return AVERROR_INVALIDDATA;
+-    }
++    if ((ret = ff_dca_core_parse(&s->core, input, input_size)) < 0)
++        return ret;
++    if ((ret = ff_dca_core_filter_frame(&s->core, frame)) < 0)
++        return ret;
+ 
+     *got_frame_ptr = 1;
+ 
+@@ -311,10 +230,6 @@
+     DCAContext *s = avctx->priv_data;
+ 
+     ff_dca_core_flush(&s->core);
+-    ff_dca_xll_flush(&s->xll);
+-    ff_dca_lbr_flush(&s->lbr);
+-
+-    s->packet &= DCA_PACKET_MASK;
+ }
+ 
+ static av_cold int dcadec_close(AVCodecContext *avctx)
+@@ -322,8 +237,6 @@
+     DCAContext *s = avctx->priv_data;
+ 
+     ff_dca_core_close(&s->core);
+-    ff_dca_xll_close(&s->xll);
+-    ff_dca_lbr_close(&s->lbr);
+ 
+     av_freep(&s->buffer);
+     s->buffer_size = 0;
+@@ -333,7 +246,6 @@
+ 
+ static av_cold void dcadec_init_static(void)
+ {
+-    ff_dca_lbr_init_tables();
+     ff_dca_init_vlcs();
+ }
+ 
+@@ -342,22 +254,12 @@
+     static AVOnce init_static_once = AV_ONCE_INIT;
+     DCAContext *s = avctx->priv_data;
+ 
+-    s->avctx = avctx;
+     s->core.avctx = avctx;
+-    s->exss.avctx = avctx;
+-    s->xll.avctx = avctx;
+-    s->lbr.avctx = avctx;
+-
+     if (ff_dca_core_init(&s->core) < 0)
+         return AVERROR(ENOMEM);
+ 
+-    if (ff_dca_lbr_init(&s->lbr) < 0)
+-        return AVERROR(ENOMEM);
+-
+     ff_dcadsp_init(&s->dcadsp);
+     s->core.dcadsp = &s->dcadsp;
+-    s->xll.dcadsp = &s->dcadsp;
+-    s->lbr.dcadsp = &s->dcadsp;
+ 
+     s->crctab = av_crc_get_table(AV_CRC_16_CCITT);
+ 
+@@ -389,8 +291,6 @@
+ #define PARAM AV_OPT_FLAG_AUDIO_PARAM | AV_OPT_FLAG_DECODING_PARAM
+ 
+ static const AVOption dcadec_options[] = {
+-    { "core_only", "Decode core only without extensions", OFFSET(core_only), AV_OPT_TYPE_BOOL, { .i64 = 0 }, 0, 1, PARAM },
+-
+     { "channel_order", "Order in which the channels are to be exported",
+         OFFSET(output_channel_order), AV_OPT_TYPE_INT,
+         { .i64 = CHANNEL_ORDER_DEFAULT }, 0, 1, PARAM, .unit = "channel_order" },
+@@ -405,6 +305,13 @@
+     { NULL }
+ };
+ 
++#if !CONFIG_SMALL
++static const AVProfile dcadec_profiles[] = {
++    { AV_PROFILE_DTS, "DTS" },
++    { AV_PROFILE_UNKNOWN },
++};
++#endif
++
+ static const AVClass dcadec_class = {
+     .class_name = "DCA decoder",
+     .item_name  = av_default_item_name,
+@@ -415,7 +322,7 @@
+ 
+ const FFCodec ff_dca_decoder = {
+     .p.name         = "dca",
+-    CODEC_LONG_NAME("DCA (DTS Coherent Acoustics)"),
++    CODEC_LONG_NAME("DCA (DTS Core)"),
+     .p.type         = AVMEDIA_TYPE_AUDIO,
+     .p.id           = AV_CODEC_ID_DTS,
+     .priv_data_size = sizeof(DCAContext),
+@@ -425,6 +332,6 @@
+     .flush          = dcadec_flush,
+     .p.capabilities = AV_CODEC_CAP_DR1 | AV_CODEC_CAP_CHANNEL_CONF,
+     .p.priv_class   = &dcadec_class,
+-    .p.profiles     = NULL_IF_CONFIG_SMALL(ff_dca_profiles),
++    .p.profiles     = NULL_IF_CONFIG_SMALL(dcadec_profiles),
+     .caps_internal  = FF_CODEC_CAP_INIT_CLEANUP,
+ };
+--- a/libavcodec/dcadec.h
++++ b/libavcodec/dcadec.h
+@@ -32,19 +32,6 @@
+ #include "dca.h"
+ #include "dcadsp.h"
+ #include "dca_core.h"
+-#include "dca_exss.h"
+-#include "dca_xll.h"
+-#include "dca_lbr.h"
+-
+-#define DCA_PACKET_CORE         0x01
+-#define DCA_PACKET_EXSS         0x02
+-#define DCA_PACKET_XLL          0x04
+-#define DCA_PACKET_LBR          0x08
+-#define DCA_PACKET_MASK         0x0f
+-
+-#define DCA_PACKET_RECOVERY     0x10    ///< Sync error recovery flag
+-#define DCA_PACKET_RESIDUAL     0x20    ///< Core valid for residual decoding
+-
+ enum DCAOutputChannelOrder {
+     CHANNEL_ORDER_DEFAULT,
+     CHANNEL_ORDER_CODED,
+@@ -52,12 +39,7 @@
+ 
+ typedef struct DCAContext {
+     const AVClass   *class;       ///< class for AVOptions
+-    AVCodecContext  *avctx;
+-
+-    DCACoreDecoder core;  ///< Core decoder context
+-    DCAExssParser  exss;  ///< EXSS parser context
+-    DCAXllDecoder  xll;   ///< XLL decoder context
+-    DCALbrDecoder  lbr;   ///< LBR decoder context
++    DCACoreDecoder core;
+ 
+     DCADSPContext   dcadsp;
+ 
+@@ -66,10 +48,7 @@
+     uint8_t         *buffer;    ///< Packet buffer
+     unsigned int    buffer_size;
+ 
+-    int     packet; ///< Packet flags
+-
+     int     request_channel_layout; ///< Converted from avctx.request_channel_layout
+-    int     core_only;              ///< Core only decoding flag
+     int     output_channel_order;
+     AVChannelLayout downmix_layout;
+ } DCAContext;
+--- a/libavformat/dtsdec.c
++++ b/libavformat/dtsdec.c
+@@ -30,6 +30,28 @@
+ #include "demux.h"
+ #include "rawdec.h"
+ 
++static int probe_exss_frame(const uint8_t *buf, int size)
++{
++    GetBitContext gb;
++    int wide_hdr, hdr_size, frame_size;
++
++    if (size < 16)
++        return 0;
++
++    init_get_bits(&gb, buf, 96);
++    skip_bits_long(&gb, 42);
++    wide_hdr   = get_bits1(&gb);
++    hdr_size   = get_bits(&gb,  8 + 4 * wide_hdr) + 1;
++    frame_size = get_bits(&gb, 16 + 4 * wide_hdr) + 1;
++
++    if (hdr_size & 3 || frame_size & 3 ||
++        hdr_size < 16 || frame_size < hdr_size || hdr_size > size ||
++        av_crc(av_crc_get_table(AV_CRC_16_CCITT), 0xffff, buf + 5, hdr_size - 5))
++        return 0;
++
++    return frame_size;
++}
++
+ static int dts_probe(const AVProbeData *p)
+ {
+     const uint8_t *buf, *bufp;
+@@ -41,10 +63,16 @@
+     int diffcount = 1;
+     uint8_t hdr[DCA_CORE_FRAME_HEADER_SIZE + AV_INPUT_BUFFER_PADDING_SIZE] = { 0 };
+ 
++    // Identify even a single EXSS frame at the start of the probe buffer.
++    // WAV also probes its PCM-tagged payload here. Keep such data identified
++    // as DTS so the core-only decoder can reject it instead of playing PCM.
++    if (p->buf_size >= 16 && AV_RB32(p->buf) == DCA_SYNCWORD_SUBSTREAM &&
++        probe_exss_frame(p->buf, p->buf_size))
++        return AVPROBE_SCORE_EXTENSION + 1;
++
+     for (pos = FFMIN(4096, p->buf_size); pos < p->buf_size - 2; pos += 2) {
+-        int marker, wide_hdr, hdr_size, framesize;
++        int marker;
+         DCACoreFrameHeader h;
+-        GetBitContext gb;
+ 
+         bufp = buf = p->buf + pos;
+         state = (state << 16) | bytestream_get_be16(&bufp);
+@@ -58,22 +86,13 @@
+ 
+         /* extension substream (EXSS) */
+         if (state == DCA_SYNCWORD_SUBSTREAM) {
++            int framesize;
++
+             if (pos < exss_nextpos)
+                 continue;
+ 
+-            init_get_bits(&gb, buf - 2, 96);
+-            skip_bits_long(&gb, 42);
+-
+-            wide_hdr  = get_bits1(&gb);
+-            hdr_size  = get_bits(&gb,  8 + 4 * wide_hdr) + 1;
+-            framesize = get_bits(&gb, 16 + 4 * wide_hdr) + 1;
+-            if (hdr_size & 3 || framesize & 3)
+-                continue;
+-            if (hdr_size < 16 || framesize < hdr_size)
+-                continue;
+-            if (pos - 2 + hdr_size > p->buf_size)
+-                continue;
+-            if (av_crc(av_crc_get_table(AV_CRC_16_CCITT), 0xffff, buf + 3, hdr_size - 5))
++            framesize = probe_exss_frame(buf - 2, p->buf_size - pos + 2);
++            if (!framesize)
+                 continue;
+ 
+             if (pos == exss_nextpos)

@@ -15,6 +15,9 @@
     <Compile Include="../../Model/ConversionMetadata.cs" />
     <Compile Include="../../External/AudioAnalysisWorker/AudioDecoder.cs;../../External/AudioAnalysisWorker/SpectrogramDecoder.cs" />
     <Compile Include="../../Services/AudioAnalysis/Core/SpectrogramAccumulator.cs;../../Services/AudioAnalysis/Core/SpectrogramData.cs" />
+    <None Include="Fixtures/dts-cd.wav" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="Fixtures/dts-*.dts" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="Fixtures/dts-core-padded.mp4" CopyToOutputDirectory="PreserveNewest" />
     <None Include="Fixtures/eac3-5.1.m4a" CopyToOutputDirectory="PreserveNewest" />
     <None Include="Fixtures/flac-invalid-tail.flac" CopyToOutputDirectory="PreserveNewest" />
     <None Include="../FolderScanRegression/Fixtures/Image.*" Link="CueFixtures/%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />

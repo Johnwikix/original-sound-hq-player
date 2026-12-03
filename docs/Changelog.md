@@ -1,3 +1,18 @@
+## 2026-12-03 将 DTS 解码限制为经典 Core
+
+- `Libraries/FFmpeg/x64` 将 DTS-CD 和带兼容 Core 的 DTS 音轨解码为 Core PCM。拒绝 DTS Express 与无 Core 的 DTS-HD，包括 PCM 标记的 WAV 载体。
+- `AudioConverters/FFmpegAudioConverter.cs` 验证输入采样格式后才打开目标文件，拒绝扩展音轨时不会创建空文件或覆盖已有文件。
+
+## 2026-12-03 修复 DTS WAV 播放噪音
+
+- `Libraries/FFmpeg/x64` 将 WAV 内的 DTS-CD 码流解码为 PCM，恢复立体声下混和 5.1 声道播放。
+
+## 2026-12-03 调整歌曲列表密度
+
+- `MusicListRowControl` 将歌曲行最小高度设为 60 DIP，封面为 52 DIP，正文为 14 DIP。加入播放队列和打开文件位置使用 32 DIP 按钮及 16 DIP 图标。
+- `MusicGroupDetailControl` 在歌曲窗格过窄时允许横向滚动，保留盘轨号、时长及尾部操作。
+- `PlaylistDetailControl` 同步将不可用歌曲行的最小高度设为 60 DIP。
+
 ## 2026-12-03 修正首次导入与封面过渡
 
 - `AppViewModel`、`FolderViewModel` 在空曲库导入首批歌曲后立即加载目录，扫描结束时统一更新剩余歌曲。

@@ -156,6 +156,19 @@ internal static unsafe partial class Program
             RunExportEdgeTests(Path.GetFullPath(args[1]), Path.GetFullPath(args[2]));
             return _failures == 0 ? 0 : 1;
         }
+        if (args.Length == 1 && args[0] == "--test-dts-wav")
+        {
+            FFmpeg.AutoGen.ffmpeg.RootPath = AppContext.BaseDirectory;
+            RunDtsWaveTests();
+            return _failures == 0 ? 0 : 1;
+        }
+        if (args.Length == 1 && args[0] is "--test-dts-core-only" or "--test-dts-full-reference")
+        {
+            FFmpeg.AutoGen.ffmpeg.RootPath = AppContext.BaseDirectory;
+            RunDtsWaveTests();
+            RunDtsExtensionTests(fullDecoder: args[0] == "--test-dts-full-reference");
+            return _failures == 0 ? 0 : 1;
+        }
         if (args.Length == 2 && args[0] == "--test-pcm-file")
         {
             FFmpeg.AutoGen.ffmpeg.RootPath = AppContext.BaseDirectory;
@@ -180,6 +193,8 @@ internal static unsafe partial class Program
         if (args.Length == 1 && args[0] == "--benchmark-loudness") return BenchmarkLoudness();
         string root = args.Length > 0 ? Path.GetFullPath(args[0]) : Directory.GetCurrentDirectory();
         FFmpeg.AutoGen.ffmpeg.RootPath = AppContext.BaseDirectory;
+        RunDtsWaveTests();
+        RunDtsExtensionTests();
         RunPcmFileTests(Path.Combine(AppContext.BaseDirectory, "Fixtures", "eac3-5.1.m4a"));
         RunPcmFileTests(Path.Combine(AppContext.BaseDirectory, "Fixtures", "flac-invalid-tail.flac"), expectedFrames: 264600);
         RunExportTests(Path.Combine(AppContext.BaseDirectory, "Fixtures", "eac3-5.1.m4a"));
