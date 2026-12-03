@@ -48,6 +48,7 @@
             ItemsSource="{x:Bind BreadcrumbItems}">
             <BreadcrumbBar.Resources>
                 <x:Double x:Key="BreadcrumbBarItemThemeFontSize">28</x:Double>
+                <Thickness x:Key="BreadcrumbBarChevronPadding">2,4,2,0</Thickness>
             </BreadcrumbBar.Resources>
         </BreadcrumbBar>
 

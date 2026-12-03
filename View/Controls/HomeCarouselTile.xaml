@@ -5,7 +5,7 @@
     xmlns:controls="using:WinUIMusicPlayer.View.Controls">
     <Grid>
         <Grid CornerRadius="8">
-            <controls:MusicCoverControl x:Name="Artwork" DecodePixelSize="400" />
+            <controls:MusicCoverControl x:Name="Artwork" DecodePixelSize="400" EnableFadeTransition="True" />
             <Border IsHitTestVisible="False" CornerRadius="8">
                 <Border.Background>
                     <LinearGradientBrush x:Name="Shade" StartPoint="0,0" EndPoint="0.25,1">

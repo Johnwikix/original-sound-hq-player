@@ -134,6 +134,43 @@ internal sealed partial class HomePolishWindow
 
 internal sealed partial class RegressionApplication
 {
+    private async Task CheckRefreshArtworkAsync(HomePage page, WinUIMusicPlayer.ViewModel.HomeViewModel home, FeaturedCarousel carousel)
+    {
+        var hero = (MusicCoverControl)((HomeHeroCard)page.FindName("HomeHero")).FindName("Artwork");
+        var shelf = (RecommendationShelf)page.FindName("SongsShelf");
+        IEnumerable<MusicCoverControl> Tiles() => Descendants<HomeCarouselTile>(carousel)
+            .Select(tile => (MusicCoverControl)tile.FindName("Artwork"));
+        IEnumerable<MusicCoverControl> Cards() => Descendants<MusicCoverControl>(shelf);
+        static bool Ready(MusicCoverControl cover) => ((Image)cover.FindName("CoverImage")).Source is not null;
+        static bool Changing(MusicCoverControl cover) => ((Grid)cover.FindName("PreviousLayer")).Opacity > 0;
+
+        carousel.Move(-1);
+        await Wait(() => Ready(hero) && Tiles().Any(Ready) && Cards().Any(Ready));
+        await Wait(() => !Changing(hero) && !Tiles().Any(Changing) && !Cards().Any(Changing));
+        var firstBatch = home.Songs;
+        var refresh = (Button)page.FindName("RefreshButton");
+        refresh.Command.Execute(refresh.CommandParameter);
+        await Wait(() => !ReferenceEquals(firstBatch, home.Songs));
+
+        bool sawHero = false, sawTile = false, sawCard = false;
+        if (new Windows.UI.ViewManagement.UISettings().AnimationsEnabled)
+        {
+            await Wait(() =>
+            {
+                sawHero |= Changing(hero);
+                sawTile |= Tiles().Any(Changing);
+                sawCard |= Cards().Any(Changing);
+                return sawHero && sawTile && sawCard;
+            });
+            Check(sawHero && sawTile && sawCard, "Change batch transitions the hero, side tiles and song shelf covers");
+        }
+        await Wait(() => Ready(hero) && Tiles().Any(Ready) && Cards().Any(Ready)
+            && !Changing(hero) && !Tiles().Any(Changing) && !Cards().Any(Changing));
+        Check(((Image)hero.FindName("PreviousImage")).Source is null
+            && Tiles().Concat(Cards()).All(cover => ((Image)cover.FindName("PreviousImage")).Source is null),
+            "Refreshed covers release outgoing images after settling");
+    }
+
     private async Task CheckHoverHandoffAsync(HomePage page, WinUIMusicPlayer.ViewModel.HomeViewModel home)
     {
         ((FeaturedCarousel)page.FindName("Featured")).AutoShuffle = false;

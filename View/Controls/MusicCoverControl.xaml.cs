@@ -28,6 +28,9 @@ public sealed partial class MusicCoverControl : UserControl
     /// <summary>标识是否使用移植的 StoreCarousel 双层图片过渡，普通缩略图默认关闭。</summary>
     public static readonly DependencyProperty EnableCarouselTransitionProperty = DependencyProperty.Register(
         nameof(EnableCarouselTransition), typeof(bool), typeof(MusicCoverControl), new PropertyMetadata(false, TransitionChanged));
+    /// <summary>标识封面换图时是否原地渐变。</summary>
+    public static readonly DependencyProperty EnableFadeTransitionProperty = DependencyProperty.Register(
+        nameof(EnableFadeTransition), typeof(bool), typeof(MusicCoverControl), new PropertyMetadata(false, TransitionChanged));
     /// <summary>标识图片是否从右侧滑入。</summary>
     public static readonly DependencyProperty SlideFromRightProperty = DependencyProperty.Register(
         nameof(SlideFromRight), typeof(bool), typeof(MusicCoverControl), new PropertyMetadata(true));
@@ -35,7 +38,7 @@ public sealed partial class MusicCoverControl : UserControl
     private CancellationTokenSource? _load;
     private readonly DispatcherQueue _dispatcher;
     private StoreCarouselImageMotion? _motion;
-    private UISettings? _motionSettings;
+    private static readonly UISettings MotionSettings = new();
     private Visual? _coverVisual;
     private CompositionRoundedRectangleGeometry? _roundedGeometry;
     private CompositionGeometricClip? _roundedClip;
@@ -45,6 +48,8 @@ public sealed partial class MusicCoverControl : UserControl
     public int DecodePixelSize { get => (int)GetValue(DecodePixelSizeProperty); set => SetValue(DecodePixelSizeProperty, value); }
     /// <summary>获取或设置是否启用主轮播图片过渡。</summary>
     public bool EnableCarouselTransition { get => (bool)GetValue(EnableCarouselTransitionProperty); set => SetValue(EnableCarouselTransitionProperty, value); }
+    /// <summary>获取或设置推荐封面的原地渐变。</summary>
+    public bool EnableFadeTransition { get => (bool)GetValue(EnableFadeTransitionProperty); set => SetValue(EnableFadeTransitionProperty, value); }
     /// <summary>获取或设置图片进入方向。</summary>
     public bool SlideFromRight { get => (bool)GetValue(SlideFromRightProperty); set => SetValue(SlideFromRightProperty, value); }
     /// <summary>获取最近成功加载封面的边缘色。</summary>
@@ -90,9 +95,8 @@ public sealed partial class MusicCoverControl : UserControl
     private void UpdateMotion()
     {
         if (!IsLoaded) return;
-        if (EnableCarouselTransition)
+        if (EnableCarouselTransition || EnableFadeTransition)
         {
-            _motionSettings ??= new UISettings();
             if (_motion is null)
             {
                 _motion = new StoreCarouselImageMotion(CurrentLayer, PreviousLayer);
@@ -116,8 +120,11 @@ public sealed partial class MusicCoverControl : UserControl
         // 无封面占位音符随卡片等比缩放；固定 44px 在轮播拼贴大图上几乎不可见，像加载失败。
         UpdateRoundedClip();
         CoverPlaceholder.FontSize = PreviousPlaceholder.FontSize = Math.Clamp(Math.Min(args.NewSize.Width, args.NewSize.Height) * .22, 20, 120);
-        _motion?.Stop();
-        ClearPrevious();
+        if (EnableCarouselTransition && args.PreviousSize.Width > 0 && args.PreviousSize.Width != args.NewSize.Width)
+        {
+            _motion?.Stop();
+            ClearPrevious();
+        }
     }
     private void Unsubscribe()
     {
@@ -190,13 +197,15 @@ public sealed partial class MusicCoverControl : UserControl
         ClearPrevious();
         CoverImage.Source = source;
         CoverPlaceholder.Visibility = source is null ? Visibility.Visible : Visibility.Collapsed;
-        if (animate && _motion is not null && _motionSettings!.AnimationsEnabled && ActualWidth > 0)
+        if (animate && _motion is not null && MotionSettings.AnimationsEnabled && (source is not null || previous is not null))
         {
-            // 上一张源转交给下层；最多保留当前/上一张两个自有源，换图或卸载时释放。
+            // 滑动时新图从旧图上方进入；原地渐变时让旧图在新图上方淡出。
+            double slideOffset = EnableCarouselTransition ? ActualWidth : 0;
+            Canvas.SetZIndex(PreviousLayer, slideOffset == 0 ? 1 : 0);
             PreviousImage.Source = previous;
             PreviousPlaceholder.Visibility = previous is null ? Visibility.Visible : Visibility.Collapsed;
             PreviousLayer.Opacity = 1;
-            try { _motion.Start(SlideFromRight, ActualWidth); }
+            try { _motion.Start(SlideFromRight ? slideOffset : -slideOffset); }
             catch (Exception ex)
             {
                 _motion.Stop();
