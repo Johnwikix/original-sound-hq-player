@@ -49,7 +49,7 @@
                                 Foreground="{ThemeResource TextFillColorSecondaryBrush}"
                                 Glyph="&#xE93C;"
                                 Visibility="{x:Bind TaskbarCoverFade.ImageVisibility, Mode=OneWay}" />
-                            <Button
+                            <AppBarButton
                                 x:Name="TaskbarCoverPlayPauseButton"
                                 Width="42"
                                 Height="42"
@@ -64,26 +64,29 @@
                                 PointerEntered="TaskbarCoverPlayPauseButton_PointerEntered"
                                 PointerExited="TaskbarCoverPlayPauseButton_PointerExited"
                                 Style="{StaticResource TaskbarCoverPlayPauseButtonStyle}">
-                                <Grid>
-                                    <Image Stretch="UniformToFill">
-                                        <interactivity:Interaction.Behaviors>
-                                            <behaviors:FadeImageBehavior
-                                                x:Name="TaskbarCoverFade"
-                                                Duration="00:00:01"
-                                                Enable="False"
-                                                ImageHash="{x:Bind AppViewModel.LyricPageBackgroundHash, Mode=OneWay}"
-                                                UseDefaultCover="False" />
-                                        </interactivity:Interaction.Behaviors>
-                                    </Image>
+                                <AppBarButton.Content>
+                                    <Grid>
+                                        <Image Stretch="UniformToFill">
+                                            <interactivity:Interaction.Behaviors>
+                                                <behaviors:FadeImageBehavior
+                                                    x:Name="TaskbarCoverFade"
+                                                    Duration="00:00:01"
+                                                    Enable="False"
+                                                    ImageHash="{x:Bind AppViewModel.LyricPageBackgroundHash, Mode=OneWay}"
+                                                    UseDefaultCover="False" />
+                                            </interactivity:Interaction.Behaviors>
+                                        </Image>
+                                    </Grid>
+                                </AppBarButton.Content>
+                                <AppBarButton.Icon>
                                     <FontIcon
                                         x:Name="TaskbarCoverPlayIcon"
-                                        Canvas.ZIndex="2"
                                         FontSize="16"
                                         Glyph="{x:Bind tools:BindUtils.PlayStatusToGlyphConverter(AppViewModel.IsPlaying), Mode=OneWay}"
                                         IsHitTestVisible="False"
                                         Opacity="0" />
-                                </Grid>
-                            </Button>
+                                </AppBarButton.Icon>
+                            </AppBarButton>
                         </Grid>
                     </Border>
                     <Grid

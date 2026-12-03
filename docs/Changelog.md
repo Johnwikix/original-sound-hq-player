@@ -1,3 +1,7 @@
+## 2026-12-03 修正任务栏封面播放图标的悬停层级
+
+- `DesktopLyricsWindow`、`TaskbarCoverPlayPauseButtonStyle` 将悬停和按压遮罩放在封面与播放／暂停图标之间，切歌渐变期间图标也保持清晰。
+
 ## 2026-12-03 修正听歌报告导航与时段切换
 
 - `ListeningReportPage` 将“统计 › 听歌报告”的分隔符与标题文字垂直对齐。
