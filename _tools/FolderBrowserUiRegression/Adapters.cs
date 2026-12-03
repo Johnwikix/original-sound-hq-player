@@ -12,14 +12,18 @@ namespace WinUIMusicPlayer
 {
     public static class App
     {
-        public static Window? MainWindow { get; set; }
+        public static Window MainWindow { get; set; } = null!;
         public static IServiceProvider Services { get; set; } = null!;
         public static Microsoft.Extensions.Logging.ILogger<T> GetLogger<T>() => Microsoft.Extensions.Logging.Abstractions.NullLogger<T>.Instance;
     }
 }
 namespace WinUIMusicPlayer.Utils
 {
-    public static class AppData { public static Type CurrentPage { get; set; } = typeof(object); }
+    public static class AppData
+    {
+        public static Type CurrentPage { get; set; } = typeof(object);
+        public static nint HWnd => WinRT.Interop.WindowNative.GetWindowHandle(App.MainWindow!);
+    }
     public static class ToolUtils
     {
         private static readonly Dictionary<string, string> Strings = XDocument.Load(Path.Combine(AppContext.BaseDirectory, "browser-resources.resw"))
@@ -39,12 +43,13 @@ namespace WinUIMusicPlayer.Utils
 }
 namespace WinUIMusicPlayer.Model
 {
-    public sealed class Music { public bool IsMissing { get; set; } public int SourceId { get; set; } public string FolderPath { get; set; } = ""; public string LastLevelFolderPath { get; set; } = ""; public string Title { get; set; } = ""; public string Album { get; set; } = ""; }
+    public sealed class Music { public int Id { get; set; } public string Path { get; set; } = ""; public bool IsMissing { get; set; } public int SourceId { get; set; } public string FolderPath { get; set; } = ""; public string LastLevelFolderPath { get; set; } = ""; public string Title { get; set; } = ""; public string Album { get; set; } = ""; }
     public sealed class Folder
     {
         public int Id { get; set; }
         public string Path { get; set; } = "";
         public string Name { get; set; } = "";
+        public string Type { get; set; } = "";
         public int SongCount { get; set; }
         public bool IsExternalImport { get; set; }
         public bool CanOpenInExplorer => !IsExternalImport;
@@ -76,7 +81,7 @@ namespace WinUIMusicPlayer.Services
         public static bool IsBrowsable(Music music) => !music.IsMissing || music.SourceId != 0;
         public static bool MatchesSource(Music music, int id) => id == -1 || (id == -2 ? music.SourceId != 0 : music.SourceId == id);
     }
-    public sealed class MusicDatabaseService
+    public sealed partial class MusicDatabaseService
     {
         public List<Folder> Roots { get; set; } = [];
         public TaskCompletionSource<List<Folder>>? Pending { get; set; }
@@ -121,12 +126,14 @@ namespace WinUIMusicPlayer.ViewModel
     public sealed class AppViewModel : ObservableObject
     {
         public event Action? SongsSourceChanged;
+        public event Action? FirstSongsBatchAppended;
         public void NotifySongsSourceChanged()
         {
             SongsSourceChanged?.Invoke();
             LibraryEmptyVisibility = SongsSource.Exists(Services.LibraryQueries.IsBrowsable) ? Visibility.Collapsed : Visibility.Visible;
         }
         public Visibility LibraryEmptyVisibility { get; private set => SetProperty(ref field, value); } = Visibility.Collapsed;
+        public ProgressCenter Progress { get; } = new();
         public AppViewModel() => SelectedSortOption = SortOptions[0];
         public State.AppState State { get; } = new();
         public List<Music> SongsSource => State.Library.Songs;
@@ -138,6 +145,22 @@ namespace WinUIMusicPlayer.ViewModel
         public bool InfoBarIsOpen { get; set; }
         public string InfoBarTitle { get; set; } = "";
         public string InfoBarMessage { get; set; } = "";
+        public Music? FindById(int id) => SongsSource.Find(song => song.Id == id);
+        public void AppendSongsBatch(IReadOnlyList<Music> batch)
+        {
+            if (batch.Count == 0) return;
+            bool firstBatch = SongsSource.Count == 0 || LibraryEmptyVisibility == Visibility.Visible;
+            SongsSource.AddRange(batch);
+            if (firstBatch) FirstSongsBatchAppended?.Invoke();
+            LibraryEmptyVisibility = Visibility.Collapsed;
+        }
+
+        public async Task RefreshSongsSourceAsync()
+        {
+            var db = App.Services.GetRequiredService<Services.MusicDatabaseService>();
+            State.Library.Replace(await db.ReadCommittedSongsAsync());
+            NotifySongsSourceChanged();
+        }
     }
     public sealed record SourceChoice(int Id, string Name);
     public sealed class RemoteSources

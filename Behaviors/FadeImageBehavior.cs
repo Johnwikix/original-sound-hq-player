@@ -48,6 +48,12 @@ namespace WinUIMusicPlayer.Behaviors
             set => SetValue(EnableProperty, value);
         }
 
+        internal void SetPresentationActive(bool active, bool coverReady)
+        {
+            // Preserve the outgoing image during a visible track change. A cold start waits for its own cover.
+            Enable = active && (Enable || coverReady);
+        }
+
         public static readonly DependencyProperty EnableProperty =
             DependencyProperty.Register(nameof(Enable), typeof(bool), typeof(FadeImageBehavior),
                 new PropertyMetadata(true, OnEnableChanged));

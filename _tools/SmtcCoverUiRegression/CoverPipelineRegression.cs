@@ -2,6 +2,7 @@ using AnimatedWin2dControls;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using Windows.Graphics.Imaging;
+using WinUIMusicPlayer;
 using WinUIMusicPlayer.Helper;
 using WinUIMusicPlayer.Model;
 using WinUIMusicPlayer.Services;
@@ -21,6 +22,8 @@ internal static class CoverPipelineRegression
         using var covers = new CoverPresentationService(state, tasks, media,
             new WebDavLibraryService(), coverLogger);
         covers.Start();
+        state.Presentation.PropertyChanged += (_, _) =>
+            Check(App.MainWindow.DispatcherQueue.HasThreadAccess, "Cover state was published off the UI thread");
 
         string raw = ToolUtils.FindRawCachePath("pipeline_raw");
         File.Copy(ToolUtils.FindRawCachePath("portrait"), raw, true);
@@ -152,13 +155,23 @@ internal static class CoverPipelineRegression
             Check(outgoingPalette is not null && outgoingArtwork is not null, "The outgoing shader fixture needs real artwork");
 
             var hashes = new List<string>();
+            var publications = new List<string>();
+            var observedOwners = new List<Music?>();
             int backdropUpdates = 0;
             bool blankPalette = false;
             bool blankArtwork = false;
             void TrackPublication(object? sender, System.ComponentModel.PropertyChangedEventArgs args)
             {
                 if (args.PropertyName == nameof(presentation.LyricPageBackgroundHash))
+                {
                     hashes.Add(presentation.LyricPageBackgroundHash);
+                    observedOwners.Add(presentation.PlaybackCoverMusic);
+                    publications.Add("hash");
+                }
+                else if (args.PropertyName == nameof(presentation.PlaybackCoverMusic))
+                {
+                    publications.Add("owner");
+                }
                 else if (args.PropertyName == nameof(presentation.LyricPageBackdrop))
                 {
                     backdropUpdates++;
@@ -173,12 +186,14 @@ internal static class CoverPipelineRegression
                 var failed = new Music { Title = "failed preview", Path = raw + ".missing" };
                 state.Playback.TransitionPresentation = new(failed);
                 await coverLogger.LoadFailed.Task.WaitAsync(TimeSpan.FromSeconds(5));
-                Check(StillOutgoing(), "A failed preview cleared the outgoing foreground or shader");
+                Check(StillOutgoing() && !CanRevealCover(),
+                    "A failed preview cleared the outgoing scene or made its previous cover eligible on taskbar reveal");
 
                 ArmRead();
                 state.Playback.TransitionPresentation = new(blocked);
                 await ToolUtils.ReadStarted!.Task.WaitAsync(TimeSpan.FromSeconds(5));
-                Check(StillOutgoing(), "A pending preview cleared the outgoing foreground or shader");
+                Check(StillOutgoing() && !CanRevealCover(),
+                    "A pending preview cleared the outgoing scene or made its previous cover eligible on taskbar reveal");
                 var pausedPosition = TimeSpan.FromSeconds(48);
                 media.UpdateTimelineProperties(pausedPosition, outgoing.Duration);
                 // Wait for rollback's asynchronous media publication, even though its title matches the old track.
@@ -190,7 +205,8 @@ internal static class CoverPipelineRegression
                     .GetField("_timelineProperties", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!.GetValue(media)!;
                 Check(timeline.Position == pausedPosition && timeline.EndTime == outgoing.Duration,
                     "Rolling back a preview reset the paused SMTC timeline");
-                Check(StillOutgoing() && hashes.Count == 0 && backdropUpdates == 0, "Rollback published a placeholder or changed the outgoing scene");
+                Check(StillOutgoing() && CanRevealCover() && publications.Count == 0 && backdropUpdates == 0,
+                    "Rolling back a pending preview must immediately restore the eligibility of the retained cover");
 
                 ArmRead();
                 state.Playback.TransitionPresentation = new(blocked);
@@ -199,6 +215,8 @@ internal static class CoverPipelineRegression
                 await WaitForDisplayedCoverAsync(next.ImageHash, requirePalette: true);
                 ToolUtils.ContinueRead!.TrySetResult();
                 await Task.Delay(50);
+                Check(CanRevealCover() && observedOwners.SequenceEqual([next]) && publications.SequenceEqual(["hash", "owner"]),
+                    "The taskbar gained cover eligibility before its hash binding was updated, or a late preview won");
                 Check(hashes.SequenceEqual([next.ImageHash]) && backdropUpdates == 1 && !blankPalette && !blankArtwork,
                     "Rapid previews published a default foreground or reset the shader; only the final cover should be published");
                 Check(media.SystemMediaControls.DisplayUpdater.MusicProperties.Title == outgoing.Title,
@@ -216,8 +234,29 @@ internal static class CoverPipelineRegression
                 ToolUtils.ContinueRead!.TrySetResult();
                 await WaitForDisplayedCoverAsync("", requirePalette: true);
                 Check(hashes.SequenceEqual([next.ImageHash, ""]) && backdropUpdates == 2
-                    && !blankPalette && presentation.LyricPageBackdrop.Artwork is null,
+                    && !blankPalette && presentation.LyricPageBackdrop.Artwork is null && CanRevealCover(),
                     "A no-cover track must publish a ready fallback palette and clear artwork once");
+
+                // Another track with the same hash still needs an owner notification to wake a hidden taskbar.
+                state.Playback.TransitionPresentation = new(next);
+                await WaitForDisplayedCoverAsync(next.ImageHash, requirePalette: true);
+                hashes.Clear();
+                publications.Clear();
+                File.Delete(ToolUtils.FindRawCachePath(next.ImageHash));
+                ArmRead();
+                var sameCover = new Music
+                {
+                    Title = "same artwork, different track", Path = ToolUtils.FindRawCachePath("portrait"), ImageHash = next.ImageHash
+                };
+                state.Playback.TransitionPresentation = new(sameCover);
+                await ToolUtils.ReadStarted!.Task.WaitAsync(TimeSpan.FromSeconds(5));
+                Check(!CanRevealCover() && ReferenceEquals(presentation.PlaybackCoverMusic, next),
+                    "A matching hash from another track was treated as already prepared");
+                ToolUtils.ContinueRead!.TrySetResult();
+                using var readyTimeout = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+                while (!CanRevealCover()) await Task.Delay(10, readyTimeout.Token);
+                Check(hashes.Count == 0 && publications.SequenceEqual(["owner"]),
+                    "The same-hash track needs exactly its own owner notification");
             }
             finally
             {
@@ -229,10 +268,14 @@ internal static class CoverPipelineRegression
             await WaitForDisplayedCoverAsync(outgoing.ImageHash, requirePalette: true);
             state.Playback.CurrentPlayingMusic = null;
             Check(presentation.LyricPageBackgroundHash.Length == 0 && presentation.LyricPageBackdrop.Palette is null
-                && presentation.LyricPageBackdrop.Artwork is null && presentation.SourceMusicInfo.Length == 0,
+                && presentation.LyricPageBackdrop.Artwork is null && presentation.SourceMusicInfo.Length == 0
+                && presentation.PlaybackCoverMusic is null,
                 "Removing the displayed track did not clear its presentation");
             state.Preferences.BackgroundShader = default;
             await ShowAsync(outgoing, 1536, 1536);
+
+            bool CanRevealCover() => state.Playback.DisplayedPlaybackMusic is { } displayed &&
+                ReferenceEquals(displayed, presentation.PlaybackCoverMusic);
 
             bool StillOutgoing() => presentation.LyricPageBackgroundHash == outgoing.ImageHash
                 && ReferenceEquals(presentation.LyricPageBackdrop.Palette, outgoingPalette)

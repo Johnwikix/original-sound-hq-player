@@ -78,6 +78,7 @@ public partial class FolderViewModel : ObservableObject
         AppViewModel.IsBackBtnEnable = false;
         _projections.RefreshRequested += LibraryChanged;
         AppViewModel.SongsSourceChanged += LibraryChanged;
+        AppViewModel.FirstSongsBatchAppended += OnFirstSongsBatchAppended;
         AppViewModel.State.Browse.PropertyChanged += BrowseChanged;
         AppViewModel.FolderSongs.CollectionChanged += SongsChanged;
         IsLoading = true;
@@ -141,6 +142,7 @@ public partial class FolderViewModel : ObservableObject
         _read?.Cancel();
         _projections.RefreshRequested -= LibraryChanged;
         AppViewModel.SongsSourceChanged -= LibraryChanged;
+        AppViewModel.FirstSongsBatchAppended -= OnFirstSongsBatchAppended;
         AppViewModel.State.Browse.PropertyChanged -= BrowseChanged;
         AppViewModel.FolderSongs.CollectionChanged -= SongsChanged;
     }
@@ -160,6 +162,14 @@ public partial class FolderViewModel : ObservableObject
     }
 
     private void LibraryChanged() => RequestRefresh();
+
+    private void OnFirstSongsBatchAppended()
+    {
+        IsLoading = true;
+        PublishAvailability();
+        RequestRefresh();
+    }
+
     private void BrowseChanged(object? sender, PropertyChangedEventArgs args)
     {
         if (args.PropertyName == nameof(AppViewModel.State.Browse.SourceFilterId)) Rebuild();

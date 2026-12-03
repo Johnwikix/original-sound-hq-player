@@ -1,72 +1,60 @@
 using System;
+using System.Numerics;
 using Microsoft.Extensions.Logging;
+using Microsoft.Graphics.Canvas.Effects;
 using Microsoft.UI.Composition;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Hosting;
-using Windows.UI.ViewManagement;
 
 namespace WinUIMusicPlayer.Helper;
 
-/// <summary>Runs a cover fade in one compositor batch. Image ownership stays with the caller.</summary>
+/// <summary>Runs one compositor animation. Image ownership stays with the presenter.</summary>
 internal sealed class CoverFadeTransition(UIElement incoming, Action completed) : IDisposable
 {
-    private static readonly UISettings MotionSettings = new();
+    private const string Progress = "CoverBlend.CrossFade";
     private Visual? _visual;
-    private Visual? _outgoingVisual;
-    private ScalarKeyFrameAnimation? _fade;
-    private ScalarKeyFrameAnimation? _outgoingFade;
-    private CompositionScopedBatch? _batch;
-    private bool _fadeOut;
     private float _restOpacity;
-    private float _outgoingRestOpacity;
+    private CompositionScopedBatch? _batch;
+    private UIElement? _host;
+    private SpriteVisual? _sprite;
+    private CompositionEffectBrush? _blendBrush;
+    private CompositionVisualSurface? _incomingSurface;
+    private CompositionVisualSurface? _outgoingSurface;
+    private CompositionSurfaceBrush? _incomingBrush;
+    private CompositionSurfaceBrush? _outgoingBrush;
 
-    internal bool TryStart(TimeSpan duration, bool fadeOut = false, UIElement? outgoing = null)
+    internal bool TryStart(TimeSpan duration, bool fadeOut = false, (UIElement Image, UIElement Host)? blend = null)
     {
-        Stop();
-        if (duration <= TimeSpan.Zero ||
-            incoming is not FrameworkElement { IsLoaded: true, ActualWidth: > 0, Visibility: Visibility.Visible })
-            return false;
-
         try
         {
-            if (!MotionSettings.AnimationsEnabled) return false;
             var visual = ElementCompositionPreview.GetElementVisual(incoming);
-            if (!ReferenceEquals(_visual, visual))
-            {
-                ReleaseAnimations();
-                _visual = visual;
-            }
+            _restOpacity = visual.Opacity;
+            _visual = visual;
             var compositor = visual.Compositor;
-            float rest = visual.Opacity;
-            if (_fade is null || _fadeOut != fadeOut || _restOpacity != rest)
+            using var animation = compositor.CreateScalarKeyFrameAnimation();
+            animation.Duration = duration;
+            if (blend is { } layers)
             {
-                _fade ??= compositor.CreateScalarKeyFrameAnimation();
-                _fade.InsertKeyFrame(0, fadeOut ? rest : 0);
-                _fade.InsertKeyFrame(1, fadeOut ? 0 : rest);
-                _fadeOut = fadeOut;
+                // Capture the XAML image visuals in the overlay's slot, leaving the ancestor
+                // clip and higher XAML layers (such as the hover icon) around the blended pixels.
+                PrepareBlend(compositor, visual, layers.Image, layers.Host);
+                animation.InsertKeyFrame(0, 0);
+                animation.InsertKeyFrame(1, 1);
             }
-            _restOpacity = rest;
-            _fade.Duration = duration;
-            if (outgoing is not null)
+            else
             {
-                _outgoingVisual = ElementCompositionPreview.GetElementVisual(outgoing);
-                float outgoingRest = _outgoingVisual.Opacity;
-                if (_outgoingFade is null || _outgoingRestOpacity != outgoingRest)
-                {
-                    _outgoingFade ??= compositor.CreateScalarKeyFrameAnimation();
-                    _outgoingFade.InsertKeyFrame(0, outgoingRest);
-                    _outgoingFade.InsertKeyFrame(1, 0);
-                }
-                _outgoingRestOpacity = outgoingRest;
-                _outgoingFade.Duration = duration;
+                animation.InsertKeyFrame(0, fadeOut ? _restOpacity : 0);
+                animation.InsertKeyFrame(1, fadeOut ? 0 : _restOpacity);
             }
+
             _batch = compositor.CreateScopedBatch(CompositionBatchTypes.Animation);
-            _batch.Completed += OnCompleted;
             try
             {
-                visual.StartAnimation(nameof(Visual.Opacity), _fade);
-                if (_outgoingVisual is { } outgoingVisual)
-                    outgoingVisual.StartAnimation(nameof(Visual.Opacity), _outgoingFade!);
+                _batch.Completed += OnCompleted;
+                if (_blendBrush is { } brush)
+                    brush.StartAnimation(Progress, animation);
+                else
+                    visual.StartAnimation(nameof(Visual.Opacity), animation);
             }
             finally
             {
@@ -82,6 +70,54 @@ internal sealed class CoverFadeTransition(UIElement incoming, Action completed) 
         }
     }
 
+    private void PrepareBlend(Compositor compositor, Visual incomingVisual, UIElement outgoing, UIElement host)
+    {
+        var outgoingVisual = ElementCompositionPreview.GetElementVisual(outgoing);
+        var hostVisual = ElementCompositionPreview.GetElementVisual(host);
+        _outgoingSurface = compositor.CreateVisualSurface();
+        _incomingSurface = compositor.CreateVisualSurface();
+        _outgoingBrush = RedirectCover(compositor, _outgoingSurface, hostVisual, outgoingVisual);
+        _incomingBrush = RedirectCover(compositor, _incomingSurface, hostVisual, incomingVisual);
+        using var effect = new CrossFadeEffect
+        {
+            Name = "CoverBlend",
+            CrossFade = 0,
+            // The compositor increases the weight of the first input as CrossFade rises.
+            Source1 = new CompositionEffectSourceParameter("incoming"),
+            Source2 = new CompositionEffectSourceParameter("outgoing")
+        };
+        using var factory = compositor.CreateEffectFactory(effect, new[] { Progress });
+        _blendBrush = factory.CreateBrush();
+        _blendBrush.SetSourceParameter("outgoing", _outgoingBrush);
+        _blendBrush.SetSourceParameter("incoming", _incomingBrush);
+        _sprite = compositor.CreateSpriteVisual();
+        _sprite.Brush = _blendBrush;
+        _sprite.Opacity = _restOpacity;
+        _sprite.RelativeSizeAdjustment = Vector2.One;
+
+        // Visual surfaces sample each root at full opacity. Hide the unblended copies
+        // while the effect interpolates their premultiplied color and alpha together.
+        _host = host;
+        ElementCompositionPreview.SetElementChildVisual(host, _sprite);
+        incomingVisual.Opacity = 0;
+        outgoingVisual.Opacity = 0;
+    }
+
+    private static CompositionSurfaceBrush RedirectCover(
+        Compositor compositor, CompositionVisualSurface surface, Visual overlay, Visual artwork)
+    {
+        surface.SourceVisual = artwork;
+        using var size = compositor.CreateExpressionAnimation("overlay.Size");
+        size.SetReferenceParameter("overlay", overlay);
+        surface.StartAnimation(nameof(CompositionVisualSurface.SourceSize), size);
+        using var offset = compositor.CreateExpressionAnimation(
+            "Vector2(overlay.Offset.X - artwork.Offset.X, overlay.Offset.Y - artwork.Offset.Y)");
+        offset.SetReferenceParameter("overlay", overlay);
+        offset.SetReferenceParameter("artwork", artwork);
+        surface.StartAnimation(nameof(CompositionVisualSurface.SourceOffset), offset);
+        return compositor.CreateSurfaceBrush(surface);
+    }
+
     private void OnCompleted(object sender, CompositionBatchCompletedEventArgs args)
     {
         if (!ReferenceEquals(_batch, sender)) return;
@@ -91,55 +127,53 @@ internal sealed class CoverFadeTransition(UIElement incoming, Action completed) 
 
     internal void Stop()
     {
-        var outgoingVisual = _outgoingVisual;
-        _outgoingVisual = null;
-        if (_batch is not { } batch) return;
-        _batch = null;
-        try
+        if (_batch is { } batch)
         {
-            batch.Completed -= OnCompleted;
-            batch.Dispose();
+            _batch = null;
+            try
+            {
+                batch.Completed -= OnCompleted;
+                batch.Dispose();
+            }
+            catch (Exception ex)
+            {
+                App.GetLogger<CoverFadeTransition>().LogDebug(ex, "Unable to release the cover fade batch");
+            }
         }
-        catch (Exception ex)
+        if (_host is { } host)
         {
-            App.GetLogger<CoverFadeTransition>().LogDebug(ex, "Unable to release the cover fade batch");
+            _host = null;
+            try { ElementCompositionPreview.SetElementChildVisual(host, null); }
+            catch (Exception ex) { App.GetLogger<CoverFadeTransition>().LogDebug(ex, "Unable to detach the cover fade visual"); }
         }
-        ResetVisual(_visual, _restOpacity);
-        ResetVisual(outgoingVisual, _outgoingRestOpacity);
+        if (_visual is { } visual)
+        {
+            _visual = null;
+            try
+            {
+                visual.StopAnimation(nameof(Visual.Opacity));
+                visual.Opacity = _restOpacity;
+            }
+            catch (Exception ex)
+            {
+                App.GetLogger<CoverFadeTransition>().LogDebug(ex, "Unable to restore the cover visual");
+            }
+        }
+        Release(ref _sprite);
+        Release(ref _blendBrush);
+        Release(ref _incomingBrush);
+        Release(ref _outgoingBrush);
+        Release(ref _incomingSurface);
+        Release(ref _outgoingSurface);
     }
 
-    private static void ResetVisual(Visual? visual, float opacity)
-    {
-        if (visual is null) return;
-        try
-        {
-            visual.StopAnimation(nameof(Visual.Opacity));
-            visual.Opacity = opacity;
-        }
-        catch (Exception ex)
-        {
-            App.GetLogger<CoverFadeTransition>().LogDebug(ex, "Unable to reset the cover fade layer");
-        }
-    }
+    public void Dispose() => Stop();
 
-    public void Dispose()
+    private static void Release<T>(ref T? resource) where T : class, IDisposable
     {
-        Stop();
-        _visual = null;
-        ReleaseAnimations();
-    }
-
-    private void ReleaseAnimations()
-    {
-        ReleaseAnimation(ref _fade);
-        ReleaseAnimation(ref _outgoingFade);
-    }
-
-    private static void ReleaseAnimation(ref ScalarKeyFrameAnimation? animation)
-    {
-        var owned = animation;
-        animation = null;
+        var owned = resource;
+        resource = null;
         try { owned?.Dispose(); }
-        catch (Exception ex) { App.GetLogger<CoverFadeTransition>().LogDebug(ex, "Unable to release the cover fade animation"); }
+        catch (Exception ex) { App.GetLogger<CoverFadeTransition>().LogDebug(ex, "Unable to release a cover fade resource"); }
     }
 }

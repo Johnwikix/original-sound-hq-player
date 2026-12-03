@@ -29,6 +29,7 @@
     <Compile Include="../../View/Controls/EmptyLibraryControl.xaml.cs" />
     <Page Include="../../View/AddFolderPage.xaml" Link="View/AddFolderPage.xaml" />
     <Compile Include="../../View/AddFolderPage.xaml.cs" />
+    <Compile Include="../../ViewModel/Pages/AddFolderViewModel.cs;../../ViewModel/ProgressCenter.cs;../../Services/FolderAccessService.cs;../../Services/LibraryOperationGate.cs;../../Services/LibraryPath.cs;../../Services/ScanPipeline.cs" />
     <Compile Include="../../Behaviors/ListViewCentering.cs" />
     <Compile Include="../../View/FolderBrowsePage.xaml.cs;../../ViewModel/Pages/FolderViewModel.cs;../../Services/FolderBrowserIndex.cs;../../Model/FolderLocation.cs;../../Model/FolderBrowserNode.cs;../../Model/BulkObservableCollection.cs;../../Model/ObservableListUpdates.cs;../../Model/MusicGroup.cs;../../State/LibraryState.cs" />
     <Compile Include="../../Behaviors/KeyDownCommandBehavior.cs;../../Behaviors/ScrollSelectedItemIntoViewBehavior.cs;../../Behaviors/SelectionChangedCommandBehavior.cs;../../Services/FolderCommands.cs" />

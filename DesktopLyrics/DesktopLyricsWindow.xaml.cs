@@ -722,6 +722,13 @@ namespace WinUIMusicPlayer.DesktopLyrics
                 else
                     DispatcherQueue.TryEnqueue(UpdateTaskbarMedia);
             }
+            else if (e.PropertyName == nameof(AppViewModel.PlaybackCoverMusic))
+            {
+                if (DispatcherQueue.HasThreadAccess)
+                    UpdateTaskbarCover();
+                else
+                    DispatcherQueue.TryEnqueue(UpdateTaskbarCover);
+            }
             else if (e.PropertyName is nameof(AppViewModel.CurrentPlayingMusic)
                 or nameof(AppViewModel.IsPlaying) or nameof(AppViewModel.IsPlaybackEngineReady))
             {
@@ -735,6 +742,14 @@ namespace WinUIMusicPlayer.DesktopLyrics
             _taskbarHost?.SetLyricsWidth(AppViewModel.DesktopLyricsTaskbarLyricsWidth);
         }
 
+        private void UpdateTaskbarCover()
+        {
+            if (_mode != DesktopLyricsMode.Taskbar || _disposed) return;
+            Music? music = AppViewModel.DisplayedPlaybackMusic;
+            TaskbarCoverFade.SetPresentationActive(_isOverlayVisible && music is not null,
+                ReferenceEquals(music, AppViewModel.PlaybackCoverMusic));
+        }
+
         private void UpdateTaskbarMedia()
         {
             if (_mode != DesktopLyricsMode.Taskbar || _disposed) return;
@@ -742,7 +757,7 @@ namespace WinUIMusicPlayer.DesktopLyrics
             Music? music = AppViewModel.DisplayedPlaybackMusic;
             Visibility musicVisibility = music is null ? Visibility.Collapsed : Visibility.Visible;
             TaskbarCoverButtonHost.Visibility = musicVisibility;
-            TaskbarCoverFade.Enable = _isOverlayVisible && music is not null;
+            UpdateTaskbarCover();
             TaskbarSongInfoPanel.IsTabStop = music is not null;
             UpdateTaskbarMediaControls();
             if (music is null)

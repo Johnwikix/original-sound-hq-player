@@ -144,16 +144,51 @@ internal sealed partial class RegressionApp : Application, IXamlMetadataProvider
         await Wait(() => browse.AddFolderRequests > requests);
         Check(browse.AddFolderRequests == requests + 1, "Invoking the native add button reaches the shared add-folder command once");
 
-        const string path = @"D:\Library";
-        db.Roots = [new() { Path = path, Name = "Library" }];
-        app.NotifySongsSourceChanged();
-        await Wait(() => vm.Roots.Count == 1 && !vm.IsBusy);
-        Check(empty.Visibility == Visibility.Visible, "A registered scan root without songs still shows the empty library");
-        app.State.Library.Replace([new() { FolderPath = path + @"\Album", Title = "First track" }]);
-        app.NotifySongsSourceChanged();
-        await Wait(() => vm.Roots[0].HasChildren && !vm.IsBusy && columns.Visibility == Visibility.Visible);
+        var directory = Directory.CreateDirectory(Path.Combine(AppContext.BaseDirectory, "first-scan"));
+        var folder = await Windows.Storage.StorageFolder.GetFolderFromPathAsync(directory.FullName);
+        var releaseFirst = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var releaseSecond = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var releaseFinal = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        db.ReadScannedSong = async (item, token) =>
+        {
+            if (item == 2)
+            {
+                await releaseFinal.Task.WaitAsync(token);
+                throw new IOException("Scanning was interrupted after two committed batches");
+            }
+            await (item == 0 ? releaseFirst.Task : releaseSecond.Task).WaitAsync(token);
+            string album = Path.Combine(directory.FullName, "Album");
+            return new Music { Id = item + 1, Path = Path.Combine(album, $"Track {item + 1}"), FolderPath = album, Title = $"Track {item + 1}" };
+        };
+        var addFolder = App.Services.GetRequiredService<AddFolderViewModel>();
+        var scan = addFolder.DropFoldersAsync(new Windows.Storage.IStorageItem[] { folder });
+        try
+        {
+            await Wait(() => addFolder.FolderList.Count == 1);
+            Check(empty.Visibility == Visibility.Visible && !scan.IsCompleted,
+                "A registered scan root without songs still shows the empty library");
+            releaseFirst.SetResult();
+            await Wait(() => app.SongsSource.Count == 1);
+            Check(!scan.IsCompleted && (vm.IsBusy || vm.Roots is [{ HasChildren: true }]),
+                "The first committed batch starts loading the folder snapshot before showing the browser's empty message");
+            await Wait(() => vm.Roots is [{ HasChildren: true }] && !vm.IsBusy && columns.Visibility == Visibility.Visible);
+            Check(!scan.IsCompleted, "The first album is available while the scanner is blocked on later inputs");
+            int reads = db.FolderReadCount;
+            releaseSecond.SetResult();
+            await Wait(() => app.SongsSource.Count == 2);
+            Check(!scan.IsCompleted && db.FolderReadCount == reads, "Later committed batches do not rebuild the directory tree");
+        }
+        finally
+        {
+            releaseFirst.TrySetResult();
+            releaseSecond.TrySetResult();
+            releaseFinal.TrySetResult();
+            await scan;
+        }
+        await Wait(() => vm.Roots is [{ HasChildren: true, SongCount: 2 }] && !vm.IsBusy);
+        Check(!addFolder.IsScanning && app.SongsSource.Count == 2, "An interrupted scan reconciles the committed folder snapshot");
         Check(empty.Visibility == Visibility.Collapsed && vm.IsEmpty && FindText(columns, vm.EmptyTitle) is not null,
-            "The first track restores the browser and its selected parent folder's own empty message");
+            "The restored browser shows the selected parent folder's own empty message");
         var tree = (ListView)page.FindName("FolderTree");
         var root = vm.Roots[0];
         vm.ExpandFolder(root);
@@ -239,11 +274,14 @@ internal sealed partial class RegressionApp : Application, IXamlMetadataProvider
             ]);
             var services = new ServiceCollection().AddSingleton(app).AddSingleton(db).AddSingleton<MusicBrowseViewModel>()
                 .AddSingleton<LibraryProjectionService>().AddSingleton<FolderViewModel>().AddSingleton<AddFolderViewModel>()
+                .AddSingleton<FolderAccessService>().AddSingleton<ILogger<FolderAccessService>>(NullLogger<FolderAccessService>.Instance)
+                .AddSingleton<ILogger<AddFolderViewModel>>(NullLogger<AddFolderViewModel>.Instance)
                 .AddSingleton<ILogger<FolderViewModel>>(NullLogger<FolderViewModel>.Instance).BuildServiceProvider();
             App.Services = services;
             var vm = services.GetRequiredService<FolderViewModel>();
             var projection = services.GetRequiredService<LibraryProjectionService>();
             _window = new Window { Title = "Folder browser regression" };
+            App.MainWindow = _window;
             var frame = new Frame { CacheSize = 4, RequestedTheme = ElementTheme.Dark, Background = new SolidColorBrush(Windows.UI.Color.FromArgb(255, 32, 32, 32)) };
             _window.Content = frame;
             _window.AppWindow.Resize(new(1320, 900));
@@ -390,7 +428,9 @@ internal sealed partial class RegressionApp : Application, IXamlMetadataProvider
             Check(addSource.Template is not null && VisualTreeHelper.GetChildrenCount(addSource) > 0,
                 "Production AddFolderPage loads its default DropDownButton template without a missing style resource");
             var sourceMenu = (MenuFlyout)addSource.Flyout;
-            Check(sourceMenu.Items.Count == 2 && sourceMenu.Items[0] is MenuFlyoutItem { Command: not null },
+            var sourceItems = sourceMenu.Items.OfType<MenuFlyoutItem>();
+            Check(sourceItems.Any(item => ReferenceEquals(item.Command, sourcesPage.ViewModel.AddFolderCommand))
+                && sourceItems.Any(item => item.Text == "WebDAV"),
                 "The source dropdown retains local-folder and WebDAV entries");
             sourceMenu.ShowAt(addSource);
             await Wait(() => sourceMenu.IsOpen);

@@ -76,9 +76,10 @@ public sealed partial class ProbeApp
         }
         Console.WriteLine("PASS immediate remove/re-add leaves the current cover visible after both WinUI lifetime events.");
 
-        await CheckHiddenTaskbarCoverAsync(root);
+        await CheckCoverMotionBypassAsync(root);
         if (new UISettings().AnimationsEnabled)
             await CheckTransparentCoverFadeAsync(window, root);
+        await CheckHiddenTaskbarCoverAsync(root);
 
         var thumb = new Image { Width = 42, Height = 42, Stretch = Stretch.UniformToFill };
         var buttonLayer = new Grid();
@@ -129,10 +130,55 @@ public sealed partial class ProbeApp
         throw new InvalidOperationException("The cover did not produce a rendered pixel.");
     }
 
+    private static async Task CheckCoverMotionBypassAsync(Grid root)
+    {
+        var layer = new Grid { Width = 90, Height = 60 };
+        var image = new Image { Width = 90, Height = 60, Stretch = Stretch.Fill };
+        layer.Children.Add(image);
+        root.Children.Add(layer);
+        bool animationsEnabled = false;
+        int motionChecks = 0;
+        using var presenter = new FadingCoverPresenter(image, animationsEnabled: () =>
+        {
+            motionChecks++;
+            return animationsEnabled;
+        });
+        try
+        {
+            await WaitUntilAsync(() => image.IsLoaded && image.ActualWidth > 0 && image.ActualHeight > 0,
+                "The motion bypass cover did not enter layout.");
+            presenter.Show(new WriteableBitmap(8, 8), TimeSpan.Zero);
+            VerifyImmediateSwap();
+            if (motionChecks != 1)
+                throw new InvalidOperationException("The motion preference was not checked before the first eligible transition.");
+
+            animationsEnabled = true;
+            image.Height = 0;
+            await WaitUntilAsync(() => image.ActualHeight == 0, "The cover did not shrink to zero height.");
+            VerifyImmediateSwap();
+            if (motionChecks != 1)
+                throw new InvalidOperationException("An invalid cover size reached the animation preference check.");
+            Console.WriteLine("PASS disabled motion and zero-height layout swap the cover without mounting an outgoing image or effect host.");
+        }
+        finally
+        {
+            presenter.Dispose();
+            root.Children.Remove(layer);
+        }
+
+        void VerifyImmediateSwap()
+        {
+            var source = new WriteableBitmap(8, 8);
+            presenter.Show(source, TimeSpan.FromSeconds(1));
+            if (!ReferenceEquals(image.Source, source) || layer.Children.Count != 1)
+                throw new InvalidOperationException("The immediate swap created an outgoing image or effect host.");
+        }
+    }
+
     private static async Task CheckTransparentCoverFadeAsync(Window window, Grid root)
     {
-        var layer = new Grid { Width = 64, Height = 64, Background = new SolidColorBrush(Microsoft.UI.Colors.Black) };
-        var image = new Image { Width = 64, Height = 64, Stretch = Stretch.Fill };
+        var layer = new Grid { Width = 100, Height = 70, Background = new SolidColorBrush(Microsoft.UI.Colors.Black) };
+        var image = new Image { Width = 90, Height = 60, Stretch = Stretch.Fill };
         layer.Children.Add(image);
         root.Children.Add(layer);
         using var presenter = new FadingCoverPresenter(image);
@@ -143,30 +189,42 @@ public sealed partial class ProbeApp
             var newImage = await CreateMaskAsync(opaqueOnLeft: false);
             presenter.Show(oldImage, TimeSpan.Zero);
             await Task.Delay(55);
-            var start = ReadPair();
-            if (start.Left < 220 || start.Right > 15)
+            var start = ReadBands();
+            if (start.Left < 249 || start.Center < 249 || start.Right > 6)
                 throw new InvalidOperationException($"The opacity probe did not capture the starting cover {start}.");
 
-            presenter.Show(newImage, TimeSpan.FromMilliseconds(600));
-            bool sawTwoIntermediatePixels = false;
-            for (int sampleIndex = 0; sampleIndex < 8 && !sawTwoIntermediatePixels; sampleIndex++)
+            presenter.Show(newImage, TimeSpan.FromMilliseconds(750));
+            int mixedFrames = 0;
+            int leastCenter = start.Center;
+            var sample = start;
+            var previous = start;
+            for (int sampleIndex = 0; sampleIndex < 14; sampleIndex++)
             {
-                await Task.Delay(40);
-                var sample = ReadPair();
-                if (sample is { Left: > 15 and < 220, Right: > 15 and < 220 })
+                await Task.Delay(35);
+                var current = ReadBands();
+                if (current.Left > previous.Left + 5 || current.Right < previous.Right - 5)
+                    throw new InvalidOperationException($"The cover moved backwards: {previous} -> {current} at sample {sampleIndex}.");
+                previous = current;
+                leastCenter = Math.Min(leastCenter, current.Center);
+                if (current is { Left: > 24 and < 231, Right: > 24 and < 231 })
                 {
-                    sawTwoIntermediatePixels = true;
-                    Console.WriteLine($"PASS rendered transparent cover mid-frame, outgoing {start.Left}->{sample.Left} and incoming {start.Right}->{sample.Right}.");
+                    mixedFrames++;
+                    if (Math.Abs(current.Left - 128) < Math.Abs(sample.Left - 128)) sample = current;
                 }
             }
-            if (!sawTwoIntermediatePixels)
-                throw new InvalidOperationException("The transparent regions did not fade in both directions in a rendered frame.");
+            if (mixedFrames < 2)
+                throw new InvalidOperationException("The transparent regions did not fade in both directions on screen.");
+            if (leastCenter < 249)
+                throw new InvalidOperationException($"The opaque overlap leaked the black background. Lowest shade {leastCenter}, mixed frame {sample}.");
 
-            await WaitUntilAsync(() => layer.Children.OfType<Image>().Count(item => item.Source is not null) == 1,
+            await WaitUntilAsync(() => CountCoverSources(layer) == 1,
                 "The transparent outgoing source was not released.");
-            var settled = ReadPair();
-            if (settled.Left > 15 || settled.Right < 220 || !ReferenceEquals(image.Source, newImage))
+            await Task.Delay(50);
+            var settled = ReadBands();
+            if (settled.Left > 6 || settled.Center < 249 || settled.Right < 249 || !ReferenceEquals(image.Source, newImage))
                 throw new InvalidOperationException($"The incoming cover did not settle to its own alpha {settled}.");
+            Console.WriteLine($"PASS captured {mixedFrames} mixed cover frames. Old-only {start.Left}->{sample.Left}->{settled.Left}, " +
+                $"new-only {start.Right}->{sample.Right}->{settled.Right}, shared white stayed at or above {leastCenter}/255.");
         }
         finally
         {
@@ -174,25 +232,25 @@ public sealed partial class ProbeApp
             root.Children.Remove(layer);
         }
 
-        (int Left, int Right) ReadPair()
+        (int Left, int Center, int Right) ReadBands()
         {
             var frame = WindowCapture.ReadFrame(window);
             var origin = layer.TransformToVisual(null).TransformPoint(default);
             double scale = layer.XamlRoot.RasterizationScale;
-            int y = (int)((origin.Y + 30) * scale);
-            int xLeft = (int)((origin.X + 16) * scale);
-            int xRight = (int)((origin.X + 48) * scale);
-            return (frame.Pixels[(y * frame.Width + xLeft) * 4], frame.Pixels[(y * frame.Width + xRight) * 4]);
+            int y = (int)((origin.Y + 35) * scale);
+            byte ReadShade(int x) => frame.Pixels[(y * frame.Width + (int)((origin.X + x) * scale)) * 4];
+            return (ReadShade(20), ReadShade(50), ReadShade(80));
         }
 
         static async Task<SoftwareBitmapSource> CreateMaskAsync(bool opaqueOnLeft)
         {
-            const int side = 32;
-            using var bitmap = new SoftwareBitmap(BitmapPixelFormat.Bgra8, side, side, BitmapAlphaMode.Premultiplied);
-            var pixels = new byte[side * side * 4];
+            const int width = 30, height = 20;
+            using var bitmap = new SoftwareBitmap(BitmapPixelFormat.Bgra8, width, height, BitmapAlphaMode.Premultiplied);
+            var pixels = new byte[width * height * 4];
             for (int i = 0; i < pixels.Length; i += 4)
             {
-                if (((i / 4) % side < side / 2) != opaqueOnLeft) continue;
+                int column = i / 4 % width;
+                if (opaqueOnLeft ? column >= width * 2 / 3 : column < width / 3) continue;
                 pixels[i] = pixels[i + 1] = pixels[i + 2] = pixels[i + 3] = 255;
             }
             bitmap.CopyFromBuffer(pixels.AsBuffer());
@@ -202,75 +260,8 @@ public sealed partial class ProbeApp
         }
     }
 
-    private static async Task CheckHiddenTaskbarCoverAsync(Grid root)
-    {
-        var layer = new Grid { Width = 42, Height = 42 };
-        var cover = new Image { Width = 42, Height = 42, Stretch = Stretch.UniformToFill };
-        var behavior = new FadeImageBehavior { Duration = TimeSpan.FromSeconds(1), UseDefaultCover = false, Enable = false };
-        Interaction.GetBehaviors(cover).Add(behavior);
-        layer.Children.Add(cover);
-        root.Children.Add(layer);
-        try
-        {
-            var firstPath = await WriteArtworkAsync("taskbar-cover-first.png", 65);
-            var nextPath = await WriteArtworkAsync("taskbar-cover-next.png", 175);
-            var latestPath = await WriteArtworkAsync("taskbar-cover-latest.png", 225);
-            await WaitUntilAsync(() => cover.IsLoaded && cover.ActualWidth > 0, "The cover did not enter layout.");
-
-            behavior.ImageHash = firstPath;
-            behavior.Enable = true;
-            await WaitUntilAsync(() => cover.Source is not null, "A taskbar cover did not decode.");
-            var firstSource = cover.Source;
-            behavior.ImageHash = nextPath;
-            await WaitUntilAsync(() => cover.Source is not null && !ReferenceEquals(firstSource, cover.Source),
-                "The visible taskbar did not adopt the next cover.");
-            if (new UISettings().AnimationsEnabled && layer.Children.OfType<Image>().Count(image => image.Source is not null) != 2)
-                throw new InvalidOperationException("The prior taskbar cover was not retained during the fade.");
-
-            behavior.Enable = false;
-            if (layer.Children.Count != 1 || cover.Source is not null || behavior.ImageVisibility != Visibility.Visible)
-                throw new InvalidOperationException("Hiding the taskbar retained an active or outgoing cover.");
-
-            int priorLookups = WinUIMusicPlayer.Utils.ToolUtils.RawCoverLookups;
-            behavior.ImageHash = latestPath;
-            await Task.Delay(60);
-            if (WinUIMusicPlayer.Utils.ToolUtils.RawCoverLookups != priorLookups || cover.Source is not null)
-                throw new InvalidOperationException("A hidden taskbar looked up artwork.");
-
-            behavior.Enable = true;
-            await WaitUntilAsync(() => cover.Source is not null, "Showing the taskbar did not decode the latest cover.");
-            var (shade, alpha) = await ReadCoverPixelAsync(cover, new RenderTargetBitmap());
-            if (shade < 215 || alpha < 250 || behavior.ImageVisibility != Visibility.Collapsed)
-                throw new InvalidOperationException("Showing the taskbar restored an outdated cover.");
-
-            behavior.ImageHash = null;
-            await WaitUntilAsync(() => cover.Source is null && behavior.ImageVisibility == Visibility.Visible,
-                "Missing artwork did not settle on the taskbar's icon placeholder.");
-            Console.WriteLine("PASS hiding clears both taskbar covers, a hidden hash performs no lookup, and re-enabling restores the latest image.");
-        }
-        finally
-        {
-            behavior.Enable = false;
-            root.Children.Remove(layer);
-        }
-
-        static async Task<string> WriteArtworkAsync(string name, byte value)
-        {
-            const int side = 16;
-            var pixels = new byte[side * side * 4];
-            for (int i = 0; i < pixels.Length; i += 4)
-            {
-                pixels[i] = pixels[i + 1] = pixels[i + 2] = value;
-                pixels[i + 3] = 255;
-            }
-            string path = Path.Combine(AppContext.BaseDirectory, name);
-            await using var file = File.Create(path);
-            var encoder = await BitmapEncoder.CreateAsync(BitmapEncoder.PngEncoderId, file.AsRandomAccessStream());
-            encoder.SetPixelData(BitmapPixelFormat.Bgra8, BitmapAlphaMode.Ignore, side, side, 96, 96, pixels);
-            await encoder.FlushAsync();
-            return path;
-        }
-    }
+    private static int CountCoverSources(Grid layer) =>
+        layer.Children.OfType<Image>().Count(image => image.Source is not null);
 
     private static async Task<List<WeakReference>> CheckNativeOwnershipAsync(Image image, Grid parent, FontIcon hoverIcon, FontIcon placeholder)
     {
@@ -287,10 +278,10 @@ public sealed partial class ProbeApp
             if (index == 0 && animate && placeholder.Visibility != Visibility.Visible)
                 throw new InvalidOperationException("The first cover did not fade in over the placeholder.");
             if (!ReferenceEquals(image.Source, source) || parent.Children[^1] != hoverIcon ||
-                parent.Children.OfType<Image>().Count(layer => layer.Source is not null) != (animate && index > 0 ? 2 : 1))
+                CountCoverSources(parent) != (animate && index > 0 ? 2 : 1))
                 throw new InvalidOperationException("Rapid replacement lost the current cover, retained excess sources, or covered the hover icon.");
         }
-        await WaitUntilAsync(() => parent.Children.OfType<Image>().Count(layer => layer.Source is not null) == 1,
+        await WaitUntilAsync(() => CountCoverSources(parent) == 1,
             "The outgoing native image survived the fade.");
         presenter.Show(null, TimeSpan.FromMilliseconds(250));
         if (placeholder.Visibility != Visibility.Visible || (animate && image.Source is null))

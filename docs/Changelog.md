@@ -1,3 +1,9 @@
+## 2026-12-03 修正首次导入与封面过渡
+
+- `AppViewModel`、`FolderViewModel` 在空曲库导入首批歌曲后立即加载目录，扫描结束时统一更新剩余歌曲。
+- `DesktopLyricsWindow`、`CoverPresentationService` 在任务栏重新显示时使用属于当前歌曲的封面，封面尚未就绪时显示音符。
+- `CoverFadeTransition`、`FadingCoverPresenter` 平滑过渡封面色彩和透明区域，避免不透明封面切换时露出背景。系统关闭动画或封面控件尚未获得尺寸时直接换图，省去动画资源。
+
 ## 2026-12-03 完善空曲库提示和报告、封面切换
 
 - `EmptyLibraryControl` 由音乐库和文件夹浏览共用，支持点击添加或拖入文件夹。库中有歌时保留空目录及筛选结果的浏览界面。
