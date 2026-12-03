@@ -51,6 +51,9 @@
                 <Thickness x:Key="BreadcrumbBarChevronPadding">2,4,2,0</Thickness>
             </BreadcrumbBar.Resources>
         </BreadcrumbBar>
+        <ProgressBar x:Name="ReportLoadingIndicator" Margin="16,0" VerticalAlignment="Bottom" IsHitTestVisible="False"
+                     IsIndeterminate="{x:Bind ViewModel.IsLoading, Mode=OneWay}"
+                     Visibility="{x:Bind ViewModel.LoadingVisibility, Mode=OneWay}" />
 
         <ScrollViewer x:Name="ReportScroll" Grid.Row="1" Padding="16,0" HorizontalScrollMode="Disabled">
             <StackPanel Padding="0,0,0,20" Spacing="8">
@@ -75,13 +78,12 @@
                             IsEnabled="{x:Bind ViewModel.CanPreview, Mode=OneWay}" Click="Export_Click" />
                 </StackPanel>
 
-                <ProgressBar IsIndeterminate="{x:Bind ViewModel.IsLoading, Mode=OneWay}" Visibility="{x:Bind ViewModel.LoadingVisibility, Mode=OneWay}" />
-                <StackPanel Visibility="{x:Bind ViewModel.StatusVisibility, Mode=OneWay}" Spacing="8">
+                <StackPanel x:Name="ReportStatus" Visibility="{x:Bind ViewModel.StatusVisibility, Mode=OneWay}" Spacing="8">
                     <TextBlock Text="{x:Bind ViewModel.StatusText, Mode=OneWay}" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite" />
                     <Button x:Uid="ListeningReportGoRecent" Visibility="{x:Bind ViewModel.RecentVisibility, Mode=OneWay}" Command="{x:Bind ViewModel.OpenRecentCommand}" />
                 </StackPanel>
 
-                <StackPanel Visibility="{x:Bind ViewModel.ReportVisibility, Mode=OneWay}" Spacing="8">
+                <StackPanel x:Name="ReportCards" Visibility="{x:Bind ViewModel.ReportVisibility, Mode=OneWay}" Spacing="8">
                     <Border x:Name="SummaryCard" Style="{StaticResource ReportSectionStyle}">
                         <StackPanel Spacing="6">
                             <TextBlock Text="{x:Bind ViewModel.Presentation.Heading, Mode=OneWay}"

@@ -471,6 +471,7 @@ namespace WinUIMusicPlayer.DesktopLyrics
                     _taskbarSongInfoPointerOver = false;
                     UpdateTaskbarMediaControls();
                     SetTaskbarCoverHover(false);
+                    TaskbarCoverFade.Enable = false;
                     SetTaskbarSpectrumTimerRunning(false);
                     DismissTaskbarOutputFlyout();
                     WindowHelper.ShowWindow(_hwnd, WindowHelper.SW_HIDE);
@@ -485,7 +486,7 @@ namespace WinUIMusicPlayer.DesktopLyrics
             _renderer?.SetSuspended(false);
             if (_mode == DesktopLyricsMode.Taskbar)
             {
-                UpdateTaskbarMediaControls();
+                UpdateTaskbarMedia();
                 SetTaskbarSpectrumTimerRunning(true);
                 WindowHelper.ShowWindow(_hwnd, WindowHelper.SW_SHOWNOACTIVATE);
             }
@@ -741,7 +742,7 @@ namespace WinUIMusicPlayer.DesktopLyrics
             Music? music = AppViewModel.DisplayedPlaybackMusic;
             Visibility musicVisibility = music is null ? Visibility.Collapsed : Visibility.Visible;
             TaskbarCoverButtonHost.Visibility = musicVisibility;
-            TaskbarCoverFade.Enable = music is not null;
+            TaskbarCoverFade.Enable = _isOverlayVisible && music is not null;
             TaskbarSongInfoPanel.IsTabStop = music is not null;
             UpdateTaskbarMediaControls();
             if (music is null)

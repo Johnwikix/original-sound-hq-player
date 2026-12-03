@@ -250,7 +250,7 @@ internal sealed partial class RegressionApplication : Application, IXamlMetadata
             carousel.AutoShuffle = false; // 手动导航断言需要确定时序，自动轮播单独验证。
             if (Environment.GetCommandLineArgs().Contains("--cover-refresh"))
             {
-                await CheckRefreshArtworkAsync(page, home, carousel);
+                await CheckRefreshArtworkAsync(window, page, home, carousel);
                 File.WriteAllText(_resultPath, string.Join(Environment.NewLine, _results));
                 return;
             }

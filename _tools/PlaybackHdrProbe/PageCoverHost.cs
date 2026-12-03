@@ -38,7 +38,12 @@ namespace WinUIMusicPlayer.Utils
 {
     internal static partial class ToolUtils
     {
-        internal static string FindRawCachePath(string hash) => hash;
+        internal static int RawCoverLookups { get; private set; }
+        internal static string FindRawCachePath(string hash)
+        {
+            RawCoverLookups++;
+            return hash;
+        }
     }
 }
 

@@ -83,7 +83,7 @@ public sealed partial class ListeningReportViewModel : ObservableObject
         get => _period.IsMonthly ? 1 : 0;
         set
         {
-            if (!_settingPeriod && _active && !IsPreview && value is (0 or 1) && value != ModeIndex)
+            if (!_settingPeriod && CanRefresh() && value is (0 or 1) && value != ModeIndex)
                 Select(value == 0 ? _annual : _monthly);
         }
     }
@@ -93,7 +93,7 @@ public sealed partial class ListeningReportViewModel : ObservableObject
         get => _period.Year;
         set
         {
-            if (!_settingPeriod && _active && !IsPreview && value >= MinimumYear && value <= MaximumYear)
+            if (!_settingPeriod && CanRefresh() && value >= MinimumYear && value <= MaximumYear)
                 Select(new((int)value, _period.Month));
         }
     }
@@ -103,7 +103,7 @@ public sealed partial class ListeningReportViewModel : ObservableObject
         get => _period.Month;
         set
         {
-            if (!_settingPeriod && _active && !IsPreview && _period.IsMonthly && value >= MinimumMonth && value <= MaximumMonth)
+            if (!_settingPeriod && CanRefresh() && _period.IsMonthly && value >= MinimumMonth && value <= MaximumMonth)
                 Select(new(_period.Year, (int)value));
         }
     }
@@ -115,8 +115,9 @@ public sealed partial class ListeningReportViewModel : ObservableObject
     public Visibility MonthVisibility => Visible(_period.IsMonthly);
     public Visibility ReportVisibility => Visible(Presentation is not null);
     public Visibility StatusVisibility => Visible(StatusText.Length > 0);
-    public Visibility RecentVisibility => Visible(_snapshot is { PlayCount: 0 } && _latestRecord.HasValue);
-    public Visibility LoadingVisibility => Visible(IsLoading && Presentation is null && StatusText.Length == 0);
+    private bool HasRecentPeriod => _snapshot is { PlayCount: 0 } && _latestRecord.HasValue;
+    public Visibility RecentVisibility => Visible(HasRecentPeriod);
+    public Visibility LoadingVisibility => Visible(IsLoading);
     public bool IsPreview => _preview is not null;
     public bool CanPreview => _active && !_stopping && !IsLoading && !IsPreview && !IsSaving && _snapshot is { PlayCount: > 0 };
     public bool CanSelectShader => IsPreview && !_stopping && !IsSaving;
@@ -137,12 +138,12 @@ public sealed partial class ListeningReportViewModel : ObservableObject
     }
 
     [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(ReportVisibility))]
     public partial ListeningReportPresentation? Presentation { get; private set; }
 
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(LoadingVisibility))]
     public partial bool IsLoading { get; private set; }
-
 
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(IsPreviewBusy))]
@@ -153,6 +154,7 @@ public sealed partial class ListeningReportViewModel : ObservableObject
     public partial bool IsPreparingPreview { get; private set; }
 
     [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(StatusVisibility))]
     public partial string StatusText { get; private set; } = "";
 
     [ObservableProperty]
@@ -201,8 +203,6 @@ public sealed partial class ListeningReportViewModel : ObservableObject
         _snapshot = null;
         Presentation = null;
         StatusText = "";
-        OnPropertyChanged(nameof(ReportVisibility));
-        OnPropertyChanged(nameof(StatusVisibility));
         OnPropertyChanged(nameof(RecentVisibility));
         NotifyCommands();
     }
@@ -213,6 +213,7 @@ public sealed partial class ListeningReportViewModel : ObservableObject
         _loadCancellation?.Cancel();
         CancelPreviewWork();
         SaveCommand.Cancel();
+        NotifyCommands();
         try
         {
             // 软件绘制的回读与 WIC 编码有不可中断的原生步骤，先等待在途保存退出。
@@ -275,6 +276,7 @@ public sealed partial class ListeningReportViewModel : ObservableObject
     [RelayCommand(CanExecute = nameof(CanRefresh))]
     private void Refresh()
     {
+        if (!CanRefresh()) return;
         UpdateClock();
         ApplySelection(ClampPeriod(_period));
         RequestLoad();
@@ -285,21 +287,23 @@ public sealed partial class ListeningReportViewModel : ObservableObject
     [RelayCommand(CanExecute = nameof(CanOpenRecent))]
     private void OpenRecent()
     {
-        if (_latestRecord is { } latest)
+        if (CanOpenRecent() && _latestRecord is { } latest)
             Select(new(latest.Year, _period.IsMonthly ? latest.Month : 0));
     }
 
-    private bool CanOpenRecent() => _active && !IsPreview && !IsLoading && _snapshot is { PlayCount: 0 } && _latestRecord.HasValue;
+    private bool CanOpenRecent() => CanRefresh() && !IsLoading && HasRecentPeriod;
 
     private void RequestLoad()
     {
+        if (!CanRefresh()) return;
         _requestVersion++;
         _loadCancellation?.Cancel();
-        if (_active && !_stopping && _loadTask.IsCompleted) _loadTask = LoadAsync();
+        if (_loadTask.IsCompleted) _loadTask = LoadAsync();
     }
 
     private async Task LoadAsync()
     {
+        // Keep the last committed result on screen while the replacement is being read.
         IsLoading = true;
         NotifyCommands();
 
@@ -319,7 +323,7 @@ public sealed partial class ListeningReportViewModel : ObservableObject
                     _latestRecord = report.LatestRecord;
                     ApplySelection(_period);
                     Presentation = report.PlayCount > 0 ? new(report, CultureInfo.CurrentUICulture) : null;
-                    StatusText = report.PlayCount > 0 ? "" : GetString("ListeningReportEmpty");
+                    StatusText = Presentation is null ? GetString("ListeningReportEmpty") : "";
                     break;
                 }
                 catch (OperationCanceledException) when (cancellation.IsCancellationRequested) { }
@@ -338,8 +342,6 @@ public sealed partial class ListeningReportViewModel : ObservableObject
         finally
         {
             IsLoading = false;
-            OnPropertyChanged(nameof(ReportVisibility));
-            OnPropertyChanged(nameof(StatusVisibility));
             OnPropertyChanged(nameof(RecentVisibility));
             NotifyCommands();
         }

@@ -116,6 +116,73 @@ internal sealed partial class RegressionApp : Application, IXamlMetadataProvider
     {
         UnhandledException += (_, args) => File.WriteAllText(Path.Combine(AppContext.BaseDirectory, "unhandled.txt"), args.Exception.ToString());
     }
+    private async Task CheckEmptyLibraryAsync(Frame frame, AppViewModel app, MusicDatabaseService db, FolderViewModel vm)
+    {
+        frame.Navigate(typeof(Page));
+        app.State.Browse.SourceFilterId = -1;
+        db.Roots = [];
+        app.State.Library.Replace([]);
+        var pending = db.Pending = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        frame.Navigate(typeof(FolderBrowsePage));
+        await Wait(() => frame.Content is FolderBrowsePage { IsLoaded: true } && vm.IsLoading);
+        var page = (FolderBrowsePage)frame.Content;
+        var empty = (EmptyLibraryControl)page.FindName("EmptyLibraryGrid");
+        var columns = (Grid)page.FindName("BrowserColumns");
+        app.NotifySongsSourceChanged();
+        Check(empty.Visibility == Visibility.Collapsed, "Pending folder reads suppress the library prompt");
+        db.Pending = null;
+        pending.SetResult([]);
+        await Wait(() => !vm.IsBusy && empty.Visibility == Visibility.Visible);
+        var add = (Button)empty.FindName("AddFolderButton");
+        page.UpdateLayout();
+        Check(columns.Visibility == Visibility.Collapsed && add.ActualWidth > 0 && add.IsEnabled
+            && empty.Content is Grid { AllowDrop: true },
+            "An empty library replaces the split browser with a visible add-folder button and drop target");
+        var browse = vm.MusicBrowseViewModel;
+        int requests = browse.AddFolderRequests;
+        ((IInvokeProvider)new ButtonAutomationPeer(add)).Invoke();
+        await Wait(() => browse.AddFolderRequests > requests);
+        Check(browse.AddFolderRequests == requests + 1, "Invoking the native add button reaches the shared add-folder command once");
+
+        const string path = @"D:\Library";
+        db.Roots = [new() { Path = path, Name = "Library" }];
+        app.NotifySongsSourceChanged();
+        await Wait(() => vm.Roots.Count == 1 && !vm.IsBusy);
+        Check(empty.Visibility == Visibility.Visible, "A registered scan root without songs still shows the empty library");
+        app.State.Library.Replace([new() { FolderPath = path + @"\Album", Title = "First track" }]);
+        app.NotifySongsSourceChanged();
+        await Wait(() => vm.Roots[0].HasChildren && !vm.IsBusy && columns.Visibility == Visibility.Visible);
+        Check(empty.Visibility == Visibility.Collapsed && vm.IsEmpty && FindText(columns, vm.EmptyTitle) is not null,
+            "The first track restores the browser and its selected parent folder's own empty message");
+        var tree = (ListView)page.FindName("FolderTree");
+        var root = vm.Roots[0];
+        vm.ExpandFolder(root);
+        var album = root.Children[0];
+        await Wait(() => tree.ContainerFromItem(album) is ListViewItem);
+        SelectNativeRow(tree, album);
+        await Wait(() => vm.HasSongs);
+        Check(((MusicGroupDetailControl)page.FindName("DetailView")).Visibility == Visibility.Visible,
+            "Selecting the album after the first import displays its songs");
+        app.State.Browse.SourceFilterId = -2;
+        await Wait(() => vm.Roots.Count == 0 && !vm.IsBusy);
+        Check(columns.Visibility == Visibility.Visible && empty.Visibility == Visibility.Collapsed,
+            "A filter with no folders keeps the browser accessible when the library has songs");
+
+        app.State.Browse.SourceFilterId = -1;
+        app.State.Library.Replace([]);
+        app.NotifySongsSourceChanged();
+        await Wait(() => vm.Roots.Count == 1 && !vm.Roots[0].HasChildren && !vm.IsBusy && empty.Visibility == Visibility.Visible);
+        Check(columns.Visibility == Visibility.Collapsed, "Removing the final track restores the full-page prompt");
+        db.Fail = true;
+        await vm.RetryCommand.ExecuteAsync(null);
+        Check(vm.Error.Length > 0 && columns.Visibility == Visibility.Visible && empty.Visibility == Visibility.Collapsed,
+            "A failed folder read exposes the retry UI in an empty library");
+        db.Fail = false;
+        await vm.RetryCommand.ExecuteAsync(null);
+        await Wait(() => !vm.IsBusy);
+        Check(vm.Error.Length == 0 && empty.Visibility == Visibility.Visible, "Successful retry restores the empty library");
+    }
+
     private async Task CheckCachedNavigationAsync(Frame frame, FolderViewModel vm, LibraryProjectionService projection, MusicDatabaseService db)
     {
         frame.Navigate(typeof(FolderBrowsePage));
@@ -180,6 +247,14 @@ internal sealed partial class RegressionApp : Application, IXamlMetadataProvider
             var frame = new Frame { CacheSize = 4, RequestedTheme = ElementTheme.Dark, Background = new SolidColorBrush(Windows.UI.Color.FromArgb(255, 32, 32, 32)) };
             _window.Content = frame;
             _window.AppWindow.Resize(new(1320, 900));
+            if (Environment.GetCommandLineArgs().Contains("--empty-library"))
+            {
+                _window.AppWindow.Move(new(-20000, -20000));
+                _window.AppWindow.Show(false);
+                await CheckEmptyLibraryAsync(frame, app, db, vm);
+                File.WriteAllLines(Path.Combine(AppContext.BaseDirectory, "result.txt"), _results);
+                return;
+            }
             if (Environment.GetCommandLineArgs().Contains("--startup-motion"))
             {
                 _window.AppWindow.Move(new(-20000, -20000));
@@ -323,6 +398,7 @@ internal sealed partial class RegressionApp : Application, IXamlMetadataProvider
             sourceMenu.Hide();
             await CheckSiblingSelectionAsync(frame, app, db, vm, projection);
             await CheckDeepTreeRenderAsync(frame, app, db, vm, projection);
+            await CheckEmptyLibraryAsync(frame, app, db, vm);
             await vm.StopAsync();
             var slowDb = new MusicDatabaseService { Pending = new() };
             var slow = new FolderViewModel(new(), app, slowDb, projection, NullLogger<FolderViewModel>.Instance);

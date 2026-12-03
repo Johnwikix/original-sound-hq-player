@@ -13,6 +13,7 @@
     xmlns:local="using:WinUIMusicPlayer.View"
     xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
     xmlns:model="using:WinUIMusicPlayer.Model"
+    xmlns:viewControls="using:WinUIMusicPlayer.View.Controls"
     IsTabStop="True"
     TabIndex="0"
     mc:Ignorable="d">
@@ -148,112 +149,9 @@
                     </controls:SwitchPresenter>
 
                     <!--  空音乐库占位：整个库无任何歌曲时覆盖内容区，顶栏标签保留  -->
-                    <Grid
+                    <viewControls:EmptyLibraryControl
                         x:Name="EmptyLibraryGrid"
-                        AllowDrop="True"
-                        Background="Transparent"
-                        DragLeave="EmptyLibraryGrid_DragLeave"
-                        DragOver="EmptyLibraryGrid_DragOver"
-                        Drop="EmptyLibraryGrid_Drop"
-                        Unloaded="EmptyLibraryGrid_Unloaded"
-                        Visibility="{x:Bind local:MusicBrowsePage.GetEmptyVisibility(ViewModel.AppViewModel.LibraryEmptyVisibility, ViewModel.SelectedPageTag, ViewModel.AppViewModel.FavoriteSongs.Count), Mode=OneWay}">
-                        <StackPanel
-                            MaxWidth="520"
-                            HorizontalAlignment="Center"
-                            VerticalAlignment="Center">
-                            <Border
-                                Width="96"
-                                Height="96"
-                                HorizontalAlignment="Center"
-                                Background="{ThemeResource SubtleFillColorSecondaryBrush}"
-                                CornerRadius="28">
-                                <FontIcon
-                                    FontSize="44"
-                                    Foreground="{ThemeResource AccentTextFillColorPrimaryBrush}"
-                                    Glyph="&#xE8D6;" />
-                            </Border>
-                            <TextBlock
-                                x:Uid="MusicBrowseEmptyTitle"
-                                Margin="0,24,0,0"
-                                HorizontalAlignment="Center"
-                                FontSize="28"
-                                FontWeight="SemiBold"
-                                TextAlignment="Center" />
-                            <TextBlock
-                                x:Uid="MusicBrowseEmptySubtitle"
-                                Margin="0,8,0,0"
-                                HorizontalAlignment="Center"
-                                FontSize="14"
-                                Foreground="{ThemeResource TextFillColorSecondaryBrush}"
-                                TextAlignment="Center"
-                                TextWrapping="Wrap" />
-                            <Button
-                                Margin="0,32,0,0"
-                                HorizontalAlignment="Center"
-                                Command="{x:Bind ViewModel.EmptyAddFolderCommand}"
-                                Style="{StaticResource FluentAccentButtonStyle}">
-                                <StackPanel Orientation="Horizontal">
-                                    <FontIcon Glyph="&#xE8B7;" />
-                                    <TextBlock
-                                        x:Uid="AddFolder"
-                                        Margin="8,0,0,0"
-                                        VerticalAlignment="Center" />
-                                </StackPanel>
-                            </Button>
-                            <StackPanel
-                                Margin="0,20,0,0"
-                                HorizontalAlignment="Center"
-                                Opacity="0.6"
-                                Orientation="Horizontal">
-                                <FontIcon
-                                    VerticalAlignment="Center"
-                                    FontSize="12"
-                                    Foreground="{ThemeResource TextFillColorSecondaryBrush}"
-                                    Glyph="&#xE8B7;" />
-                                <TextBlock
-                                    x:Uid="AddFolderPageDragHint"
-                                    Margin="6,0,0,0"
-                                    VerticalAlignment="Center"
-                                    FontSize="12"
-                                    Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
-                            </StackPanel>
-                        </StackPanel>
-                        <!--  拖放反馈层（置于最上层，不拦截拖放事件）  -->
-                        <Grid
-                            x:Name="DropOverlay"
-                            Margin="12"
-                            IsHitTestVisible="False"
-                            Visibility="Collapsed">
-                            <Border
-                                Background="{ThemeResource AccentFillColorSecondaryBrush}"
-                                CornerRadius="12"
-                                Opacity="0.35" />
-                            <Rectangle
-                                Margin="2"
-                                RadiusX="10"
-                                RadiusY="10"
-                                Stroke="{ThemeResource AccentTextFillColorPrimaryBrush}"
-                                StrokeDashArray="4,4"
-                                StrokeThickness="2" />
-                            <StackPanel
-                                HorizontalAlignment="Center"
-                                VerticalAlignment="Center"
-                                Orientation="Horizontal">
-                                <FontIcon
-                                    VerticalAlignment="Center"
-                                    FontSize="16"
-                                    Foreground="{ThemeResource AccentTextFillColorPrimaryBrush}"
-                                    Glyph="&#xE8B7;" />
-                                <TextBlock
-                                    x:Uid="AddFolderPageDropOverlayText"
-                                    Margin="8,0,0,0"
-                                    VerticalAlignment="Center"
-                                    FontSize="16"
-                                    FontWeight="SemiBold"
-                                    Foreground="{ThemeResource AccentTextFillColorPrimaryBrush}" />
-                            </StackPanel>
-                        </Grid>
-                    </Grid>
+                        Visibility="{x:Bind local:MusicBrowsePage.GetEmptyVisibility(ViewModel.AppViewModel.LibraryEmptyVisibility, ViewModel.SelectedPageTag, ViewModel.AppViewModel.FavoriteSongs.Count), Mode=OneWay}" />
                 </Grid>
             </Grid>
         </ContentControl>

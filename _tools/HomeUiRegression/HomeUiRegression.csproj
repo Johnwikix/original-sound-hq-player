@@ -26,7 +26,7 @@
     <Page Include="../../View/Controls/MusicListRowControl.xaml" Link="View/Controls/MusicListRowControl.xaml" />
     <Page Include="../../View/Controls/TrackBadges.xaml" Link="View/Controls/TrackBadges.xaml" />
     <Compile Include="../../View/Controls/TrackBadges.xaml.cs;../../Utils/SourceAudioFormat.cs;../../Utils/WaveSourceFormat.cs" />
-    <PackageReference Include="Microsoft.WindowsAppSDK" Version="2.5.1" />
+    <PackageReference Include="Microsoft.WindowsAppSDK" Version="2.7.0" />
     <PackageReference Include="Microsoft.Windows.CsWinRT" Version="2.3.2-prerelease.261026.1-nogcpressure" />
     <PackageReference Include="CommunityToolkit.Mvvm" Version="8.4.2" />
     <PackageReference Include="CommunityToolkit.WinUI.Extensions" Version="8.2.251219" />
@@ -63,6 +63,7 @@
     <PackageReference Include="ZLinq" Version="1.5.6" />
     <Page Include="../../Style/BtnStyle.xaml" Link="Style/BtnStyle.xaml" />
     <Compile Include="../../View/Controls/StoreCarouselImageMotion.cs" />
+    <Compile Include="../../Helper/CoverFadeTransition.cs;../../Helper/FadingCoverPresenter.cs" />
     <Page Include="../../View/HomePage.xaml" Link="View/HomePage.xaml" />
     <Page Include="../../View/Controls/FeaturedCarousel.xaml" Link="View/Controls/FeaturedCarousel.xaml" />
     <Page Include="../../View/Controls/HomeHeroCard.xaml" Link="View/Controls/HomeHeroCard.xaml" />

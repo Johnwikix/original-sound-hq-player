@@ -158,24 +158,65 @@ internal static class ListeningReportChecks
         check(Math.Abs(artistSection.ActualWidth - songSection.ActualWidth) < 1 &&
             Math.Abs(artistSection.TransformToVisual(songSection).TransformPoint(default).Y - songSection.ActualHeight - 8) < 1,
             "narrow rankings stack at full width with the same compact spacing");
+        var lastAnnual = vm.Presentation;
+        double currentYear = vm.SelectedYear;
+        var reportCards = (StackPanel)page.FindName("ReportCards");
+        var loadingIndicator = (ProgressBar)page.FindName("ReportLoadingIndicator");
+        var summaryTop = summary.TransformToVisual(page).TransformPoint(default).Y;
+        // Hold the fixture database long enough to sample a refresh and force a recoverable read failure.
+        using (var blocker = new SQLiteConnection(db.DatabasePath))
+        {
+            blocker.Execute("BEGIN EXCLUSIVE");
+            vm.SelectedYear = previousYear;
+            page.UpdateLayout();
+            check(vm.IsLoading && ReferenceEquals(vm.Presentation, lastAnnual) && !vm.CanPreview &&
+                reportCards.Visibility == Visibility.Visible &&
+                loadingIndicator is { Visibility: Visibility.Visible, IsIndeterminate: true, IsHitTestVisible: false } &&
+                Math.Abs(summary.TransformToVisual(page).TransformPoint(default).Y - summaryTop) < .5,
+                "switching years keeps the old cards in place with non-blocking progress and disabled export");
+            await UntilAsync(() => !vm.IsLoading);
+            check(vm.Presentation is null && reportCards.Visibility == Visibility.Collapsed &&
+                loadingIndicator.Visibility == Visibility.Collapsed &&
+                vm.StatusText == ToolUtils.GetString("ListeningReportLoadFailed") && !vm.CanPreview,
+                "a failed refresh replaces the old report with its error state");
+            blocker.Execute("ROLLBACK");
+        }
+        vm.RefreshCommand.Execute(null);
+        await UntilAsync(() => !vm.IsLoading && vm.Presentation?.PosterSongs == "Older retained track");
+        check(vm.StatusText.Length == 0 && vm.CanPreview && loadingIndicator.Visibility == Visibility.Collapsed,
+            "retry replaces the error with the selected year's report and enables export");
+        vm.SelectedYear = currentYear;
+        await UntilAsync(() => !vm.IsLoading && vm.Presentation?.PlayCount == "2");
         var radio = Find<RadioButtons>(page) ?? throw new InvalidOperationException("Period control missing.");
         var annualPresentation = vm.Presentation;
         radio.SelectedIndex = 1;
         check(annualPresentation is not null && ReferenceEquals(vm.Presentation, annualPresentation)
-            && vm.ReportVisibility == Visibility.Visible && vm.LoadingVisibility == Visibility.Collapsed && !vm.CanPreview,
-            "annual report stays visible while the monthly query is pending");
+            && reportCards.Visibility == Visibility.Visible && loadingIndicator.Visibility == Visibility.Visible && !vm.CanPreview,
+            "annual report stays visible with progress while the monthly query is pending");
         await UntilAsync(() => !vm.IsLoading && vm.Presentation?.Weekdays.Length == 7);
         check(vm.ModeIndex == 1 && vm.Presentation!.PlayCount == "2", "compiled natural-month selection updates counts");
         var monthlyPresentation = vm.Presentation;
-        vm.SelectedYear = previousYear;
-        vm.SelectedMonth = 1;
-        vm.SelectedMonth = 12;
-        check(vm.IsLoading && ReferenceEquals(vm.Presentation, monthlyPresentation)
-            && vm.StatusVisibility == Visibility.Collapsed && vm.LoadingVisibility == Visibility.Collapsed && !vm.CanPreview,
-            "rapid year and month changes keep the displayed report in place and disable export");
-        await UntilAsync(() => !vm.IsLoading && vm.SelectedMonth == 12 && vm.StatusText.Length > 0);
+        using (var blocker = new SQLiteConnection(db.DatabasePath))
+        {
+            blocker.Execute("BEGIN EXCLUSIVE");
+            vm.SelectedYear = previousYear;
+            vm.SelectedMonth = 1;
+            vm.SelectedMonth = 12;
+            check(vm.IsLoading && ReferenceEquals(vm.Presentation, monthlyPresentation)
+                && vm.StatusVisibility == Visibility.Collapsed && loadingIndicator.Visibility == Visibility.Visible && !vm.CanPreview,
+                "rapid year and month changes keep the displayed report in place with progress and disabled export");
+            blocker.Execute("ROLLBACK");
+        }
+        string emptyMessage = ToolUtils.GetString("ListeningReportEmpty");
+        await UntilAsync(() => !vm.IsLoading && vm.SelectedMonth == 12 && vm.StatusText == emptyMessage);
         check(vm.Presentation is null && !vm.CanPreview && vm.OpenRecentCommand.CanExecute(null),
             "fast period switching shows the latest empty period and offers recovery");
+        vm.RefreshCommand.Execute(null);
+        vm.OpenRecentCommand.Execute(null);
+        check(vm.IsLoading && vm.StatusText == emptyMessage && vm.SelectedYear == previousYear && vm.SelectedMonth == 12
+            && loadingIndicator.Visibility == Visibility.Visible && !vm.OpenRecentCommand.CanExecute(null),
+            "refresh keeps the empty message visible and defers its recovery command until the query finishes");
+        await UntilAsync(() => !vm.IsLoading && vm.OpenRecentCommand.CanExecute(null));
         Invoke(FindButton(page, "View latest period with records")!);
         await UntilAsync(() => !vm.IsLoading && vm.Presentation?.PlayCount == "2");
 

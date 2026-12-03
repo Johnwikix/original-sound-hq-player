@@ -2,7 +2,6 @@
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Media;
-using Microsoft.UI.Xaml.Media.Animation;
 using Microsoft.UI.Xaml.Media.Imaging;
 using Microsoft.Xaml.Interactivity;
 using System;
@@ -20,15 +19,11 @@ namespace WinUIMusicPlayer.Behaviors
 {
     public class FadeImageBehavior : Behavior<Image>
     {
-        private static ILogger<FadeImageBehavior> _logger = WinUIMusicPlayer.App.GetLogger<FadeImageBehavior>();
+        private static readonly ILogger<FadeImageBehavior> _logger = WinUIMusicPlayer.App.GetLogger<FadeImageBehavior>();
 
-        private Storyboard _currentTransitionStoryboard;
-        private Image _tempOverlayImage;
-        private CancellationTokenSource _cts;
+        private FadingCoverPresenter? _presenter;
+        private CancellationTokenSource? _cts;
         private readonly CoverLoadState _loadState = new();
-
-        // 首页由 CoverLoadQueue 提供指定尺寸的图片和边缘色，Behavior 只负责展示。
-        internal bool UsesLoadedSource { get; init; }
 
         public void Invalidate()
         {
@@ -61,24 +56,10 @@ namespace WinUIMusicPlayer.Behaviors
         {
             if (d is not FadeImageBehavior behavior) return;
 
-            if (!(bool)e.NewValue)
-            {
-                behavior._cts?.Cancel();
-                behavior._cts?.Dispose();
-                behavior._cts = null;
-                behavior.Invalidate();
-                behavior.StopAndCleanup();
-                if (behavior.AssociatedObject != null)
-                    behavior.SetSource(null);
-            }
+            if ((bool)e.NewValue)
+                _ = behavior.UpdateSourceAsync();
             else
-            {
-                behavior.Invalidate();
-                if (behavior.AssociatedObject != null)
-                {
-                    _ = behavior.UpdateSourceAsync();
-                }
-            }
+                behavior.ClearPresentation();
         }
 
         public string? ImageHash
@@ -109,18 +90,18 @@ namespace WinUIMusicPlayer.Behaviors
 
         private async Task UpdateSourceAsync()
         {
-            if (UsesLoadedSource || !Enable || AssociatedObject is not { IsLoaded: true } image) return;
+            if (!Enable || AssociatedObject is not { IsLoaded: true } image) return;
             _cts?.Cancel();
-            _cts?.Dispose();
             _cts = null;
             string? hash = ImageHash;
             bool isDark = image.ActualTheme == ElementTheme.Dark;
             if (!_loadState.Begin(hash, isDark, out int version)) return;
-            _cts = new CancellationTokenSource();
-            var token = _cts.Token;
+            using var request = new CancellationTokenSource();
+            _cts = request;
+            var token = request.Token;
+            ImageSource? source = null;
             try
             {
-                ImageSource? source = null;
                 try
                 {
                     if (hash is { Length: > 0 })
@@ -147,42 +128,28 @@ namespace WinUIMusicPlayer.Behaviors
 
                 // 无封面或缓存缺失时回退主题默认封面，保证切歌时背景正确切换
                 bool usesDefault = source is null;
-                try
-                {
-                    token.ThrowIfCancellationRequested();
-                    if (usesDefault && UseDefaultCover)
-                        source = await LoadDefaultCoverAsync(isDark, token);
+                token.ThrowIfCancellationRequested();
+                if (usesDefault && UseDefaultCover)
+                    source = await LoadDefaultCoverAsync(isDark, token);
+                if (token.IsCancellationRequested || !_loadState.IsCurrent(version) ||
+                    !Enable || !ReferenceEquals(AssociatedObject, image) || !image.IsLoaded) return;
 
-                    if (!token.IsCancellationRequested && _loadState.IsCurrent(version))
-                    {
-                        bool hasSource = source is not null;
-                        PresentSource(source, _loadState.CanAnimateTo(usesDefault) && (hasSource || !UseDefaultCover));
-                        if (IsSourceOwned(source))
-                            source = null;
-                        if (hasSource && source is null) _loadState.Commit(version, hash, usesDefault, isDark);
-                        else _loadState.Reset();
-                    }
-                    else
-                    {
-                        // SoftwareBitmapSource owns a native bitmap. A canceled or
-                        // superseded request must release it instead of waiting for
-                        // the next image assignment or GC finalization.
-                        DisposeImageSource(source);
-                        source = null;
-                    }
-                }
-                catch (OperationCanceledException)
-                {
-                    throw;
-                }
-                finally
-                {
-                    if (!IsSourceOwned(source))
-                        DisposeImageSource(source);
-                }
+                var duration = _loadState.CanAnimateTo(usesDefault) && Duration.HasTimeSpan && (source is not null || !UseDefaultCover)
+                    ? Duration.TimeSpan : TimeSpan.Zero;
+                _presenter ??= new FadingCoverPresenter(image);
+                _presenter.Show(source, duration);
+                ImageVisibility = source is null ? Visibility.Visible : Visibility.Collapsed;
+                if (source is null) _loadState.Reset();
+                else _loadState.Commit(version, hash, usesDefault, isDark);
+                source = null;
             }
-            catch (OperationCanceledException) { }
+            catch (OperationCanceledException) when (token.IsCancellationRequested) { }
             catch (Exception ex) { _logger.LogError(ex, "封面切换失败"); }
+            finally
+            {
+                if (ReferenceEquals(_cts, request)) _cts = null;
+                if (!ReferenceEquals(source, image.Source)) (source as IDisposable)?.Dispose();
+            }
         }
 
         private async Task<ImageSource?> LoadDefaultCoverAsync(bool isDark, CancellationToken token)
@@ -238,7 +205,7 @@ namespace WinUIMusicPlayer.Behaviors
                 source = null;
                 return result;
             }
-            catch (OperationCanceledException) { return null; }
+            catch (OperationCanceledException) { throw; }
             catch { return null; }
             finally
             {
@@ -251,7 +218,7 @@ namespace WinUIMusicPlayer.Behaviors
         protected override void OnAttached()
         {
             base.OnAttached();
-            if (!UsesLoadedSource && AssociatedObject != null)
+            if (AssociatedObject != null)
             {
                 AssociatedObject.Unloaded += OnUnloaded;
                 AssociatedObject.Loaded += OnLoaded;
@@ -259,7 +226,7 @@ namespace WinUIMusicPlayer.Behaviors
                 if (Enable)
                     _ = UpdateSourceAsync();
                 else
-                    SetSource(null);
+                    ClearPresentation();
             }
         }
 
@@ -269,162 +236,37 @@ namespace WinUIMusicPlayer.Behaviors
 
         protected override void OnDetaching()
         {
-            if (UsesLoadedSource)
-            {
-                // 保留当前封面给宿主，淡出层始终由 Behavior 释放。
-                StopAndCleanup();
-                base.OnDetaching();
-                return;
-            }
             if (AssociatedObject != null)
             {
                 AssociatedObject.Unloaded -= OnUnloaded;
                 AssociatedObject.Loaded -= OnLoaded;
                 AssociatedObject.ActualThemeChanged -= OnActualThemeChanged;
             }
-            _cts?.Cancel();
-            _cts?.Dispose();
-            _cts = null;
-            Invalidate();
-            StopAndCleanup();
-            SetSource(null);
+            ClearPresentation();
             base.OnDetaching();
         }
 
         private void OnUnloaded(object sender, RoutedEventArgs e)
         {
+            // WinUI can deliver the old Unloaded after the same element has rejoined the tree.
+            if (AssociatedObject is not { } image || !ReferenceEquals(sender, image)) return;
+            if (image.IsLoaded && image.DispatcherQueue.TryEnqueue(ClearIfUnloaded)) return;
+            ClearPresentation();
+        }
+
+        private void ClearIfUnloaded()
+        {
+            if (AssociatedObject is { IsLoaded: false }) ClearPresentation();
+        }
+
+        private void ClearPresentation()
+        {
             _cts?.Cancel();
-            _cts?.Dispose();
             _cts = null;
             Invalidate();
-            StopAndCleanup();
+            _presenter?.Dispose();
+            _presenter = null;
+            ImageVisibility = Visibility.Visible;
         }
-
-        /// <summary>接管已解码的封面；淡出结束或被新图打断时释放旧图。</summary>
-        internal void PresentSource(ImageSource? source, bool animate)
-        {
-            if (animate)
-                TransitionToNewSource(source);
-            else
-            {
-                StopAndCleanup();
-                SetSource(source);
-            }
-        }
-
-        private void SetSource(ImageSource? source)
-        {
-            if (AssociatedObject == null) return;
-            var previous = AssociatedObject.Source;
-            if (ReferenceEquals(previous, source))
-            {
-                ImageVisibility = source != null ? Visibility.Collapsed : Visibility.Visible;
-                return;
-            }
-
-            AssociatedObject.Source = null;
-            AssociatedObject.Source = source;
-            ImageVisibility = source != null ? Visibility.Collapsed : Visibility.Visible;
-
-            // During a fade the previous source is owned by the overlay until
-            // StopAndCleanup removes it. Do not dispose it while the storyboard
-            // is still drawing that image.
-            if (!ReferenceEquals(previous, _tempOverlayImage?.Source))
-                DisposeImageSource(previous);
-        }
-
-        private void TransitionToNewSource(ImageSource? newSource)
-        {
-            if (AssociatedObject == null) return;
-            if (newSource != null && AssociatedObject.Source == newSource) return;
-
-            StopAndCleanup();
-            var parent = VisualTreeHelper.GetParent(AssociatedObject) as Panel;
-            if (parent == null || AssociatedObject.Visibility == Visibility.Collapsed)
-            {
-                SetSource(newSource);
-                return;
-            }
-
-            if (AssociatedObject.Source != null)
-            {
-                _tempOverlayImage = new Image
-                {
-                    Source = AssociatedObject.Source,
-                    Stretch = AssociatedObject.Stretch,
-                    HorizontalAlignment = AssociatedObject.HorizontalAlignment,
-                    VerticalAlignment = AssociatedObject.VerticalAlignment,
-                    Opacity = 1,
-                    IsHitTestVisible = false
-                };
-
-                int currentZIndex = Canvas.GetZIndex(AssociatedObject);
-                Canvas.SetZIndex(_tempOverlayImage, currentZIndex + 1);
-                parent.Children.Add(_tempOverlayImage);
-
-                var ani = new DoubleAnimation
-                {
-                    From = 1,
-                    To = 0,
-                    Duration = Duration.TimeSpan,
-                    EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut }
-                };
-
-                _currentTransitionStoryboard = new Storyboard();
-                _currentTransitionStoryboard.Children.Add(ani);
-                Storyboard.SetTarget(ani, _tempOverlayImage);
-                Storyboard.SetTargetProperty(ani, "Opacity");
-                _currentTransitionStoryboard.Completed += OnTransitionCompleted;
-
-                SetSource(newSource);
-                try { _currentTransitionStoryboard.Begin(); }
-                catch (Exception ex)
-                {
-                    StopAndCleanup();
-                    _logger.LogWarning(ex, "封面淡出不可用，直接显示新封面");
-                }
-            }
-            else
-            {
-                SetSource(newSource);
-            }
-        }
-
-        private void OnTransitionCompleted(object? sender, object e)
-        {
-            if (ReferenceEquals(sender, _currentTransitionStoryboard))
-                StopAndCleanup();
-        }
-
-        private void StopAndCleanup()
-        {
-            if (_currentTransitionStoryboard != null)
-            {
-                _currentTransitionStoryboard.Completed -= OnTransitionCompleted;
-                _currentTransitionStoryboard.Stop();
-            }
-            _currentTransitionStoryboard = null;
-
-            if (_tempOverlayImage != null)
-            {
-                var overlaySource = _tempOverlayImage.Source;
-                var parent = VisualTreeHelper.GetParent(_tempOverlayImage) as Panel;
-                parent?.Children.Remove(_tempOverlayImage);
-                _tempOverlayImage.Source = null;
-                _tempOverlayImage = null;
-                DisposeImageSource(overlaySource);
-            }
-        }
-
-        private static void DisposeImageSource(ImageSource? source)
-        {
-            if (source is IDisposable disposable)
-                disposable.Dispose();
-        }
-
-        private bool IsSourceOwned(ImageSource? source) =>
-            source is not null
-            && (ReferenceEquals(source, AssociatedObject?.Source)
-                || ReferenceEquals(source, _tempOverlayImage?.Source));
     }
 }

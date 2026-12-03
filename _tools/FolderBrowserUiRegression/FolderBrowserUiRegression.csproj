@@ -25,6 +25,8 @@
     <PackageReference Include="Microsoft.Extensions.DependencyInjection" Version="10.0.13" />
     <PackageReference Include="Microsoft.Extensions.Logging.Abstractions" Version="10.0.13" />
     <Page Include="../../View/FolderBrowsePage.xaml" Link="View/FolderBrowsePage.xaml" />
+    <Page Include="../../View/Controls/EmptyLibraryControl.xaml" Link="View/Controls/EmptyLibraryControl.xaml" />
+    <Compile Include="../../View/Controls/EmptyLibraryControl.xaml.cs" />
     <Page Include="../../View/AddFolderPage.xaml" Link="View/AddFolderPage.xaml" />
     <Compile Include="../../View/AddFolderPage.xaml.cs" />
     <Compile Include="../../Behaviors/ListViewCentering.cs" />

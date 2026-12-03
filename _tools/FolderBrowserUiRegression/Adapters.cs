@@ -5,6 +5,7 @@ using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using System.Collections.ObjectModel;
 using System.Xml.Linq;
+using Windows.Storage;
 using WinUIMusicPlayer.Model;
 
 namespace WinUIMusicPlayer
@@ -28,6 +29,10 @@ namespace WinUIMusicPlayer.Utils
     public static class BindUtils
     {
         public static Visibility BoolToVisibilityConverter(bool value) => value ? Visibility.Visible : Visibility.Collapsed;
+        public static Visibility BoolAndVisibilityToVisibilityConverter(bool value, Visibility visibility) =>
+            value ? visibility : Visibility.Collapsed;
+        public static Visibility VisiblilityToVisibilityConverter(Visibility value) =>
+            value == Visibility.Visible ? Visibility.Collapsed : Visibility.Visible;
         public static Thickness FolderRowIndent(int depth) => new(depth * 20, 0, 0, 0);
         public static string FolderChevronGlyph(bool isExpanded) => isExpanded ? "\uE70D" : "\uE76C";
     }
@@ -116,7 +121,12 @@ namespace WinUIMusicPlayer.ViewModel
     public sealed class AppViewModel : ObservableObject
     {
         public event Action? SongsSourceChanged;
-        public void NotifySongsSourceChanged() => SongsSourceChanged?.Invoke();
+        public void NotifySongsSourceChanged()
+        {
+            SongsSourceChanged?.Invoke();
+            LibraryEmptyVisibility = SongsSource.Exists(Services.LibraryQueries.IsBrowsable) ? Visibility.Collapsed : Visibility.Visible;
+        }
+        public Visibility LibraryEmptyVisibility { get; private set => SetProperty(ref field, value); } = Visibility.Collapsed;
         public AppViewModel() => SelectedSortOption = SortOptions[0];
         public State.AppState State { get; } = new();
         public List<Music> SongsSource => State.Library.Songs;
@@ -138,8 +148,12 @@ namespace WinUIMusicPlayer.ViewModel
     }
     public sealed class MusicBrowseViewModel
     {
+        public MusicBrowseViewModel() => EmptyAddFolderCommand = new RelayCommand(() => AddFolderRequests++);
+        public int AddFolderRequests { get; private set; }
         public RemoteSources RemoteSources { get; } = new();
-        public IRelayCommand EmptyAddFolderCommand { get; } = new RelayCommand(() => { });
+        public IRelayCommand EmptyAddFolderCommand { get; }
+        public IAsyncRelayCommand<IReadOnlyList<IStorageItem>> DropFoldersFromEmptyCommand { get; } =
+            new AsyncRelayCommand<IReadOnlyList<IStorageItem>>(_ => Task.CompletedTask);
     }
 }
 namespace WinUIMusicPlayer.View.Controls

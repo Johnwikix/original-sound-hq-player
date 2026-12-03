@@ -1,3 +1,11 @@
+## 2026-12-03 完善空曲库提示和报告、封面切换
+
+- `EmptyLibraryControl` 由音乐库和文件夹浏览共用，支持点击添加或拖入文件夹。库中有歌时保留空目录及筛选结果的浏览界面。
+- `DesktopLyricsWindow` 隐藏时取消封面请求并清理图片，重新显示时按当前曲目恢复，保留封面之上的悬停遮罩与播放图标。
+- `FadeImageBehavior`、`MusicCoverControl` 共用封面淡出与释放逻辑。首页保留原位换批，回收的封面卡片停止加载并释放图片。
+- `ListeningReportPage`、`ListeningReportViewModel` 在查询新时段时显示不挤动内容的进度，保留旧报告并暂停导出，最新结果就绪后按系统动画设置淡入。
+- `StatsPage` 收紧听歌报告入口的上下间距。
+
 ## 2026-12-03 首页推荐封面统一使用 FadeImageBehavior
 
 - `MusicCoverControl` 的右侧拼贴和歌曲卡片使用 `FadeImageBehavior` 在新图加载完成后淡出旧图，左侧主轮播继续滑入。

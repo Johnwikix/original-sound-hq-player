@@ -11,8 +11,7 @@ using System.ComponentModel;
 using System.Threading;
 using System.Threading.Tasks;
 using Windows.UI.ViewManagement;
-using Microsoft.Xaml.Interactivity;
-using WinUIMusicPlayer.Behaviors;
+using WinUIMusicPlayer.Helper;
 using WinUIMusicPlayer.Model;
 using WinUIMusicPlayer.Utils;
 
@@ -30,17 +29,17 @@ public sealed partial class MusicCoverControl : UserControl
     /// <summary>标识是否使用移植的 StoreCarousel 双层图片过渡，普通缩略图默认关闭。</summary>
     public static readonly DependencyProperty EnableCarouselTransitionProperty = DependencyProperty.Register(
         nameof(EnableCarouselTransition), typeof(bool), typeof(MusicCoverControl), new PropertyMetadata(false, TransitionChanged));
-    /// <summary>标识封面换图时是否原地渐变。</summary>
     public static readonly DependencyProperty EnableFadeTransitionProperty = DependencyProperty.Register(
         nameof(EnableFadeTransition), typeof(bool), typeof(MusicCoverControl), new PropertyMetadata(false, TransitionChanged));
     /// <summary>标识图片是否从右侧滑入。</summary>
     public static readonly DependencyProperty SlideFromRightProperty = DependencyProperty.Register(
         nameof(SlideFromRight), typeof(bool), typeof(MusicCoverControl), new PropertyMetadata(true));
     private Music? _observed;
+    private bool _realized = true;
     private CancellationTokenSource? _load;
     private readonly DispatcherQueue _dispatcher;
     private StoreCarouselImageMotion? _motion;
-    private FadeImageBehavior? _fade;
+    private FadingCoverPresenter? _fade;
     private static readonly UISettings MotionSettings = new();
     private Visual? _coverVisual;
     private CompositionRoundedRectangleGeometry? _roundedGeometry;
@@ -51,7 +50,7 @@ public sealed partial class MusicCoverControl : UserControl
     public int DecodePixelSize { get => (int)GetValue(DecodePixelSizeProperty); set => SetValue(DecodePixelSizeProperty, value); }
     /// <summary>获取或设置是否启用主轮播图片过渡。</summary>
     public bool EnableCarouselTransition { get => (bool)GetValue(EnableCarouselTransitionProperty); set => SetValue(EnableCarouselTransitionProperty, value); }
-    /// <summary>获取或设置推荐封面的原地渐变。</summary>
+    /// <summary>推荐缩略图在解码完成后从旧图或占位图淡入。</summary>
     public bool EnableFadeTransition { get => (bool)GetValue(EnableFadeTransitionProperty); set => SetValue(EnableFadeTransitionProperty, value); }
     /// <summary>获取或设置图片进入方向。</summary>
     public bool SlideFromRight { get => (bool)GetValue(SlideFromRightProperty); set => SetValue(SlideFromRightProperty, value); }
@@ -68,8 +67,17 @@ public sealed partial class MusicCoverControl : UserControl
         _dispatcher = DispatcherQueue;
     }
     private static void MusicChanged(DependencyObject sender, DependencyPropertyChangedEventArgs args) => ((MusicCoverControl)sender).Reload();
-    private void OnLoaded(object sender, RoutedEventArgs args)
+    private void OnLoaded(object sender, RoutedEventArgs args) => Activate();
+    internal void SetRealized(bool realized)
     {
+        if (_realized == realized) return;
+        _realized = realized;
+        if (!realized) ReleaseLoadedResources();
+        else if (IsLoaded) Activate();
+    }
+    private void Activate()
+    {
+        if (!_realized) return;
         UpdateRoundedClip();
         UpdateMotion();
         Reload();
@@ -78,16 +86,21 @@ public sealed partial class MusicCoverControl : UserControl
     {
         // WinUI 快速移出并重新挂入时，旧 Unloaded 可以晚于新 Loaded 到达。
         // 此时不能释放已经重新加载的图片和裁切；真正离树的控件仍立即清理。
+        if (IsLoaded && _dispatcher.TryEnqueue(CheckUnloaded)) return;
+        ReleaseLoadedResources();
+    }
+    private void CheckUnloaded()
+    {
         if (!IsLoaded) ReleaseLoadedResources();
-        else if (!_dispatcher.TryEnqueue(() => { if (!IsLoaded) ReleaseLoadedResources(); })) ReleaseLoadedResources();
     }
     private void ReleaseLoadedResources()
     {
         Unsubscribe();
         Cancel();
-        ReleaseFade();
-        SetSource(null);
         ReleaseMotion();
+        _fade?.Dispose();
+        _fade = null;
+        SetSource(null);
         if (_coverVisual is not null) _coverVisual.Clip = null;
         _roundedClip?.Dispose();
         _roundedGeometry?.Dispose();
@@ -98,17 +111,12 @@ public sealed partial class MusicCoverControl : UserControl
     private static void TransitionChanged(DependencyObject sender, DependencyPropertyChangedEventArgs args) => ((MusicCoverControl)sender).UpdateMotion();
     private void UpdateMotion()
     {
-        if (!IsLoaded) return;
-        if (EnableFadeTransition && !EnableCarouselTransition)
+        if (!_realized || !IsLoaded) return;
+        if (_fade is not null && (EnableCarouselTransition || !EnableFadeTransition))
         {
-            if (_fade is null)
-            {
-                _fade = new FadeImageBehavior { UsesLoadedSource = true, Duration = TimeSpan.FromMilliseconds(300) };
-                Interaction.GetBehaviors(CoverImage).Add(_fade);
-            }
+            _fade.ReleaseTransitions();
+            _fade = null;
         }
-        else ReleaseFade();
-
         if (EnableCarouselTransition)
         {
             if (_motion is null)
@@ -129,14 +137,9 @@ public sealed partial class MusicCoverControl : UserControl
             ClearPrevious();
         }
     }
-    private void ReleaseFade()
-    {
-        if (_fade is null) return;
-        Interaction.GetBehaviors(CoverImage).Remove(_fade);
-        _fade = null;
-    }
     private void Cover_SizeChanged(object sender, SizeChangedEventArgs args)
     {
+        if (!_realized) return;
         // 无封面占位音符随卡片等比缩放；固定 44px 在轮播拼贴大图上几乎不可见，像加载失败。
         UpdateRoundedClip();
         CoverPlaceholder.FontSize = PreviousPlaceholder.FontSize = Math.Clamp(Math.Min(args.NewSize.Width, args.NewSize.Height) * .22, 20, 120);
@@ -156,26 +159,38 @@ public sealed partial class MusicCoverControl : UserControl
         if (args.PropertyName is not (nameof(Music.ImageHash) or nameof(Music.Path) or nameof(Music.CoverSourceStamp) or nameof(Music.CoverOverridePath))) return;
         // 封面管线（CoverLoadQueue 工作线程）会在此通知里写 ImageHash；在订阅边界切回控件线程，
         // 否则后台线程直接触碰 FrameworkElement 会抛 RPC_E_WRONG_THREAD (0x8001010E) 并中断整条加载链路。
-        if (_dispatcher.HasThreadAccess) Reload();
-        else _dispatcher.TryEnqueue(Reload);
+        if (sender is not Music music) return;
+        if (_dispatcher.HasThreadAccess)
+        {
+            if (ReferenceEquals(_observed, music)) Reload();
+        }
+        else _dispatcher.TryEnqueue(() =>
+        {
+            if (ReferenceEquals(_observed, music)) Reload();
+        });
     }
     private void Reload()
     {
         Cancel();
         Unsubscribe();
-        if (!IsLoaded || Music is not { } music)
+        if (!_realized || !IsLoaded || Music is not { } music)
         {
             SetSource(null);
             return;
         }
         _observed = music;
         music.PropertyChanged += MetadataChanged;
-        _load = new CancellationTokenSource();
-        _ = LoadAsync(music, _load.Token);
+        _ = LoadAsync(music);
     }
-    private async Task LoadAsync(Music music, CancellationToken token)
+    private async Task LoadAsync(Music music)
     {
+        using var request = new CancellationTokenSource();
+        _load = request;
+        var token = request.Token;
         ImageSource? source = null;
+        Windows.UI.Color artworkColor = default;
+        bool IsCurrent() => !token.IsCancellationRequested && _realized && IsLoaded &&
+            ReferenceEquals(_load, request) && ReferenceEquals(music, Music);
         try
         {
             for (int attempt = 0; attempt < 3; attempt++)
@@ -184,9 +199,7 @@ public sealed partial class MusicCoverControl : UserControl
                 {
                     var artwork = await CoverLoadQueue.EnqueueArtworkAsync(music, token, DecodePixelSize);
                     source = artwork.Source;
-                    if (token.IsCancellationRequested || !IsLoaded || !ReferenceEquals(music, Music)) return;
-                    ArtworkColor = artwork.EdgeColor;
-                    ArtworkColorChanged?.Invoke(ArtworkColor);
+                    artworkColor = artwork.EdgeColor;
                     break;
                 }
                 catch (OperationCanceledException) when (!token.IsCancellationRequested && attempt < 2)
@@ -195,47 +208,66 @@ public sealed partial class MusicCoverControl : UserControl
                     await Task.Yield();
                 }
             }
-            if (token.IsCancellationRequested || !IsLoaded || !ReferenceEquals(music, Music)) return;
+            if (!IsCurrent()) return;
             SetSource(source, animate: true);
             source = null;
+            if (!IsCurrent()) return;
+            ArtworkColor = artworkColor;
+            ArtworkColorChanged?.Invoke(ArtworkColor);
         }
         catch (OperationCanceledException) when (token.IsCancellationRequested) { }
-        catch (Exception ex) { App.GetLogger<MusicCoverControl>().LogWarning(ex, "首页封面加载失败"); }
-        finally { (source as IDisposable)?.Dispose(); }
+        catch (Exception ex)
+        {
+            App.GetLogger<MusicCoverControl>().LogWarning(ex, "首页封面加载失败");
+            if (IsCurrent())
+            {
+                try { SetSource(null, animate: true); }
+                catch (Exception fallbackError) { App.GetLogger<MusicCoverControl>().LogWarning(fallbackError, "首页封面无法显示占位图"); }
+            }
+        }
+        finally
+        {
+            if (ReferenceEquals(_load, request)) _load = null;
+            if (!ReferenceEquals(source, CoverImage.Source)) DisposeSource(source);
+        }
     }
     private void Cancel()
     {
-        _load?.Cancel();
-        _load?.Dispose();
+        var request = _load;
         _load = null;
+        request?.Cancel();
     }
     private void SetSource(ImageSource? source, bool animate = false)
     {
-        var previous = CoverImage.Source;
-        if (source is not null && ReferenceEquals(previous, source)) return;
-        CoverPlaceholder.Visibility = source is null ? Visibility.Visible : Visibility.Collapsed;
-        if (_fade?.AssociatedObject is not null)
+        if (!EnableCarouselTransition && (_fade is not null || animate && EnableFadeTransition))
         {
-            _fade.PresentSource(source, animate && MotionSettings.AnimationsEnabled);
+            _fade ??= new FadingCoverPresenter(CoverImage, CoverPlaceholder);
+            _fade.Show(source, animate ? TimeSpan.FromMilliseconds(300) : TimeSpan.Zero);
             return;
         }
+
+        var previous = CoverImage.Source;
+        if (source is not null && ReferenceEquals(previous, source)) return;
         _motion?.Stop();
         ClearPrevious();
         CoverImage.Source = source;
-        if (animate && _motion is not null && MotionSettings.AnimationsEnabled && (source is not null || previous is not null))
+        CoverPlaceholder.Visibility = source is null ? Visibility.Visible : Visibility.Collapsed;
+        if (!animate || _motion is null || !MotionSettings.AnimationsEnabled || ActualWidth <= 0 ||
+            (previous is null && source is null))
         {
-            PreviousImage.Source = previous;
-            PreviousPlaceholder.Visibility = previous is null ? Visibility.Visible : Visibility.Collapsed;
-            PreviousLayer.Opacity = 1;
-            try { _motion.Start(SlideFromRight ? ActualWidth : -ActualWidth); }
-            catch (Exception ex)
-            {
-                _motion.Stop();
-                ClearPrevious();
-                App.GetLogger<MusicCoverControl>().LogWarning(ex, "轮播图片过渡失败，直接显示当前封面");
-            }
+            DisposeSource(previous);
+            return;
         }
-        else DisposeSource(previous);
+        PreviousImage.Source = previous;
+        PreviousPlaceholder.Visibility = previous is null ? Visibility.Visible : Visibility.Collapsed;
+        PreviousLayer.Opacity = 1;
+        try { _motion.Start(SlideFromRight ? ActualWidth : -ActualWidth); }
+        catch (Exception ex)
+        {
+            _motion.Stop();
+            ClearPrevious();
+            App.GetLogger<MusicCoverControl>().LogWarning(ex, "轮播图片过渡失败，直接显示当前封面");
+        }
     }
     private void ClearPrevious()
     {
@@ -257,7 +289,7 @@ public sealed partial class MusicCoverControl : UserControl
 
     private void UpdateRoundedClip()
     {
-        if (!IsLoaded) return;
+        if (!_realized || !IsLoaded) return;
         if (_coverVisual is null)
         {
             // 连接动画会接管并清除源/目标元素的根 Visual.Clip。
