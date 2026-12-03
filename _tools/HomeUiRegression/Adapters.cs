@@ -53,6 +53,7 @@ namespace WinUIMusicPlayer.Utils
 {
     public static class ToolUtils
     {
+        internal static string FindRawCachePath(string imageHash) => Services.WebDav.WebDavCachePaths.FindCover(AppSettings.MusicCoverCache, imageHash);
         private static readonly Dictionary<string, string> Text = XDocument.Load(Path.Combine(AppContext.BaseDirectory, "home-resources.resw"))
             .Root!.Elements("data").ToDictionary(x => x.Attribute("name")!.Value, x => x.Element("value")!.Value);
         public static string GetString(string key) => Text.TryGetValue(key, out var value) ? value : throw new Exception("Missing resource " + key);

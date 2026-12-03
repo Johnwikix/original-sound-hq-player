@@ -27,6 +27,9 @@ namespace WinUIMusicPlayer.Behaviors
         private CancellationTokenSource _cts;
         private readonly CoverLoadState _loadState = new();
 
+        // 首页由 CoverLoadQueue 提供指定尺寸的图片和边缘色，Behavior 只负责展示。
+        internal bool UsesLoadedSource { get; init; }
+
         public void Invalidate()
         {
             _loadState.Reset();
@@ -106,7 +109,7 @@ namespace WinUIMusicPlayer.Behaviors
 
         private async Task UpdateSourceAsync()
         {
-            if (!Enable || AssociatedObject is not { IsLoaded: true } image) return;
+            if (UsesLoadedSource || !Enable || AssociatedObject is not { IsLoaded: true } image) return;
             _cts?.Cancel();
             _cts?.Dispose();
             _cts = null;
@@ -153,13 +156,7 @@ namespace WinUIMusicPlayer.Behaviors
                     if (!token.IsCancellationRequested && _loadState.IsCurrent(version))
                     {
                         bool hasSource = source is not null;
-                        if (_loadState.CanAnimateTo(usesDefault) && (hasSource || !UseDefaultCover))
-                            TransitionToNewSource(source);
-                        else
-                        {
-                            StopAndCleanup();
-                            SetSource(source);
-                        }
+                        PresentSource(source, _loadState.CanAnimateTo(usesDefault) && (hasSource || !UseDefaultCover));
                         if (IsSourceOwned(source))
                             source = null;
                         if (hasSource && source is null) _loadState.Commit(version, hash, usesDefault, isDark);
@@ -254,7 +251,7 @@ namespace WinUIMusicPlayer.Behaviors
         protected override void OnAttached()
         {
             base.OnAttached();
-            if (AssociatedObject != null)
+            if (!UsesLoadedSource && AssociatedObject != null)
             {
                 AssociatedObject.Unloaded += OnUnloaded;
                 AssociatedObject.Loaded += OnLoaded;
@@ -272,6 +269,13 @@ namespace WinUIMusicPlayer.Behaviors
 
         protected override void OnDetaching()
         {
+            if (UsesLoadedSource)
+            {
+                // 保留当前封面给宿主，淡出层始终由 Behavior 释放。
+                StopAndCleanup();
+                base.OnDetaching();
+                return;
+            }
             if (AssociatedObject != null)
             {
                 AssociatedObject.Unloaded -= OnUnloaded;
@@ -294,6 +298,18 @@ namespace WinUIMusicPlayer.Behaviors
             _cts = null;
             Invalidate();
             StopAndCleanup();
+        }
+
+        /// <summary>接管已解码的封面；淡出结束或被新图打断时释放旧图。</summary>
+        internal void PresentSource(ImageSource? source, bool animate)
+        {
+            if (animate)
+                TransitionToNewSource(source);
+            else
+            {
+                StopAndCleanup();
+                SetSource(source);
+            }
         }
 
         private void SetSource(ImageSource? source)
@@ -322,14 +338,13 @@ namespace WinUIMusicPlayer.Behaviors
             if (AssociatedObject == null) return;
             if (newSource != null && AssociatedObject.Source == newSource) return;
 
+            StopAndCleanup();
             var parent = VisualTreeHelper.GetParent(AssociatedObject) as Panel;
             if (parent == null || AssociatedObject.Visibility == Visibility.Collapsed)
             {
                 SetSource(newSource);
                 return;
             }
-
-            StopAndCleanup();
 
             if (AssociatedObject.Source != null)
             {
@@ -362,7 +377,12 @@ namespace WinUIMusicPlayer.Behaviors
                 _currentTransitionStoryboard.Completed += OnTransitionCompleted;
 
                 SetSource(newSource);
-                _currentTransitionStoryboard.Begin();
+                try { _currentTransitionStoryboard.Begin(); }
+                catch (Exception ex)
+                {
+                    StopAndCleanup();
+                    _logger.LogWarning(ex, "封面淡出不可用，直接显示新封面");
+                }
             }
             else
             {

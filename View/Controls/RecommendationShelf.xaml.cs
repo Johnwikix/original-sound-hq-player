@@ -1,16 +1,26 @@
+using CommunityToolkit.Mvvm.ComponentModel;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using System;
-using System.Collections;
+using System.Collections.Generic;
+using System.Collections.ObjectModel;
+using WinUIMusicPlayer.ViewModel;
 
 namespace WinUIMusicPlayer.View.Controls;
+
+/// <summary>保留栏目中同一位置的卡片，让封面可以从上一批的图片过渡到新图。</summary>
+public sealed class HomeSongSlot(HomeSong song) : ObservableObject
+{
+    /// <summary>卡片当前显示和打开的推荐曲目。</summary>
+    public HomeSong Song { get; internal set => SetProperty(ref field, value, ReferenceEqualityComparer.Instance); } = song;
+}
 
 /// <summary>使用有边界状态的按钮按整张卡片翻页，滚轮留给页面，栏目仅由按钮和键盘导航移动。</summary>
 public sealed partial class RecommendationShelf : UserControl
 {
     /// <summary>标识栏目数据。</summary>
     public static readonly DependencyProperty ItemsSourceProperty = DependencyProperty.Register(
-        nameof(ItemsSource), typeof(IList), typeof(RecommendationShelf), new PropertyMetadata(null, SourceChanged));
+        nameof(ItemsSource), typeof(IReadOnlyList<HomeSong>), typeof(RecommendationShelf), new PropertyMetadata(null, SourceChanged));
     /// <summary>标识歌曲卡片模板。</summary>
     public static readonly DependencyProperty ItemTemplateProperty = DependencyProperty.Register(
         nameof(ItemTemplate), typeof(DataTemplate), typeof(RecommendationShelf), new PropertyMetadata(null));
@@ -21,8 +31,9 @@ public sealed partial class RecommendationShelf : UserControl
     private int _scrollCorrelationId = -1;
     private readonly ScrollingScrollOptions _pageOptions = new(ScrollingAnimationMode.Auto);
     private readonly ScrollingScrollOptions _resetOptions = new(ScrollingAnimationMode.Disabled);
+    private readonly ObservableCollection<HomeSongSlot> _slots = [];
     /// <summary>获取或设置栏目曲目。</summary>
-    public IList? ItemsSource { get => (IList?)GetValue(ItemsSourceProperty); set => SetValue(ItemsSourceProperty, value); }
+    public IReadOnlyList<HomeSong>? ItemsSource { get => (IReadOnlyList<HomeSong>?)GetValue(ItemsSourceProperty); set => SetValue(ItemsSourceProperty, value); }
     /// <summary>获取或设置歌曲模板。</summary>
     public DataTemplate? ItemTemplate { get => (DataTemplate?)GetValue(ItemTemplateProperty); set => SetValue(ItemTemplateProperty, value); }
     /// <summary>获取或设置栏目标题。</summary>
@@ -39,6 +50,13 @@ public sealed partial class RecommendationShelf : UserControl
     private static void SourceChanged(DependencyObject sender, DependencyPropertyChangedEventArgs args)
     {
         var shelf = (RecommendationShelf)sender;
+        var songs = shelf.ItemsSource ?? Array.Empty<HomeSong>();
+        while (shelf._slots.Count > songs.Count) shelf._slots.RemoveAt(shelf._slots.Count - 1);
+        for (int i = 0; i < songs.Count; i++)
+        {
+            if (i < shelf._slots.Count) shelf._slots[i].Song = songs[i];
+            else shelf._slots.Add(new HomeSongSlot(songs[i]));
+        }
         shelf._requestedOffset = 0;
         shelf._scrollCorrelationId = -1;
         if (shelf.ShelfScroll is not null) shelf.ScrollToRequested(shelf._resetOptions);
