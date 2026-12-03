@@ -1,3 +1,8 @@
+## 2026-12-03 首页推荐封面统一使用 FadeImageBehavior
+
+- `MusicCoverControl` 的右侧拼贴和歌曲卡片使用 `FadeImageBehavior` 在新图加载完成后淡出旧图，左侧主轮播继续滑入。
+- `RecommendationShelf` 在换批时复用同一位置的卡片，使每张卡片从自己上一批的封面过渡到新封面。
+
 ## 2026-12-03 修正任务栏封面播放图标的悬停层级
 
 - `DesktopLyricsWindow`、`TaskbarCoverPlayPauseButtonStyle` 将悬停和按压遮罩放在封面与播放／暂停图标之间，切歌渐变期间图标也保持清晰。

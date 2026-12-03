@@ -11,6 +11,8 @@ using System.ComponentModel;
 using System.Threading;
 using System.Threading.Tasks;
 using Windows.UI.ViewManagement;
+using Microsoft.Xaml.Interactivity;
+using WinUIMusicPlayer.Behaviors;
 using WinUIMusicPlayer.Model;
 using WinUIMusicPlayer.Utils;
 
@@ -38,6 +40,7 @@ public sealed partial class MusicCoverControl : UserControl
     private CancellationTokenSource? _load;
     private readonly DispatcherQueue _dispatcher;
     private StoreCarouselImageMotion? _motion;
+    private FadeImageBehavior? _fade;
     private static readonly UISettings MotionSettings = new();
     private Visual? _coverVisual;
     private CompositionRoundedRectangleGeometry? _roundedGeometry;
@@ -82,6 +85,7 @@ public sealed partial class MusicCoverControl : UserControl
     {
         Unsubscribe();
         Cancel();
+        ReleaseFade();
         SetSource(null);
         ReleaseMotion();
         if (_coverVisual is not null) _coverVisual.Clip = null;
@@ -95,7 +99,17 @@ public sealed partial class MusicCoverControl : UserControl
     private void UpdateMotion()
     {
         if (!IsLoaded) return;
-        if (EnableCarouselTransition || EnableFadeTransition)
+        if (EnableFadeTransition && !EnableCarouselTransition)
+        {
+            if (_fade is null)
+            {
+                _fade = new FadeImageBehavior { UsesLoadedSource = true, Duration = TimeSpan.FromMilliseconds(300) };
+                Interaction.GetBehaviors(CoverImage).Add(_fade);
+            }
+        }
+        else ReleaseFade();
+
+        if (EnableCarouselTransition)
         {
             if (_motion is null)
             {
@@ -114,6 +128,12 @@ public sealed partial class MusicCoverControl : UserControl
             ReleaseMotion();
             ClearPrevious();
         }
+    }
+    private void ReleaseFade()
+    {
+        if (_fade is null) return;
+        Interaction.GetBehaviors(CoverImage).Remove(_fade);
+        _fade = null;
     }
     private void Cover_SizeChanged(object sender, SizeChangedEventArgs args)
     {
@@ -193,19 +213,21 @@ public sealed partial class MusicCoverControl : UserControl
     {
         var previous = CoverImage.Source;
         if (source is not null && ReferenceEquals(previous, source)) return;
+        CoverPlaceholder.Visibility = source is null ? Visibility.Visible : Visibility.Collapsed;
+        if (_fade?.AssociatedObject is not null)
+        {
+            _fade.PresentSource(source, animate && MotionSettings.AnimationsEnabled);
+            return;
+        }
         _motion?.Stop();
         ClearPrevious();
         CoverImage.Source = source;
-        CoverPlaceholder.Visibility = source is null ? Visibility.Visible : Visibility.Collapsed;
         if (animate && _motion is not null && MotionSettings.AnimationsEnabled && (source is not null || previous is not null))
         {
-            // 滑动时新图从旧图上方进入；原地渐变时让旧图在新图上方淡出。
-            double slideOffset = EnableCarouselTransition ? ActualWidth : 0;
-            Canvas.SetZIndex(PreviousLayer, slideOffset == 0 ? 1 : 0);
             PreviousImage.Source = previous;
             PreviousPlaceholder.Visibility = previous is null ? Visibility.Visible : Visibility.Collapsed;
             PreviousLayer.Opacity = 1;
-            try { _motion.Start(SlideFromRight ? slideOffset : -slideOffset); }
+            try { _motion.Start(SlideFromRight ? ActualWidth : -ActualWidth); }
             catch (Exception ex)
             {
                 _motion.Stop();

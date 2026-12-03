@@ -6,15 +6,15 @@
     xmlns:vm="using:WinUIMusicPlayer.ViewModel"
     xmlns:tools="using:WinUIMusicPlayer.Utils">
     <Page.Resources>
-        <DataTemplate x:Key="SongTemplate" x:DataType="vm:HomeSong">
-            <controls:HomeSongItem x:Uid="HomeSongOpen" Background="Transparent" Width="160" Margin="0,0,12,4" Tag="{x:Bind}" IsTabStop="True"
+        <DataTemplate x:Key="SongTemplate" x:DataType="controls:HomeSongSlot">
+            <controls:HomeSongItem x:Uid="HomeSongOpen" Background="Transparent" Width="160" Margin="0,0,12,4" Tag="{x:Bind Song, Mode=OneWay}" IsTabStop="True"
                 HorizontalContentAlignment="Stretch" VerticalContentAlignment="Stretch"
-                AutomationProperties.Name="{x:Bind Music.Title, Mode=OneWay}"
+                AutomationProperties.Name="{x:Bind Song.Music.Title, Mode=OneWay}"
                 PointerEntered="Song_PointerOver" PointerMoved="Song_PointerOver" PointerExited="Song_PointerExited"
                 Invoked="Song_Invoked" LostFocus="Song_LostFocus">
                 <StackPanel Spacing="8">
-                    <controls:MusicCoverControl Music="{x:Bind Music}" Width="160" Height="160" EnableFadeTransition="True" />
-                    <TextBlock Text="{x:Bind Music.Title, Mode=OneWay}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" />
+                    <controls:MusicCoverControl Music="{x:Bind Song.Music, Mode=OneWay}" Width="160" Height="160" EnableFadeTransition="True" />
+                    <TextBlock Text="{x:Bind Song.Music.Title, Mode=OneWay}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" />
                 </StackPanel>
             </controls:HomeSongItem>
         </DataTemplate>
