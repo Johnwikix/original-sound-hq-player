@@ -16,6 +16,7 @@
     <PackageReference Include="Microsoft.WindowsAppSDK" Version="2.7.0" />
     <PackageReference Include="Microsoft.Windows.CsWinRT" Version="2.3.2-prerelease.261026.1-nogcpressure" />
     <PackageReference Include="Microsoft.Graphics.Win2D" Version="1.4.0" />
+    <PackageReference Include="CommunityToolkit.Mvvm" Version="8.4.2" />
     <PackageReference Include="Microsoft.Extensions.Logging.Abstractions" Version="10.0.12" />
     <Compile Include="../../Helper/PlaybackCoverImage.cs" />
     <Compile Include="../../Helper/PlaybackSceneCover.cs" />
@@ -26,6 +27,8 @@
     <Compile Include="../../Utils/SourceAudioFormat.cs;../../Utils/WaveSourceFormat.cs" />
     <Compile Include="../../Services/SystemMediaControlsService.cs" />
     <Compile Include="../../Services/ApplicationTasks.cs" />
+    <Compile Include="../../State/PlaybackPresentationState.cs" />
+    <Compile Include="../../External/AnimatedWin2dControls/AnimatedWin2dControls/Controls/AnimatedLyricsLineControl/LyricLine.cs;../../External/AnimatedWin2dControls/AnimatedWin2dControls/Controls/AnimatedLyricsLineControl/LyricWord.cs" />
     <Compile Include="../../Services/AppLifecycle.cs" />
     <Compile Include="../../External/AnimatedWin2dControls/AnimatedWin2dControls/Impressionist/*.cs" />
     <Compile Include="../../External/AnimatedWin2dControls/AnimatedWin2dControls/Enums/BackgroundShaderMode.cs" />

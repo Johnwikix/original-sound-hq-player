@@ -131,7 +131,8 @@ namespace WinUIMusicPlayer.ViewModel
         public double ProgressSliderMax { get => State.Playback.ProgressSliderMax; set => State.Playback.ProgressSliderMax = value; }
         public List<LyricLine> UILyrics { get => State.Presentation.UILyrics; set => State.Presentation.UILyrics = value; }
         public int LastLyricIndex { get => State.Presentation.LastLyricIndex; set => State.Presentation.LastLyricIndex = value; }
-        public string LyricPageBackgroundHash { get => State.Presentation.LyricPageBackgroundHash; set => State.Presentation.LyricPageBackgroundHash = value; }
+        public string LyricPageBackgroundHash => State.Presentation.LyricPageBackgroundHash;
+        internal Music? PlaybackCoverMusic => State.Presentation.PlaybackCoverMusic;
         public (PaletteResult? Palette, ArtworkPixelData? Artwork) LyricPageBackdrop => State.Presentation.LyricPageBackdrop;
         // 兼容现有设置持久化守卫；不再拥有可写的第二份就绪状态。
         public bool IsInitialized => _lifecycle.IsReady;
@@ -408,6 +409,7 @@ namespace WinUIMusicPlayer.ViewModel
         public void NotifyIdIndexChanged() => _libraryQueries.Invalidate();
 
         public event Action? SongsSourceChanged;
+        internal event Action? FirstSongsBatchAppended;
         /// <summary>在 UI 线程发布共享收藏投影，不触发旧数据库回读覆盖新意图。</summary>
         public event Action? SharedFavoriteChanged;
         /// <summary>通知已打开详情同步共享收藏。</summary>
@@ -592,6 +594,7 @@ namespace WinUIMusicPlayer.ViewModel
         public void AppendSongsBatch(IReadOnlyList<Music> batch)
         {
             if (batch.Count == 0) return;
+            bool firstBatch = SongsSource.Count == 0 || LibraryEmptyVisibility == Visibility.Visible;
             UsbDeviceMusicPresence.Update(batch, UsbDeviceService.MusicOnDevice);
             if (_appendedSongIds is null)
             {
@@ -601,6 +604,8 @@ namespace WinUIMusicPlayer.ViewModel
             }
             SongsSource.AddRange(batch);
             _libraryQueries.Invalidate();
+            // 目录页先切到读取状态，再撤下全库空态。后续批次在扫描结束时统一刷新。
+            if (firstBatch) FirstSongsBatchAppended?.Invoke();
             LibraryEmptyVisibility = Visibility.Collapsed;
             foreach (var music in batch)
             {

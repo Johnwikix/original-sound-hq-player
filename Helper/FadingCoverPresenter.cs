@@ -2,13 +2,17 @@ using System;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Media;
+using Windows.UI.ViewManagement;
 
 namespace WinUIMusicPlayer.Helper;
 
-/// <summary>Owns the decoded sources for a single image and its reusable outgoing layer.</summary>
-internal sealed class FadingCoverPresenter(Image image, UIElement? placeholder = null) : IDisposable
+/// <summary>Owns the decoded sources for the current image and its outgoing layer.</summary>
+internal sealed class FadingCoverPresenter(
+    Image image, UIElement? placeholder = null, Func<bool>? animationsEnabled = null) : IDisposable
 {
+    private static readonly UISettings MotionSettings = new();
     private Image? _outgoing;
+    private Border? _blendHost;
     private CoverFadeTransition? _motion;
     private bool _fadingToPlaceholder;
 
@@ -28,58 +32,84 @@ internal sealed class FadingCoverPresenter(Image image, UIElement? placeholder =
 
         _motion?.Stop();
         _fadingToPlaceholder = false;
-        ClearOutgoing();
+        ClearOutgoing(source);
 
-        bool animate = duration > TimeSpan.Zero && image.IsLoaded && image.Visibility == Visibility.Visible;
-        if (source is null)
+        bool animate = duration > TimeSpan.Zero && image.IsLoaded && image.Visibility == Visibility.Visible &&
+            double.IsFinite(image.ActualWidth) && image.ActualWidth > 0 &&
+            double.IsFinite(image.ActualHeight) && image.ActualHeight > 0 &&
+            (animationsEnabled?.Invoke() ?? MotionSettings.AnimationsEnabled);
+        if (!animate)
         {
-            if (placeholder is not null) placeholder.Visibility = Visibility.Visible;
-            _fadingToPlaceholder = old is not null;
-            if (_fadingToPlaceholder && animate && TryFade(duration, fadeOut: true)) return;
+            _motion = null;
+            RemoveLayers();
+            image.Source = source;
+            (old as IDisposable)?.Dispose();
             Finish();
             return;
         }
 
-        if (animate && source is not null && old is not null && image.Parent is Grid parent)
+        if (source is null)
         {
-            if (!ReferenceEquals(_outgoing?.Parent, parent))
-            {
-                RemoveOutgoing();
-                _outgoing = new Image
-                {
-                    IsHitTestVisible = false,
-                    Stretch = image.Stretch,
-                    HorizontalAlignment = image.HorizontalAlignment,
-                    VerticalAlignment = image.VerticalAlignment,
-                    Width = image.Width,
-                    Height = image.Height,
-                    Margin = image.Margin
-                };
-                Grid.SetRow(_outgoing, Grid.GetRow(image));
-                Grid.SetColumn(_outgoing, Grid.GetColumn(image));
-                Grid.SetRowSpan(_outgoing, Grid.GetRowSpan(image));
-                Grid.SetColumnSpan(_outgoing, Grid.GetColumnSpan(image));
-                Canvas.SetZIndex(_outgoing, Canvas.GetZIndex(image));
-                // Fade the previous image too, so holes in either image blend with the background.
-                parent.Children.Insert(parent.Children.IndexOf(image) + 1, _outgoing);
-            }
-            _outgoing!.Source = old;
-            _outgoing.Visibility = Visibility.Visible;
+            if (placeholder is not null) placeholder.Visibility = Visibility.Visible;
+            _fadingToPlaceholder = old is not null;
+            if (_fadingToPlaceholder && GetMotion().TryStart(duration, fadeOut: true)) return;
+            Finish();
+            return;
         }
-        image.Source = source;
-        if (!ReferenceEquals(old, _outgoing?.Source))
-            (old as IDisposable)?.Dispose();
 
-        var outgoing = _outgoing?.Source is null ? null : _outgoing;
-        if (animate && (outgoing is not null || placeholder is not null) &&
-            TryFade(duration, fadeOut: false, outgoing)) return;
+        if (old is not null && image.Parent is Grid parent)
+        {
+            PrepareLayers(parent, old);
+            image.Source = source;
+            if (GetMotion().TryStart(duration, blend: (_outgoing!, _blendHost!))) return;
+        }
+        else
+        {
+            image.Source = source;
+            (old as IDisposable)?.Dispose();
+            if (placeholder is not null && GetMotion().TryStart(duration)) return;
+        }
         Finish();
     }
 
-    private bool TryFade(TimeSpan duration, bool fadeOut, Image? outgoing = null)
+    private CoverFadeTransition GetMotion() => _motion ??= new CoverFadeTransition(image, Finish);
+
+    private void PrepareLayers(Grid parent, ImageSource old)
     {
-        _motion ??= new CoverFadeTransition(image, Finish);
-        return _motion.TryStart(duration, fadeOut, outgoing);
+        if (!ReferenceEquals(_outgoing?.Parent, parent))
+        {
+            RemoveLayers();
+            _outgoing = new Image { IsHitTestVisible = false };
+            _blendHost = new Border { IsHitTestVisible = false };
+            int position = parent.Children.IndexOf(image) + 1;
+            parent.Children.Insert(position, _outgoing);
+            parent.Children.Insert(position + 1, _blendHost);
+        }
+        var outgoing = _outgoing!;
+        outgoing.Stretch = image.Stretch;
+        outgoing.HorizontalAlignment = image.HorizontalAlignment;
+        outgoing.VerticalAlignment = image.VerticalAlignment;
+        outgoing.Width = image.Width;
+        outgoing.Height = image.Height;
+        outgoing.MinWidth = image.MinWidth;
+        outgoing.MinHeight = image.MinHeight;
+        outgoing.MaxWidth = image.MaxWidth;
+        outgoing.MaxHeight = image.MaxHeight;
+        outgoing.Margin = image.Margin;
+        CopyGridPosition(outgoing);
+        CopyGridPosition(_blendHost!);
+        outgoing.Source = old;
+        outgoing.Visibility = Visibility.Visible;
+        _blendHost!.Visibility = Visibility.Visible;
+    }
+
+    private void CopyGridPosition(FrameworkElement layer)
+    {
+        Grid.SetRow(layer, Grid.GetRow(image));
+        Grid.SetColumn(layer, Grid.GetColumn(image));
+        Grid.SetRowSpan(layer, Grid.GetRowSpan(image));
+        Grid.SetColumnSpan(layer, Grid.GetColumnSpan(image));
+        Canvas.SetZIndex(layer, Canvas.GetZIndex(image));
     }
 
     private void Finish()
@@ -96,19 +126,22 @@ internal sealed class FadingCoverPresenter(Image image, UIElement? placeholder =
             placeholder.Visibility = image.Source is null ? Visibility.Visible : Visibility.Collapsed;
     }
 
-    private void ClearOutgoing()
+    private void ClearOutgoing(ImageSource? keep = null)
     {
         if (_outgoing is null) return;
         var old = _outgoing.Source;
         _outgoing.Source = null;
         _outgoing.Visibility = Visibility.Collapsed;
-        (old as IDisposable)?.Dispose();
+        if (_blendHost is not null) _blendHost.Visibility = Visibility.Collapsed;
+        if (!ReferenceEquals(old, keep)) (old as IDisposable)?.Dispose();
     }
 
-    private void RemoveOutgoing()
+    private void RemoveLayers()
     {
-        if (_outgoing?.Parent is Grid parent) parent.Children.Remove(_outgoing);
+        if (_outgoing?.Parent is Grid imageParent) imageParent.Children.Remove(_outgoing);
+        if (_blendHost?.Parent is Grid hostParent) hostParent.Children.Remove(_blendHost);
         _outgoing = null;
+        _blendHost = null;
     }
 
     internal void ReleaseTransitions()
@@ -116,7 +149,7 @@ internal sealed class FadingCoverPresenter(Image image, UIElement? placeholder =
         _motion?.Dispose();
         _motion = null;
         Finish();
-        RemoveOutgoing();
+        RemoveLayers();
     }
 
     public void Dispose()

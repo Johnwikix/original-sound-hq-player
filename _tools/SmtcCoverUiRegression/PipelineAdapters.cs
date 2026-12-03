@@ -1,5 +1,4 @@
 using System.ComponentModel;
-using System.Runtime.CompilerServices;
 using System.Windows.Input;
 using AnimatedWin2dControls.Impressionist;
 using WinUIMusicPlayer.Helper;
@@ -38,7 +37,7 @@ namespace WinUIMusicPlayer.State
         public AppLifecycle Lifecycle { get; } = lifecycle;
         public PreferencesState Preferences { get; } = new();
         public PlaybackState Playback { get; } = new();
-        public PresentationState Presentation { get; } = new();
+        public PlaybackPresentationState Presentation { get; } = new();
     }
     public sealed class PlaybackState : INotifyPropertyChanged
     {
@@ -95,22 +94,6 @@ namespace WinUIMusicPlayer.State
         }
         public PaletteAlgorithm PaletteAlgorithm => PaletteAlgorithm.KMeansPP;
         public AnimatedWin2dControls.BackgroundShaderMode BackgroundShader { get; set; }
-    }
-    public sealed class PresentationState : INotifyPropertyChanged
-    {
-        public event PropertyChangedEventHandler? PropertyChanged;
-        public string LyricPageBackgroundHash { get; set => Publish(ref field, value); } = "";
-        public (PaletteResult? Palette, ArtworkPixelData? Artwork) LyricPageBackdrop { get; set => Publish(ref field, value); }
-
-        private void Publish<T>(ref T current, T value, [CallerMemberName] string property = "")
-        {
-            if (!App.MainWindow.DispatcherQueue.HasThreadAccess)
-                throw new Exception("封面状态在非 UI 线程发布");
-            if (EqualityComparer<T>.Default.Equals(current, value)) return;
-            current = value;
-            PropertyChanged?.Invoke(this, new(property));
-        }
-        public string SourceMusicInfo { get; set => Publish(ref field, value); } = "";
     }
 }
 namespace WinUIMusicPlayer.Services

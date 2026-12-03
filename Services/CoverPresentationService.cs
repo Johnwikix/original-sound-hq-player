@@ -86,7 +86,7 @@ public sealed class CoverPresentationService(AppState state, ApplicationTasks ta
             {
                 _artworkMusic = null;
                 _usesDefaultPalette = false;
-                state.Presentation.LyricPageBackgroundHash = "";
+                state.Presentation.PublishPlaybackCover(null, "");
                 state.Presentation.LyricPageBackdrop = default;
             }
             else if (ReferenceEquals(_artworkMusic, music))
@@ -224,7 +224,7 @@ public sealed class CoverPresentationService(AppState state, ApplicationTasks ta
                     _artworkMusic = music;
                     _usesDefaultPalette = usesDefaultPalette;
                     state.Presentation.LyricPageBackdrop = (palette, artwork);
-                    state.Presentation.LyricPageBackgroundHash = artworkHash;
+                    state.Presentation.PublishPlaybackCover(music, artworkHash);
                 }
 
                 // The UI sees the prepared artwork before the preview task reports completion.
@@ -380,7 +380,7 @@ public sealed class CoverPresentationService(AppState state, ApplicationTasks ta
             // 根目录切换后，即使歌曲标识不变，也要重新取得原图并刷新展示控件。
             _artworkMusic = null;
             _defaultPaletteVersion++;
-            state.Presentation.LyricPageBackgroundHash = "";
+            state.Presentation.PublishPlaybackCover(null, "");
             _ = UpdatePlayBar(music, publishMedia: state.Playback.TransitionPresentation is not { IsCommitted: false });
         }
         else if (e.PropertyName == nameof(state.Preferences.IsAutoCoverEnabled) && state.Preferences.IsAutoCoverEnabled &&
@@ -430,6 +430,7 @@ public sealed class CoverPresentationService(AppState state, ApplicationTasks ta
         _coverPreview = null;
         if (_displayMusic is not null) _displayMusic.PropertyChanged -= DisplayCoverChanged;
         _displayMusic = _artworkMusic = null;
+        state.Presentation.PublishPlaybackCover(null, state.Presentation.LyricPageBackgroundHash);
         state.Presentation.LyricPageBackdrop = default;
     }
 }

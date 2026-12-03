@@ -34,6 +34,7 @@ namespace WinUIMusicPlayer.ViewModel
     public partial class AppViewModel
     {
         public event Action? SongsSourceChanged;
+        public event Action? FirstSongsBatchAppended { add { } remove { } }
         public bool TryFindById(int id, out Model.Music? music)
         {
             music = SongsSource.Find(song => song.Id == id);
