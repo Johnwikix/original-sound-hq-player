@@ -143,8 +143,19 @@ public sealed partial class App : Application
 
         var first = Item()!;
         Check(CoverGridItemHover.GetIsEnabled(first), "the native item style installs the shared pointer handlers");
+        var card = (Grid)first.ContentTemplateRoot;
+        Check(Background(first).OpacityTransition is null
+            && card.FindName("CoverHoverTint") is Border { OpacityTransition: null }
+            && card.FindName("ActionOverlay") is Grid { OpacityTransition: null },
+            "the hover background, cover tint and playlist actions change without a fade");
         tracker.Enter(first);
         Check(Background(first).Opacity == 1, "a realized card highlights");
+
+        var next = (GridViewItem)grid.ContainerFromIndex(1);
+        tracker.Enter(next);
+        tracker.Leave(first);
+        Check(Background(first).Opacity == 0 && Background(next).Opacity == 1, "hover switches cards in the same UI turn");
+        tracker.Enter(first);
 
         // Reattach the same visual before Windows dispatches all pending load notifications.
         var otherPage = new Grid();

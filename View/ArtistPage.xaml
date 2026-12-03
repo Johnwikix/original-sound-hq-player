@@ -62,7 +62,6 @@
                             <Grid>
                                 <Border
                                     x:Name="CoverGridHoverBackground"
-                                    OpacityTransition="{StaticResource CoverGridHoverTransition}"
                                     Style="{StaticResource CoverGridItemHoverBackgroundStyle}" />
                                 <controls:ArtistGridCardControl Music="{x:Bind}" />
                             </Grid>
