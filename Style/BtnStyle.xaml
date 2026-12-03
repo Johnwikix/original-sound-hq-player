@@ -367,7 +367,7 @@
     </Style>
 
     <!--  任务栏封面按钮使用与普通菜单按钮相反的悬停明暗方向。  -->
-    <Style x:Key="TaskbarCoverPlayPauseButtonStyle" TargetType="Button">
+    <Style x:Key="TaskbarCoverPlayPauseButtonStyle" TargetType="AppBarButton">
         <Setter Property="Background" Value="Transparent" />
         <Setter Property="BorderBrush" Value="Transparent" />
         <Setter Property="CornerRadius" Value="{ThemeResource ControlCornerRadius}" />
@@ -375,7 +375,7 @@
         <Setter Property="Padding" Value="0" />
         <Setter Property="Template">
             <Setter.Value>
-                <ControlTemplate TargetType="Button">
+                <ControlTemplate TargetType="AppBarButton">
                     <Grid
                         x:Name="Root"
                         Padding="{TemplateBinding Padding}"
@@ -385,13 +385,18 @@
                         CornerRadius="{TemplateBinding CornerRadius}">
                         <ContentPresenter
                             x:Name="ContentPresenter"
-                            HorizontalAlignment="Center"
-                            VerticalAlignment="Center" />
-                        <!--  封面图位于按钮内容中，状态背景必须绘制在内容之上才能压暗封面  -->
+                            Content="{TemplateBinding Content}" />
                         <Border
                             x:Name="StateOverlay"
                             Background="Transparent"
                             CornerRadius="{TemplateBinding CornerRadius}"
+                            IsHitTestVisible="False" />
+                        <ContentPresenter
+                            x:Name="IconPresenter"
+                            HorizontalAlignment="Center"
+                            VerticalAlignment="Center"
+                            Content="{TemplateBinding Icon}"
+                            Foreground="{TemplateBinding Foreground}"
                             IsHitTestVisible="False" />
                         <VisualStateManager.VisualStateGroups>
                             <VisualStateGroup
@@ -401,21 +406,18 @@
                                 <VisualState x:Name="Normal" />
                                 <VisualState x:Name="PointerOver">
                                     <VisualState.Setters>
-                                        <!--  与 MenuButtonStyle 的 PointerOver/Normal 互换。  -->
                                         <Setter Target="StateOverlay.Background" Value="{ThemeResource TaskbarCoverPlayPausePointerOverBackground}" />
-                                        <Setter Target="ContentPresenter.Foreground" Value="{ThemeResource TaskbarCoverPlayPauseForeground}" />
                                     </VisualState.Setters>
                                 </VisualState>
                                 <VisualState x:Name="Pressed">
                                     <VisualState.Setters>
                                         <Setter Target="StateOverlay.Background" Value="{ThemeResource TaskbarCoverPlayPausePressedBackground}" />
-                                        <Setter Target="ContentPresenter.Foreground" Value="{ThemeResource TaskbarCoverPlayPauseForeground}" />
                                     </VisualState.Setters>
                                 </VisualState>
                                 <VisualState x:Name="Disabled">
                                     <VisualState.Setters>
                                         <Setter Target="StateOverlay.Background" Value="{ThemeResource TaskbarCoverPlayPauseDisabledBackground}" />
-                                        <Setter Target="ContentPresenter.Foreground" Value="{ThemeResource TaskbarCoverPlayPauseDisabledForeground}" />
+                                        <Setter Target="IconPresenter.Foreground" Value="{ThemeResource TaskbarCoverPlayPauseDisabledForeground}" />
                                     </VisualState.Setters>
                                 </VisualState>
                             </VisualStateGroup>
