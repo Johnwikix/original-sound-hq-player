@@ -435,14 +435,19 @@ internal sealed partial class RegressionApp : Application, IXamlMetadataProvider
         pairs.ScrollIntoView(pairs.SelectedItem);
         await SettleAsync();
         var longLabel = Descendants(pairs).OfType<TextBlock>().Single(text => text.Text == "Local: " + LongName);
-        var viewport = Descendants(managerView).OfType<ScrollViewer>().First();
-        viewport.ChangeView(null, viewport.ScrollableHeight, null, disableAnimation: true);
+        var viewport = FindNearestScroll(deleteButton)!;
+        var listScroll = Descendants(pairs).OfType<ScrollViewer>().First();
+        double navTop = modes.TransformToVisual(manager).TransformPoint(default).Y;
+        listScroll.ChangeView(null, listScroll.ScrollableHeight, null, disableAnimation: true);
+        deleteButton.StartBringIntoView(new BringIntoViewOptions { AnimationDesired = false });
         await SettleAsync();
         double deleteBottom = deleteButton.TransformToVisual(viewport).TransformPoint(new(0, deleteButton.ActualHeight)).Y;
         Check(detachButton.IsEnabled && !deleteButton.IsEnabled && !checkTracks.IsEnabled && viewModel.GetDeleteTarget() is null &&
             longLabel.TextWrapping == TextWrapping.Wrap && longLabel.ActualWidth <= pairs.ActualWidth &&
-            modes.MaxColumns == 1 && deleteBottom <= viewport.ActualHeight,
-            $"narrow layout wraps names and scrolls to both actions for an unavailable pair ({deleteBottom:F0} in {viewport.ActualHeight:F0})");
+            modes.MaxColumns == 1 && listScroll.VerticalOffset > 0 && FindNearestScroll(pairs) != viewport &&
+            Math.Abs(modes.TransformToVisual(manager).TransformPoint(default).Y - navTop) < 1 &&
+            deleteBottom > 0 && deleteBottom <= viewport.ViewportHeight + 1,
+            $"the list scrolls independently of mode selection and the actions for an unavailable pair ({deleteBottom:F0} in {viewport.ViewportHeight:F0})");
         await viewModel.DetachPlaylistCommand.ExecuteAsync(null);
         Check(sync.LastDetach == (2, 10, "cloud-missing", "account-2"),
             "unpair sends the exact local, remote and account IDs without deletion");
@@ -709,21 +714,30 @@ internal sealed partial class RegressionApp : Application, IXamlMetadataProvider
         sync.PullWait = null;
         await WaitForAsync(() => pullAll.IsEnabled && remote.Items.Count == 2);
 
+        window.AppWindow.Resize(new(410, 650));
+        await WaitForAsync(() => panel.XamlRoot.Size.Width < 490 && modes.MaxColumns == 1);
+        var viewport = FindNearestScroll(pullAll)!;
+        ((TextBlock)pullMode.Content).FontSize = 28;
+        await WaitForAsync(() => modes.MaxColumns == 2 && viewport.ViewportHeight >= pullAll.ActualHeight);
+        Check(pullAll.IsEnabled, "larger mode labels leave room for the form at the same window size");
+
         window.AppWindow.Resize(new(410, 425));
         await WaitForAsync(() => panel.XamlRoot.Size.Height < 500);
         await SettleAsync();
         double narrowHeight = DialogHeight(dialog);
-        var viewport = Descendants(content).OfType<ScrollViewer>().First();
-        var caption = (TextBlock)pullMode.Content;
-        caption.FontSize = 28;
-        pullAll.StartBringIntoView();
+        double navTop = modes.TransformToVisual(dialog).TransformPoint(default).Y;
+        pullAll.StartBringIntoView(new BringIntoViewOptions { AnimationDesired = false });
         await SettleAsync();
         var commandSpace = Descendants(dialog).OfType<Grid>().Single(item => item.Name == "CommandSpace");
         var closeButton = Descendants(commandSpace).OfType<Button>().Single(item => item.Name == "CloseButton");
+        double navDrift = modes.TransformToVisual(dialog).TransformPoint(default).Y - navTop;
+        double pullBottom = pullAll.TransformToVisual(viewport).TransformPoint(new(0, pullAll.ActualHeight)).Y;
         Check(narrowHeight > 0 && narrowHeight < desktopHeight &&
-            narrowHeight <= panel.XamlRoot.Size.Height && modes.MaxColumns == 1 &&
-            viewport.ActualHeight > 0 && closeButton.ActualHeight > 0 && Math.Abs(DialogHeight(dialog) - narrowHeight) < 1.1,
-            $"the short narrow surface fits the window and keeps its height with larger text ({narrowHeight:F0})");
+            narrowHeight <= panel.XamlRoot.Size.Height && modes.MaxColumns == 2 &&
+            viewport.ViewportHeight > 0 && FindNearestScroll(modes) != viewport &&
+            Math.Abs(navDrift) < 1 && pullBottom > 0 && pullBottom <= viewport.ViewportHeight + 1 &&
+            closeButton.ActualHeight > 0 && Math.Abs(DialogHeight(dialog) - narrowHeight) < 1.1,
+            $"large text keeps the mode selector fixed and the pull action reachable (surface {DialogHeight(dialog):F0}, navigation drift {navDrift:F0}, button bottom {pullBottom:F0} in {viewport.ViewportHeight:F0} DIP)");
 
         ((IInvokeProvider)new ButtonAutomationPeer(pullAll)).Invoke();
         await WaitForAsync(() => sync.LastPull is { } all && all.Guids.SequenceEqual(new[] { owned.Guid, empty.Guid }) &&
