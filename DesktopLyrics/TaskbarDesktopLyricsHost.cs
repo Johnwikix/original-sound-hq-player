@@ -148,14 +148,15 @@ internal sealed class TaskbarDesktopLyricsHost : IDesktopLyricsHost, IDesktopLyr
         return _hasCurrentBounds;
     }
 
-    public void SetUserBounds(TaskbarWindowBounds bounds)
+    public void SetUserBounds(TaskbarWindowBounds bounds, TaskbarResizeEdge resizeEdge)
     {
         if (_disposed || _isLocked() || _taskbarHwnd == IntPtr.Zero) return;
         if (!GetClientRect(_taskbarHwnd, out RECT client)) return;
         int clientWidth = Math.Max(1, client.Right - client.Left);
         int clientHeight = Math.Max(1, client.Bottom - client.Top);
-        TaskbarWindowBounds clamped = ClampBounds(bounds, clientWidth, clientHeight, clientWidth >= clientHeight);
-        ApplyBounds(clamped);
+        TaskbarWindowBounds clamped = ClampBounds(bounds, clientWidth, clientHeight,
+            clientWidth >= clientHeight, resizeEdge);
+        if ((_hasCurrentBounds && clamped == _currentBounds) || !ApplyBounds(clamped)) return;
         SaveBounds(clamped);
     }
 
@@ -227,18 +228,38 @@ internal sealed class TaskbarDesktopLyricsHost : IDesktopLyricsHost, IDesktopLyr
         return new TaskbarWindowBounds(x, y, width, height);
     }
 
-    private TaskbarWindowBounds ClampBounds(TaskbarWindowBounds bounds, int clientWidth, int clientHeight, bool horizontal)
+    private TaskbarWindowBounds ClampBounds(TaskbarWindowBounds bounds, int clientWidth, int clientHeight,
+        bool horizontal, TaskbarResizeEdge resizeEdge = TaskbarResizeEdge.None)
     {
         int requestedMinimumWidth = horizontal
             ? GetWidthForLyrics(MinimumLyricsWidth)
             : ScaleLayoutLength(MediaPanelWidth + MediaPanelGap);
         int minWidth = Math.Min(clientWidth, requestedMinimumWidth);
         int minHeight = Math.Min(clientHeight, ScaleLayoutLength(MinimumMediaHeight));
-        int width = Math.Clamp(bounds.Width, minWidth, clientWidth);
-        int height = Math.Clamp(bounds.Height, minHeight, clientHeight);
-        int x = Math.Clamp(bounds.X, 0, Math.Max(0, clientWidth - width));
-        int y = Math.Clamp(bounds.Y, 0, Math.Max(0, clientHeight - height));
+        var (x, width) = ClampDimension(bounds.X, bounds.Width, minWidth, clientWidth,
+            (resizeEdge & TaskbarResizeEdge.Left) != 0, (resizeEdge & TaskbarResizeEdge.Right) != 0);
+        var (y, height) = ClampDimension(bounds.Y, bounds.Height, minHeight, clientHeight,
+            (resizeEdge & TaskbarResizeEdge.Top) != 0, (resizeEdge & TaskbarResizeEdge.Bottom) != 0);
         return new TaskbarWindowBounds(x, y, width, height);
+    }
+
+    private static (int Origin, int Length) ClampDimension(int origin, int length, int minimum, int available,
+        bool resizeNearEdge, bool resizeFarEdge)
+    {
+        // Keep the opposite edge fixed when the pointer reaches a size limit or the taskbar boundary.
+        if (resizeNearEdge)
+        {
+            int farEdge = Math.Clamp(origin + length, minimum, available);
+            origin = Math.Clamp(origin, 0, farEdge - minimum);
+            return (origin, farEdge - origin);
+        }
+        if (resizeFarEdge)
+        {
+            origin = Math.Clamp(origin, 0, available - minimum);
+            return (origin, Math.Clamp(length, minimum, available - origin));
+        }
+        length = Math.Clamp(length, minimum, available);
+        return (Math.Clamp(origin, 0, available - length), length);
     }
 
     private int GetWidthForLyrics(int lyricsWidth) =>
@@ -260,15 +281,15 @@ internal sealed class TaskbarDesktopLyricsHost : IDesktopLyricsHost, IDesktopLyr
         _savedBounds.TaskbarHeight = bounds.Height;
     }
 
-    private void ApplyBounds(TaskbarWindowBounds bounds)
+    private bool ApplyBounds(TaskbarWindowBounds bounds)
     {
-        if (_lyricsHwnd == IntPtr.Zero || !WindowHelper.IsWindow(_lyricsHwnd)) return;
-        if (SetWindowPos(_lyricsHwnd, HWND_TOP, bounds.X, bounds.Y, bounds.Width, bounds.Height,
+        if (_lyricsHwnd == IntPtr.Zero || !WindowHelper.IsWindow(_lyricsHwnd)) return false;
+        if (!SetWindowPos(_lyricsHwnd, HWND_TOP, bounds.X, bounds.Y, bounds.Width, bounds.Height,
             SWP_NOACTIVATE | SWP_SHOWWINDOW | SWP_FRAMECHANGED))
-        {
-            _currentBounds = bounds;
-            _hasCurrentBounds = true;
-        }
+            return false;
+        _currentBounds = bounds;
+        _hasCurrentBounds = true;
+        return true;
     }
 
     private void AttachToTaskbar(IntPtr taskbar)

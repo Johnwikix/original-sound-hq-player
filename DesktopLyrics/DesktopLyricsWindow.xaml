@@ -19,6 +19,7 @@
         Background="Transparent"
         PointerCanceled="RootGrid_PointerCanceled"
         PointerCaptureLost="RootGrid_PointerCaptureLost"
+        PointerExited="RootGrid_PointerExited"
         PointerMoved="RootGrid_PointerMoved"
         PointerPressed="RootGrid_PointerPressed"
         PointerReleased="RootGrid_PointerReleased">
@@ -180,11 +181,15 @@
                                     Background="Transparent"
                                     BorderThickness="0"
                                     Command="{x:Bind AppViewModel.VolumeSliderIconButtonChangedCommand, Mode=OneWay}"
+                                    PointerWheelChanged="TaskbarVolumeButton_PointerWheelChanged"
                                     Style="{StaticResource MenuButtonStyle}">
                                     <FontIcon
                                         x:Name="TaskbarVolumeIcon"
                                         FontSize="13"
                                         Glyph="{x:Bind tools:BindUtils.VolumeToGlyphConverter(AppViewModel.Volume), Mode=OneWay}" />
+                                    <ToolTipService.ToolTip>
+                                        <ToolTip Content="{x:Bind AppViewModel.Volume, Mode=OneWay}" />
+                                    </ToolTipService.ToolTip>
                                 </Button>
                                 <Slider
                                     x:Name="TaskbarVolumeSlider"
@@ -226,11 +231,11 @@
                                 Height="32"
                                 HorizontalAlignment="Center"
                                 VerticalAlignment="Center" />
-                            <PathIcon
+                            <FontIcon
                                 x:Name="TaskbarOutputIcon"
-                                Width="20"
-                                Height="16"
-                                Data="F0 M1,4 H19 V12 H1 Z M2.5,5.5 H17.5 V10.5 H2.5 Z M4,7.25 H6 V8.75 H4 Z M7,7.25 H9 V8.75 H7 Z M15,6.5 A1.5,1.5 0 1 1 15,9.5 A1.5,1.5 0 1 1 15,6.5 Z"
+                                FontFamily="{ThemeResource SymbolThemeFontFamily}"
+                                FontSize="18"
+                                Glyph="&#xED33;"
                                 Visibility="Collapsed" />
                         </Grid>
                         <Button.Flyout>
@@ -255,57 +260,74 @@
                     </Button>
                 </Grid>
             </Border>
-            <ContentPresenter
-                x:Name="RendererHost"
+            <Grid
+                x:Name="LyricsRegion"
                 Grid.Column="1"
-                HorizontalAlignment="Stretch"
-                VerticalAlignment="Stretch" />
+                Background="Transparent"
+                PointerEntered="LyricsRegion_PointerEntered"
+                PointerExited="LyricsRegion_PointerExited">
+                <ContentPresenter
+                    x:Name="RendererHost"
+                    HorizontalAlignment="Stretch"
+                    VerticalAlignment="Stretch" />
+                <Border
+                    x:Name="TaskbarResizeBorder"
+                    BorderBrush="{ThemeResource AccentFillColorDefaultBrush}"
+                    BorderThickness="1"
+                    IsHitTestVisible="False"
+                    Visibility="Collapsed" />
+                <StackPanel
+                    x:Name="ControlPanel"
+                    HorizontalAlignment="Right"
+                    VerticalAlignment="Top"
+                    Opacity="0"
+                    Orientation="Horizontal"
+                    Spacing="6">
+                    <StackPanel.Resources>
+                        <ResourceDictionary>
+                            <ResourceDictionary.ThemeDictionaries>
+                                <!--
+                                    仅悬浮控制按钮覆写默认 Button 主题资源（模板经 ThemeResource 解析，ControlPanel 子树内生效，
+                                    不影响任务栏媒体按钮）：暗色主题用深色底 + 白色前景，保证在白色歌词背景上的可见度
+                                -->
+                                <ResourceDictionary x:Key="Default">
+                                    <SolidColorBrush x:Key="ButtonBackground" Color="#8E000000" />
+                                    <SolidColorBrush x:Key="ButtonBackgroundPointerOver" Color="#CF000000" />
+                                    <SolidColorBrush x:Key="ButtonBackgroundPressed" Color="#D3000000" />
+                                    <SolidColorBrush x:Key="ButtonForegroundPointerOver" Color="#FFFFFFFF" />
+                                    <SolidColorBrush x:Key="ButtonForegroundPressed" Color="#FFFFFFFF" />
+                                </ResourceDictionary>
+                                <!--  亮色主题镜像：浅色底 + 黑色前景，与窗口 RequestedTheme（themeChanged 同步）联动  -->
+                                <ResourceDictionary x:Key="Light">
+                                    <SolidColorBrush x:Key="ButtonBackground" Color="#8EFFFFFF" />
+                                    <SolidColorBrush x:Key="ButtonBackgroundPointerOver" Color="#CFFFFFFF" />
+                                    <SolidColorBrush x:Key="ButtonBackgroundPressed" Color="#D3FFFFFF" />
+                                    <SolidColorBrush x:Key="ButtonForegroundPointerOver" Color="#FF000000" />
+                                    <SolidColorBrush x:Key="ButtonForegroundPressed" Color="#FF000000" />
+                                </ResourceDictionary>
+                            </ResourceDictionary.ThemeDictionaries>
+                        </ResourceDictionary>
+                    </StackPanel.Resources>
+                    <Button
+                        x:Name="ToggleLyricsLockButton"
+                        AutomationProperties.AutomationId="DesktopLyricsLockButton"
+                        AutomationProperties.Name="{x:Bind tools:BindUtils.LockDesktopLyricsTextConverter(ViewModel.IsLocked), Mode=OneWay}"
+                        Command="{x:Bind ToggleDesktopLyricsLockCommand}"
+                        ToolTipService.ToolTip="{x:Bind tools:BindUtils.LockDesktopLyricsTextConverter(ViewModel.IsLocked), Mode=OneWay}">
+                        <FontIcon
+                            x:Name="LockIcon"
+                            FontFamily="{ThemeResource SymbolThemeFontFamily}"
+                            FontSize="14"
+                            Glyph="{x:Bind tools:BindUtils.LockGlyphConverter(ViewModel.IsLocked), Mode=OneWay}" />
+                    </Button>
+                    <Button x:Name="ResetLyricsBoundsButton" Click="ResetButton_Click">
+                        <FontIcon FontSize="14" Glyph="&#xE7A7;" />
+                    </Button>
+                    <Button x:Name="HideLyricsButton" Click="CloseButton_Click">
+                        <FontIcon FontSize="14" Glyph="&#xE711;" />
+                    </Button>
+                </StackPanel>
+            </Grid>
         </Grid>
-        <StackPanel
-            x:Name="ControlPanel"
-            HorizontalAlignment="Right"
-            VerticalAlignment="Top"
-            Opacity="0"
-            Orientation="Horizontal"
-            Spacing="6">
-            <StackPanel.Resources>
-                <ResourceDictionary>
-                    <ResourceDictionary.ThemeDictionaries>
-                        <!--
-                            仅悬浮控制按钮覆写默认 Button 主题资源（模板经 ThemeResource 解析，ControlPanel 子树内生效，
-                            不影响任务栏媒体按钮）：暗色主题用深色底 + 白色前景，保证在白色歌词背景上的可见度
-                        -->
-                        <ResourceDictionary x:Key="Default">
-                            <SolidColorBrush x:Key="ButtonBackground" Color="#8E000000" />
-                            <SolidColorBrush x:Key="ButtonBackgroundPointerOver" Color="#CF000000" />
-                            <SolidColorBrush x:Key="ButtonBackgroundPressed" Color="#D3000000" />
-                            <SolidColorBrush x:Key="ButtonForegroundPointerOver" Color="#FFFFFFFF" />
-                            <SolidColorBrush x:Key="ButtonForegroundPressed" Color="#FFFFFFFF" />
-                        </ResourceDictionary>
-                        <!--  亮色主题镜像：浅色底 + 黑色前景，与窗口 RequestedTheme（themeChanged 同步）联动  -->
-                        <ResourceDictionary x:Key="Light">
-                            <SolidColorBrush x:Key="ButtonBackground" Color="#8EFFFFFF" />
-                            <SolidColorBrush x:Key="ButtonBackgroundPointerOver" Color="#CFFFFFFF" />
-                            <SolidColorBrush x:Key="ButtonBackgroundPressed" Color="#D3FFFFFF" />
-                            <SolidColorBrush x:Key="ButtonForegroundPointerOver" Color="#FF000000" />
-                            <SolidColorBrush x:Key="ButtonForegroundPressed" Color="#FF000000" />
-                        </ResourceDictionary>
-                    </ResourceDictionary.ThemeDictionaries>
-                </ResourceDictionary>
-            </StackPanel.Resources>
-            <Button Click="LockButton_Click">
-                <FontIcon
-                    x:Name="LockIcon"
-                    FontFamily="{ThemeResource SymbolThemeFontFamily}"
-                    FontSize="14"
-                    Glyph="{x:Bind tools:BindUtils.LockGlyphConverter(ViewModel.IsLocked), Mode=OneWay}" />
-            </Button>
-            <Button Click="ResetButton_Click">
-                <FontIcon FontSize="14" Glyph="&#xE7A7;" />
-            </Button>
-            <Button Click="CloseButton_Click">
-                <FontIcon FontSize="14" Glyph="&#xE711;" />
-            </Button>
-        </StackPanel>
     </desktop:DesktopLyricsInputGrid>
 </winex:WindowEx>

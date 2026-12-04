@@ -4,6 +4,8 @@ using System.Windows.Input;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Input;
+using Microsoft.UI.Xaml.Media;
+using Windows.Foundation;
 using WinUIMusicPlayer.Model;
 
 namespace WinUIMusicPlayer.View.Controls;
@@ -11,6 +13,9 @@ namespace WinUIMusicPlayer.View.Controls;
 /// <summary>歌曲列表行的视觉内容；容器选择、菜单和导航由宿主页负责。</summary>
 public sealed partial class MusicListRowControl : UserControl
 {
+    [ThreadStatic]
+    private static (FontFamily Font, double FontSize, string Sample)? _durationWidthSample;
+
     public static readonly DependencyProperty MusicProperty = DependencyProperty.Register(
         nameof(Music), typeof(Music), typeof(MusicListRowControl), new PropertyMetadata(null, OnMusicChanged));
 
@@ -54,6 +59,48 @@ public sealed partial class MusicListRowControl : UserControl
 
     private GridLength TrackColumnWidth(bool visible) => visible
         ? GridLength.Auto : new GridLength(0);
+
+    private Visibility DevicePresenceVisibility(int presence)
+        => presence is 1 or 2 ? Visibility.Visible : Visibility.Collapsed;
+
+    private string DurationWidthSample(FontFamily font, double fontSize)
+    {
+        if (_durationWidthSample is { } cached && ReferenceEquals(cached.Font, font) && cached.FontSize == fontSize)
+            return cached.Sample;
+
+        // 非等宽字体也按最宽数字留宽。字偶距和上下文替换由共用样式关闭，
+        // 行内占位文字再随实际文本一同参加系统文字缩放。
+        var probe = new TextBlock
+        {
+            Style = DurationText.Style,
+            FontFamily = font,
+            FontSize = fontSize,
+            Margin = new Thickness(0),
+            IsTextScaleFactorEnabled = false,
+            UseLayoutRounding = false
+        };
+        var available = new Size(double.PositiveInfinity, double.PositiveInfinity);
+        Span<char> buffer = stackalloc char[8];
+        string widestSample = "";
+        double widestWidth = -1;
+        for (char digit = '0'; digit <= '9'; digit++)
+        {
+            buffer.Fill(digit);
+            buffer[2] = ':';
+            buffer[5] = ':';
+            string sample = new(buffer);
+            probe.Text = sample;
+            probe.Measure(available);
+            double width = probe.DesiredSize.Width;
+            if (width <= widestWidth) continue;
+
+            widestSample = sample;
+            widestWidth = width;
+        }
+
+        _durationWidthSample = (font, fontSize, widestSample);
+        return widestSample;
+    }
 
     private static void OnMusicChanged(DependencyObject sender, DependencyPropertyChangedEventArgs args)
     {
