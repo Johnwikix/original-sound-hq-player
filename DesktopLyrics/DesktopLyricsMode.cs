@@ -23,7 +23,7 @@ internal interface IDesktopLyricsBoundsHost
 {
     bool TryGetBounds(out TaskbarWindowBounds bounds);
 
-    void SetUserBounds(TaskbarWindowBounds bounds);
+    void SetUserBounds(TaskbarWindowBounds bounds, TaskbarResizeEdge resizeEdge);
 
     void ResetUserBounds();
 
@@ -32,6 +32,16 @@ internal interface IDesktopLyricsBoundsHost
 }
 
 internal readonly record struct TaskbarWindowBounds(int X, int Y, int Width, int Height);
+
+[Flags]
+internal enum TaskbarResizeEdge
+{
+    None = 0,
+    Left = 1,
+    Top = 2,
+    Right = 4,
+    Bottom = 8,
+}
 
 /// <summary>顶层悬浮宿主：窗口本身负责位置、可见性和交互。</summary>
 internal sealed class FloatingDesktopLyricsHost : IDesktopLyricsHost

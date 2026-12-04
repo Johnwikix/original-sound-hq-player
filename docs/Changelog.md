@@ -1,3 +1,21 @@
+## 2026-12-04 对齐任务栏歌词的音量按钮交互
+
+- `DesktopLyricsWindow` 的音量按钮悬停时显示当前音量，滚轮按主播放栏的 5 点步长调节，单击仍可切换静音。
+- `DesktopLyricsWindow` 的输出设备按钮使用系统 Headphone3 图标。
+
+## 2026-12-04 改进任务栏歌词锁定与缩放
+
+- `DesktopLyricsWindow` 在锁定时悬停歌词列显示解锁按钮，解锁后显示可拖动的歌词边框。
+- `TaskbarDesktopLyricsHost` 将缩放限制在任务栏范围内，拖动边缘时保留对侧位置。
+
+## 2026-12-04 收紧歌曲时长与队列按钮间距
+
+- `MusicListRowControl` 右对齐时长并缩小与队列按钮的间距，分钟和小时格式按当前字体共用列宽，队列按钮保留 32 DIP 命中区域。
+
+## 2026-12-04 将歌曲设备状态移至封面
+
+- `MusicListRowControl` 移除独立的 USB/MTP 设备状态列，在封面右下角显示匹配图标，保留整块封面的播放入口。
+
 ## 2026-12-04 保持启动同步时的歌曲列表稳定
 
 - `WebDavLibraryService`、`MusicDatabaseService.WebDav` 跳过未发生曲库变化的启动扫描结果。多个远程来源有变化时合并成一次曲库更新。
