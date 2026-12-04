@@ -120,6 +120,7 @@ internal sealed partial class CatalogServiceApp : Application
         using var transport = new WebDavTransport();
         await using var first = new Fixture();
         await using var second = new Fixture();
+        await using var third = new Fixture();
         await using var manual = new Fixture();
         var sqlite = await OpenAsync(directory, mustBeFresh: true);
         try
@@ -132,7 +133,7 @@ internal sealed partial class CatalogServiceApp : Application
                 await service.StartAsync(projection);
                 var metadata = new RemoteMetadata("Tagged track", "", "", 1, 1, 2001, 44100, 2, 16, 320, 1000);
                 RemoteMetadataProbe.ReadForFixture = () => metadata;
-                var sources = new[] { first, second }.Select((server, index) => new WebDavSource
+                var sources = new[] { first, second, third }.Select((server, index) => new WebDavSource
                 {
                     Name = $"Startup source {index}", BaseUri = server.Root, ScanOnStartup = true, ReadMetadata = index == 0
                 }).ToArray();
@@ -140,8 +141,8 @@ internal sealed partial class CatalogServiceApp : Application
 
                 await ScanAsync();
                 Check(projection.SnapshotPublications == 1 && projection.IncrementalSnapshotPublications == 1,
-                    $"two changed startup sources published {projection.SnapshotPublications} library snapshots; expected one incremental publication");
-                Check(projection.SongsSource.Count == 2, "startup reconciliation lost committed tracks");
+                    $"three changed startup sources published {projection.SnapshotPublications} library snapshots; expected one incremental publication");
+                Check(projection.SongsSource.Count == 3, "startup reconciliation lost committed tracks");
                 var original = projection.SongsSource.ToArray();
                 var tagged = original.Single(song => song.SourceId == sources[0].Id);
                 Check(tagged.Title == "Tagged track" && tagged.Duration == TimeSpan.FromSeconds(1), "WebDAV tags were not published with the initial track");
@@ -176,7 +177,7 @@ internal sealed partial class CatalogServiceApp : Application
                     && replacement != tagged && replacement.ImageHash != initialCover && replacement.MetadataRevision == tagged.MetadataRevision
                     && projection.FindById(original.Single(song => song.SourceId == sources[1].Id).Id) == original.Single(song => song.SourceId == sources[1].Id),
                     "a new remote version did not replace just the row with the stale cover");
-                Log("PASS: two startup sources, one incremental final publication, unchanged retry, live duration change, and cover row replacement");
+                Log("PASS: three startup sources, one incremental final publication, unchanged retry, live duration change, and cover row replacement");
 
                 var manualSource = new WebDavSource { Name = "Manual source", BaseUri = manual.Root, ReadMetadata = false };
                 await database.SaveWebDavSourceAsync(manualSource);
@@ -206,7 +207,7 @@ internal sealed partial class CatalogServiceApp : Application
                     await configured.WaitAsync(token);
                     Check(projection.SnapshotPublications == 5 && service.GetStatus(sources[0].Id) is { Phase: "Cancelled" }
                         && projection.FindById(tagged.Id) is { IsMissing: true } && projection.FindById(local.Id) == local
-                        && projection.SongsSource.Count == 4 && !projection.PublishedOffUiThread,
+                        && projection.SongsSource.Count == 5 && !projection.PublishedOffUiThread,
                         "cancel did not preserve a committed missing flag, the local row, and the independent manual scan");
                 }
                 finally { release.TrySetResult(); }

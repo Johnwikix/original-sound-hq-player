@@ -61,7 +61,7 @@ public partial class WebDavSourcesViewModel : ObservableObject
         library.SourceAvailabilityChanged += OnSourceAvailabilityChanged;
         library.SourcesChanged += OnSourcesChanged;
     }
-    public async Task LoadAsync()
+    public async Task LoadAsync(bool refreshCacheSize = true)
     {
         if (_stopped) return;
         await _loadGate.WaitAsync();
@@ -101,7 +101,7 @@ public partial class WebDavSourcesViewModel : ObservableObject
                 _loaded = true;
                 _app.State.Preferences.PropertyChanged += OnPreferencesChanged;
             }
-            await RefreshCacheSizeAsync();
+            if (refreshCacheSize) await RefreshCacheSizeAsync();
         }
         catch { Status = ToolUtils.GetString("WebDavErrorConnectionFailed"); }
         finally { _loadGate.Release(); }

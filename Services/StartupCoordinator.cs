@@ -32,18 +32,18 @@ namespace WinUIMusicPlayer.Services
             MusicDatabaseService = musicDatabaseService;
         }
         // 应用启动时执行初始化
-        public async Task StartAsync(CancellationToken cancellationToken)
+        public async Task StartAsync(CancellationToken hostCancellationToken)
         {
+            var lifecycle = App.Services.GetRequiredService<AppLifecycle>();
             using var startupCancellation = CancellationTokenSource.CreateLinkedTokenSource(
-                cancellationToken, App.Services.GetRequiredService<AppLifecycle>().StoppingToken);
-            cancellationToken = startupCancellation.Token;
+                hostCancellationToken, lifecycle.StoppingToken);
+            var cancellationToken = startupCancellation.Token;
             var startup = Stopwatch.StartNew();
             var logger = App.GetLogger<StartupCoordinator>();
             // 音频进程与解码库预热先于用户协议启动，IPC 在解码依赖就绪后完成握手。
             // 连接等待与数据库初始化、协议阅读并行；进度由标题栏指示。
             var shutdown = App.Services.GetRequiredService<ShutdownCoordinator>();
             shutdown.RegisterStop(UiLayoutDiagnostics.StopAsync);
-            var lifecycle = App.Services.GetRequiredService<AppLifecycle>();
             // 先停止 USB 发现/扫描，再等待导出任务排空，避免台账提交被长扫描阻塞。
             var usb = AppViewModel.UsbDeviceService;
             shutdown.RegisterStop(usb.StopAsync);
@@ -79,13 +79,17 @@ namespace WinUIMusicPlayer.Services
             audio.Start();
             shutdown.RegisterCleanup(ipcService.Dispose);
             AppViewModel.Progress.Begin(ProgressCenter.Keys.IpcConnecting, ToolUtils.GetString("ProgressConnecting"));
-            var ipcInitialization = ipcService.InitializingAsync();
+            _ = ipcService.InitializingAsync();
+            var preparedSettings = MusicDatabaseService.PrepareStartupSettingsAsync(cancellationToken);
+            shutdown.RegisterCleanup(() => preparedSettings);
             await MusicDatabaseService.Initialize();
+            cancellationToken.ThrowIfCancellationRequested();
             var appViewModel = App.Services.GetRequiredService<AppViewModel>();
             await Task.WhenAll(
                 MusicDatabaseService.GetEqualizerSettingsAsync(),
-                MusicDatabaseService.GetSettingsAsync());
-            MusicDatabaseService.LoadWindowState();
+                MusicDatabaseService.GetSettingsAsync(preparedSettings, cancellationToken));
+            cancellationToken.ThrowIfCancellationRequested();
+            MusicDatabaseService.LoadWindowAndBrowseState();
             App.MainWindow = App.Services.GetRequiredService<MainWindow>();
             App.Services.GetRequiredService<PlaybackProgressService>().Attach(ipcService, App.MainWindow.DispatcherQueue);
             devices.Attach(ipcService, App.MainWindow.DispatcherQueue);
@@ -101,16 +105,13 @@ namespace WinUIMusicPlayer.Services
             lastFmPlayback.Start(App.MainWindow.DispatcherQueue);
             lastFmSettings.Start(App.MainWindow.DispatcherQueue);
             shutdown.RegisterStop(lastFmPlayback.StopAsync);
-            // Register before the first startup await, including the initialization-failure path.
+            // 在 Last.fm 读取状态前登记退出步骤，初始化失败时同样清理。
             shutdown.RegisterStop(async () =>
             {
                 try { await applicationTasks.DrainCommittedAsync(); }
                 finally { await lastFm.StopAsync(); }
             });
             shutdown.RegisterStop(lastFmSettings.StopAsync);
-            try { await lastFm.StartAsync(); }
-            catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested) { throw; }
-            catch (Exception ex) { logger.LogWarning("Last.fm initialization failed: {Type}", ex.GetType().Name); }
             var remoteSync = App.Services.GetRequiredService<RemoteSyncService>();
             var remoteSyncPlayback = App.Services.GetRequiredService<RemoteSync.RemotePlaybackBridge>();
             shutdown.RegisterStop(remoteSyncPlayback.StopAsync);
@@ -120,9 +121,20 @@ namespace WinUIMusicPlayer.Services
             var remoteSources = App.Services.GetRequiredService<WebDavSourcesViewModel>();
             shutdown.RegisterStop(remoteSources.StopAsync);
             shutdown.RegisterStop(remoteLibrary.StopAsync);
-            await remoteLibrary.StartAsync(appViewModel);
-            await remoteSources.LoadAsync();
             shutdown.RegisterStop(appViewModel.StopAsync);
+            var lastFmInitialization = StartLastFmAsync(lastFm, logger, cancellationToken);
+            var remoteSourcesInitialization = StartRemoteSourcesAsync();
+            await Task.WhenAll(lastFmInitialization, remoteSourcesInitialization);
+            cancellationToken.ThrowIfCancellationRequested();
+
+            async Task StartRemoteSourcesAsync()
+            {
+                await remoteLibrary.StartAsync(appViewModel);
+                cancellationToken.ThrowIfCancellationRequested();
+                // 来源选择器需要列表和缓存设置。磁盘用量统计在窗口布局完成后再开始。
+                await remoteSources.LoadAsync(refreshCacheSize: false);
+            }
+
             var lyricsLoader = App.Services.GetRequiredService<LyricsLoader>();
             shutdown.RegisterStop(() => { lyricsLoader.Dispose(); return Task.CompletedTask; });
             shutdown.RegisterStop(applicationTasks.DrainAsync);
@@ -144,11 +156,11 @@ namespace WinUIMusicPlayer.Services
             shutdown.RegisterCleanup(App.Services.GetRequiredService<OneShotPlaybackService>().Dispose);
             App.MainWindow.Activate();
             shell.CompleteWindowCreation();
-            await WaitForContentLoadedAsync((FrameworkElement)App.MainWindow.Content);
+            await WaitForContentLoadedAsync((FrameworkElement)App.MainWindow.Content, cancellationToken);
             logger.LogInformation("启动窗口就绪：{ElapsedMs} ms", startup.ElapsedMilliseconds);
-            // 主界面立即显示：无 Loading 过渡层，缓存库/播放状态/引擎就绪后逐步流入。
-            // 首装时用户协议弹窗覆盖在主界面之上。
+            // 主界面使用已保存的启动页。首装协议弹窗覆盖在主界面上。
             App.MainWindow.ShowMainPage();
+            _ = remoteSources.RefreshCacheSizeAsync();
             var acceptance = AgreementAcceptanceStore.ForCurrentUser();
             if (!await acceptance.HasAcceptedAsync(AgreementAcceptanceStore.CurrentVersion))
             {
@@ -190,16 +202,18 @@ namespace WinUIMusicPlayer.Services
             shutdown.RegisterCleanup(() => CoverLoadQueue.Shutdown(TimeSpan.FromSeconds(3)));
             var licenseInitialization = App.Services.GetRequiredService<LicenseService>().InitializeAsync();
             AppViewModel.Progress.Begin(ProgressCenter.Keys.LibraryLoading, ToolUtils.GetString("ProgressLoadingLibrary"));
+            var playbackRestoration = Task.Run(
+                () => LoadCachedLibraryAsync(MusicDatabaseService, cancellationToken), cancellationToken);
             var libraryInitialization = Task.Run(async () =>
             {
-                await LoadCachedLibraryAsync(MusicDatabaseService, cancellationToken);
+                await playbackRestoration.ConfigureAwait(false);
+                cancellationToken.ThrowIfCancellationRequested();
                 // Keep disk enumeration off the UI thread and before cover restoration.
                 ToolUtils.CleanupStaleCacheFiles();
             }, cancellationToken);
-            // 引擎轨：连接完成后推送首曲与设置，与许可/缓存库并行，不阻塞主界面显示；
-            // 完成前播放入口保持置灰（IsPlaybackEngineReady）。
+            // 输出准备与许可和播放状态恢复并行，首曲和设置仍使用恢复后的状态。
             _engineInitialization = Task.Run(() => InitializePlaybackEngineAsync(
-                ipcInitialization, licenseInitialization, libraryInitialization, cancellationToken));
+                ipcService, licenseInitialization, playbackRestoration, hostCancellationToken, lifecycle.StoppingToken));
             shutdown.RegisterCleanup(() => _engineInitialization ?? Task.CompletedTask);
             await Task.WhenAll(licenseInitialization, libraryInitialization).WaitAsync(cancellationToken);
             AppViewModel.Progress.Complete(ProgressCenter.Keys.LibraryLoading);
@@ -227,15 +241,21 @@ namespace WinUIMusicPlayer.Services
             logger.LogInformation("协议确认后核心启动完成：{ElapsedMs} ms", startup.ElapsedMilliseconds);
         }
 
-        /// <summary>等待 IPC 连接、许可与缓存库（播放状态来源）后推送首曲；后台线程运行，VM 更新回 UI 线程。</summary>
+        /// <summary>确认输出准备、许可和播放状态恢复后推送首曲及设置，在 UI 线程发布结果。</summary>
         private async Task InitializePlaybackEngineAsync(
-            Task ipcInitialization, Task licenseInitialization, Task libraryInitialization,
-            CancellationToken cancellationToken)
+            IpcService ipcService, Task licenseInitialization, Task playbackRestoration,
+            CancellationToken hostCancellationToken, CancellationToken stoppingToken)
         {
-            var ipcService = App.Services.GetRequiredService<IpcService>();
+            // Host.StartAsync 可能先完成。引擎任务自行保持退出订阅至首推结束。
+            using var initializationCancellation = CancellationTokenSource.CreateLinkedTokenSource(hostCancellationToken, stoppingToken);
+            var cancellationToken = initializationCancellation.Token;
             try
             {
-                await Task.WhenAll(ipcInitialization, licenseInitialization, libraryInitialization).WaitAsync(cancellationToken);
+                await Task.WhenAll(
+                    ipcService.PrepareInitialOutputAsync(cancellationToken),
+                    licenseInitialization.WaitAsync(cancellationToken),
+                    playbackRestoration.WaitAsync(cancellationToken)).ConfigureAwait(false);
+                cancellationToken.ThrowIfCancellationRequested();
                 // 一次性外部文件已解析完成时（固定盘文件已入库为库内行），首推直接加载它，
                 // 省去先加载恢复曲再切换的一次开销；解析未完成则照常推恢复曲，
                 // 外部文件在引擎就绪后接替播放（OneShotPlaybackService 事件驱动派发）。
@@ -254,6 +274,7 @@ namespace WinUIMusicPlayer.Services
             if (cancellationToken.IsCancellationRequested) return;
             await App.MainWindow.DispatcherQueue.EnqueueAsync(() =>
             {
+                if (cancellationToken.IsCancellationRequested) return;
                 // 连接阶段结束即移除进度层任务条目；入口可用性由 UpdatePlaybackEngineReady 汇总判定。
                 AppViewModel.Progress.Complete(ProgressCenter.Keys.IpcConnecting);
                 UpdatePlaybackEngineReady();
@@ -297,17 +318,21 @@ namespace WinUIMusicPlayer.Services
             App.GetLogger<StartupCoordinator>().LogInformation("启动完成，主界面与系统交互已启用");
         }
 
-        private static Task WaitForContentLoadedAsync(FrameworkElement content)
+        private static async Task StartLastFmAsync(LastFm.LastFmService lastFm, ILogger logger, CancellationToken token)
         {
-            if (content.IsLoaded) return Task.CompletedTask;
+            try { await lastFm.StartAsync(); }
+            catch (OperationCanceledException) when (token.IsCancellationRequested) { throw; }
+            catch (Exception ex) { logger.LogWarning("Last.fm initialization failed: {Type}", ex.GetType().Name); }
+        }
+
+        private static async Task WaitForContentLoadedAsync(FrameworkElement content, CancellationToken token)
+        {
+            if (content.IsLoaded) return;
             var completion = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-            void Loaded(object sender, RoutedEventArgs args)
-            {
-                content.Loaded -= Loaded;
-                completion.SetResult();
-            }
+            void Loaded(object sender, RoutedEventArgs args) => completion.TrySetResult();
             content.Loaded += Loaded;
-            return completion.Task;
+            try { await completion.Task.WaitAsync(token); }
+            finally { content.Loaded -= Loaded; }
         }
 
         private async Task CheckVersionUpdateAsync()
@@ -390,7 +415,7 @@ namespace WinUIMusicPlayer.Services
                     // 无变更不刷新：避免启动时列表在数据未变的情况下被 Reset 二次重置（闪两次）。
                     // 失败也可能已提交部分批次；只刷新库，不重放启动状态或重建用户的播放队列。
                     if (!token.IsCancellationRequested && changed)
-                        await AppViewModel.RefreshSongsSourceAsync(token);
+                        await MusicDatabaseService.PublishLibrarySnapshotAsync(token, preserveRows: true);
                 }
                 logger.LogInformation("启动后台音乐扫描完成，{Result}", changed ? "数据库有变更" : "数据库无变更");
             }
