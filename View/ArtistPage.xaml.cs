@@ -1,10 +1,8 @@
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
-using Microsoft.UI.Xaml.Input;
 using WinRT;
 using WinUIMusicPlayer.Helper;
-using WinUIMusicPlayer.Model;
 using WinUIMusicPlayer.Utils;
 using WinUIMusicPlayer.ViewModel;
 
@@ -74,16 +72,6 @@ namespace WinUIMusicPlayer.View
         {
             if (item is null) return null;
             return ToolUtils.FindVisualChild<Border>(item, b => b.Name == "CoverBorder");
-        }
-
-        private void Artist_RightTapped(object sender, RightTappedRoutedEventArgs e)
-        {
-            var frameworkElement = e.OriginalSource as FrameworkElement;
-            if (frameworkElement?.DataContext is Music clickedItem)
-            {
-                ViewModel.SelectedItem = clickedItem;
-            }
-            e.Handled = true;
         }
 
         public void EnterDetailFromCrossLink()

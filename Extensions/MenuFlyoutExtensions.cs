@@ -53,9 +53,11 @@ namespace WinUIMusicPlayer.Extensions
             var items = GetItemsSource(flyout);
             if (items == null) return;
 
-            // 获取被点击条目的 DataContext (ConnectionItem/AlbumItem)
-            // 如果 Flyout 放在 Style 里，Target 就是 GridViewItem
+            RebuildItems(flyout, items);
+        }
 
+        internal static void RebuildItems(MenuFlyout flyout, IEnumerable<MenuModel> items)
+        {
             flyout.Items.Clear();
             foreach (var item in items)
             {

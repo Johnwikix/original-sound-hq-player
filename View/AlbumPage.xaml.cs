@@ -1,10 +1,8 @@
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
-using Microsoft.UI.Xaml.Input;
 using WinRT;
 using WinUIMusicPlayer.Helper;
-using WinUIMusicPlayer.Model;
 using WinUIMusicPlayer.Utils;
 using WinUIMusicPlayer.ViewModel;
 
@@ -36,16 +34,6 @@ namespace WinUIMusicPlayer.View
             _coverAnimation.Cancel();
             DetailView.ViewModel.IsClosingForTransition = false;
             // 缓存的网格仍需接收空 View，解除隐藏页对旧曲库分组的引用。
-        }
-
-        private void Album_RightTapped(object sender, RightTappedRoutedEventArgs e)
-        {
-            var frameworkElement = e.OriginalSource as FrameworkElement;
-            if (frameworkElement?.DataContext is Music clickedItem)
-            {
-                ViewModel.SelectedItem = clickedItem;
-            }
-            e.Handled = true;
         }
 
         private void AlbumGridView_ItemClick(object sender, ItemClickEventArgs e)

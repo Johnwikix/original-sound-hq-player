@@ -1,8 +1,7 @@
 using CommunityToolkit.Mvvm.ComponentModel;
-using CommunityToolkit.Mvvm.Input;
 using Microsoft.UI.Xaml.Controls;
-using Microsoft.UI.Xaml.Media.Animation;
 using System;
+using System.Collections.Generic;
 using System.Collections.ObjectModel;
 using System.Linq;
 using System.Threading.Tasks;
@@ -10,20 +9,15 @@ using WinRT;
 using WinUIMusicPlayer.Model;
 using WinUIMusicPlayer.Services;
 using WinUIMusicPlayer.Utils;
-using WinUIMusicPlayer.View;
-using WinUIMusicPlayer.View.Controls;
 using WinUIMusicPlayer.View.SubView;
-using ZLinq;
 
 namespace WinUIMusicPlayer.ViewModel
 {
-    public partial class AlbumViewModel : ObservableObject
+    public class AlbumViewModel : ObservableObject
     {
-        public Music SelectedItem { get; set => SetProperty(ref field, value); }
-        public ObservableCollection<MenuModel> AlbumMenuOptions { get; set => SetProperty(ref field, value); } = [];
         public bool IsInDetailMode { get; set => SetProperty(ref field, value); }
-        private MusicDatabaseService _musicDatabaseService;
-        private MusicBrowseViewModel MusicBrowseViewModel { get; set; }
+        private readonly MusicDatabaseService _musicDatabaseService;
+        private MusicBrowseViewModel MusicBrowseViewModel { get; }
         public AppViewModel AppViewModel { get; }
         public WinUIMusicPlayer.State.AppState State => AppViewModel.State;
 
@@ -32,40 +26,17 @@ namespace WinUIMusicPlayer.ViewModel
             MusicBrowseViewModel = musicBrowseViewModel;
             AppViewModel = appViewModel;
             _musicDatabaseService = musicDatabaseService;
-            InitalizeOption();
         }
 
-        private void InitalizeOption()
+        internal ObservableCollection<MenuModel> CreateMenu(Music group)
         {
-            AlbumMenuOptions.Add(new() { Title = ToolUtils.GetString("FlyoutPlayItem"), Tag = "Play", Command = PlayCommand });
-            AlbumMenuOptions.Add(new() { Title = ToolUtils.GetString("AddToFavourite"), Tag = "AddToFavour", Command = AddToFavourCommand });
-            AlbumMenuOptions.Add(new() { Title = ToolUtils.GetString("FlyoutAddToPlaylistItem"), Tag = "AddToPlayList", Children = [] });
-            AlbumMenuOptions.Add(new() { Title = ToolUtils.GetString("FlyoutPropertiesItem"), Tag = "Property", Command = ShowPropertyWindowCommand });
+            string album = group.Album;
+            return MusicGroupCommands.BuildMenu(AppViewModel, group, FindSongs(album),
+                () => AddToFavour(album),
+                playlistId => AddToPlayList(album, playlistId),
+                target => TransmitFileToUsb(album, target),
+                () => new AlbumDetailWindow(group).Activate());
         }
-
-        public void UpdateAlbumMenuOptionsPlayList()
-        {
-            var option = AlbumMenuOptions.AsValueEnumerable().FirstOrDefault(a => (string)a.Tag == "AddToPlayList");
-            option?.Children.Clear();
-            foreach (var item in AppViewModel.AllPlayList)
-            {
-                option?.Children.Add(new() { Title = item.Name, PlaylistOrigin = item.CreationOrigin, Tag = item.Id, Command = AddToPlayListCommand });
-            }
-        }
-
-        [RelayCommand]
-        private void PrepareMenu()
-        {
-            UpdateAlbumMenuOptionsPlayList();
-            UpDateUsbDeviceMenuflyout();
-            var songs = AppViewModel.SongsSource.Where(m =>
-                LibraryQueries.IsBrowsable(m) && m.Album is not null && SelectedItem is not null &&
-                m.Album.Equals(SelectedItem.Album, StringComparison.OrdinalIgnoreCase));
-            ToolUtils.UpdateMusicMenuAvailability(AlbumMenuOptions, songs, SelectedItem);
-        }
-
-        public void UpDateUsbDeviceMenuflyout()
-            => ToolUtils.UpdateUsbSendMenu(AlbumMenuOptions, TransmitFileToUsbCommand);
 
         public void ReceiveNavigation()
         {
@@ -131,20 +102,21 @@ namespace WinUIMusicPlayer.ViewModel
             // This method is kept for future use (e.g. forced refresh).
         }
 
-        [RelayCommand]
-        private async Task Play()
+        internal async Task PlayAsync(Music? group)
         {
-            if (!AppViewModel.CanStartPlayback) return;
+            if (group is null || !AppViewModel.CanStartPlayback) return;
+            string album = group.Album;
             var srcSpan = System.Runtime.InteropServices.CollectionsMarshal.AsSpan(AppViewModel.SongsSource);
             var pool = System.Buffers.ArrayPool<Music>.Shared;
             var buf = pool.Rent(Math.Max(srcSpan.Length, 1));
             int count = 0;
+            Music first;
             try
             {
                 for (int i = 0; i < srcSpan.Length; i++)
                 {
                     var m = srcSpan[i];
-                    if (LibraryQueries.IsBrowsable(m) && m.Album is not null && m.Album.Equals(SelectedItem.Album, StringComparison.OrdinalIgnoreCase))
+                    if (IsAlbumSong(m, album))
                     {
                         buf[count++] = m;
                     }
@@ -155,48 +127,35 @@ namespace WinUIMusicPlayer.ViewModel
                 slice.Sort(static (a, b) => (a.DiskNumber, a.TrackNumber, a.Id).CompareTo((b.DiskNumber, b.TrackNumber, b.Id)));
 
                 AppViewModel.SetBrowseQueue(new BulkObservableCollection<Music>(slice.ToArray()));
-                await MusicBrowseViewModel.PlayMusic(music: slice[0], IsChangeList: true);
+                first = slice[0];
             }
             finally
             {
                 pool.Return(buf, clearArray: true);
             }
-        }
-        [RelayCommand]
-        private void AddToFavour()
-        {
-            var albums = AppViewModel.SongsSource.AsValueEnumerable()
-               .Where(m => LibraryQueries.IsBrowsable(m) && m.Album is not null && m.Album.Equals(SelectedItem.Album, StringComparison.OrdinalIgnoreCase))
-               .OrderByDescending(m => m.DiskNumber).ThenByDescending(m => m.TrackNumber);
-            foreach (var album in albums)
-            {
-                MusicCommands.AddToFavouriteCommand.Execute(album);
-            }
-        }
-        [RelayCommand]
-        private void ShowPropertyWindow()
-        {
-            var albumDetailWindow = new AlbumDetailWindow(SelectedItem);
-            albumDetailWindow.Activate();
+            await MusicBrowseViewModel.PlayMusic(music: first, IsChangeList: true);
         }
 
-        [RelayCommand]
-        private void AddToPlayList(int playListId)
+        private void AddToFavour(string album)
         {
-            var albums = AppViewModel.SongsSource
-              .Where(m => LibraryQueries.IsBrowsable(m) && m.Album is not null && m.Album.Equals(SelectedItem.Album, StringComparison.OrdinalIgnoreCase))
-              .OrderBy(m => m.DiskNumber).ThenBy(m => m.TrackNumber).ThenBy(m => m.Id);
-            _ = _musicDatabaseService.AddMusicListToPlayList(albums, playListId);
+            var songs = FindSongs(album).OrderByDescending(m => m.DiskNumber).ThenByDescending(m => m.TrackNumber);
+            foreach (var song in songs)
+                MusicCommands.AddToFavouriteCommand.Execute(song);
         }
 
-        [RelayCommand]
-        public async Task TransmitFileToUsb(UsbSendTarget? target)
-        {
-            var albums = AppViewModel.SongsSource
-                .Where(m => LibraryQueries.IsBrowsable(m) && m.Album is not null && m.Album.Equals(SelectedItem.Album, StringComparison.OrdinalIgnoreCase))
-                .OrderBy(m => m.DiskNumber).ThenBy(m => m.TrackNumber).ThenBy(m => m.Id);
-            if (target?.Device is null) return;
-            await AppViewModel.TransmitFileToUsb(albums, target.Device, target.Format, target.BitrateKbps);
-        }
+        private void AddToPlayList(string album, int playListId)
+            => _ = _musicDatabaseService.AddMusicListToPlayList(FindOrderedSongs(album), playListId);
+
+        private Task TransmitFileToUsb(string album, UsbSendTarget? target) => target?.Device is null
+            ? Task.CompletedTask
+            : AppViewModel.TransmitFileToUsb(FindOrderedSongs(album), target.Device, target.Format, target.BitrateKbps);
+
+        private IEnumerable<Music> FindOrderedSongs(string album)
+            => FindSongs(album).OrderBy(m => m.DiskNumber).ThenBy(m => m.TrackNumber).ThenBy(m => m.Id);
+
+        private IEnumerable<Music> FindSongs(string album) => AppViewModel.SongsSource.Where(m => IsAlbumSong(m, album));
+
+        private static bool IsAlbumSong(Music song, string album)
+            => LibraryQueries.IsBrowsable(song) && song.Album?.Equals(album, StringComparison.OrdinalIgnoreCase) == true;
     }
 }

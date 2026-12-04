@@ -1,8 +1,7 @@
 using CommunityToolkit.Mvvm.ComponentModel;
-using CommunityToolkit.Mvvm.Input;
 using Microsoft.UI.Xaml.Controls;
-using Microsoft.UI.Xaml.Media.Animation;
 using System;
+using System.Collections.Generic;
 using System.Collections.ObjectModel;
 using System.Linq;
 using System.Threading.Tasks;
@@ -10,29 +9,22 @@ using WinRT;
 using WinUIMusicPlayer.Model;
 using WinUIMusicPlayer.Services;
 using WinUIMusicPlayer.Utils;
-using WinUIMusicPlayer.View;
-using ZLinq;
 
 namespace WinUIMusicPlayer.ViewModel
 {
-    public partial class ArtistViewModel : ObservableObject
+    public class ArtistViewModel : ObservableObject
     {
-        public Music SelectedItem { get; set => SetProperty(ref field, value); }
-        public ObservableCollection<MenuModel> ArtistMenuOptions { get; set => SetProperty(ref field, value); } = [];
         public bool IsInDetailMode { get; set => SetProperty(ref field, value); }
         private MusicBrowseViewModel? _musicBrowseViewModel { get; }
         public AppViewModel AppViewModel { get; }
         public WinUIMusicPlayer.State.AppState State => AppViewModel.State;
         private MusicDatabaseService _musicDatabaseService { get; }
-        //private ArtistPage? currentPage { get; set; }
-        //private ContextMenuService _contextMenuService { get; }
 
         public ArtistViewModel(MusicBrowseViewModel? musicBrowseViewModel, AppViewModel appViewModel, MusicDatabaseService musicDatabaseService)
         {
             _musicBrowseViewModel = musicBrowseViewModel;
             AppViewModel = appViewModel;
             _musicDatabaseService = musicDatabaseService;
-            InitalizeOption();
         }
 
         public void ReceiveNavigation()
@@ -59,35 +51,15 @@ namespace WinUIMusicPlayer.ViewModel
             AppViewModel.CancelSongCollectionRefresh(AppViewModel.ArtistSongs);
         }
 
-        private void InitalizeOption()
+        internal ObservableCollection<MenuModel> CreateMenu(Music group)
         {
-            ArtistMenuOptions.Add(new() { Title = ToolUtils.GetString("FlyoutPlayItem"), Tag = "Play", Command = PlayCommand });
-            ArtistMenuOptions.Add(new() { Title = ToolUtils.GetString("AddToFavourite"), Tag = "AddToFavour", Command = AddToFavourCommand });
-            ArtistMenuOptions.Add(new() { Title = ToolUtils.GetString("FlyoutAddToPlaylistItem"), Tag = "AddToPlayList", Children = [] });
+            string artist = group.Author;
+            return MusicGroupCommands.BuildMenu(AppViewModel, group,
+                AppViewModel.SongsSource.Where(m => ArtistHelper.IsMusicByArtist(m, artist)),
+                () => AddToFavour(artist),
+                playlistId => AddToPlayList(artist, playlistId),
+                target => TransmitFileToUsb(artist, target));
         }
-
-        public void UpdateAlbumMenuOptionsPlayList()
-        {
-            var option = ArtistMenuOptions.AsValueEnumerable().FirstOrDefault(a => (string)a.Tag == "AddToPlayList");
-            option?.Children.Clear();
-            foreach (var item in AppViewModel.AllPlayList)
-            {
-                option?.Children.Add(new() { Title = item.Name, PlaylistOrigin = item.CreationOrigin, Tag = item.Id, Command = AddToPlayListCommand });
-            }
-        }
-
-        [RelayCommand]
-        private void PrepareMenu()
-        {
-            UpdateAlbumMenuOptionsPlayList();
-            UpDateUsbDeviceMenuflyout();
-            var songs = AppViewModel.SongsSource.Where(m =>
-                SelectedItem is not null && ArtistHelper.IsMusicByArtist(m, SelectedItem.Author));
-            ToolUtils.UpdateMusicMenuAvailability(ArtistMenuOptions, songs, SelectedItem);
-        }
-
-        public void UpDateUsbDeviceMenuflyout()
-            => ToolUtils.UpdateUsbSendMenu(ArtistMenuOptions, TransmitFileToUsbCommand);
 
         public void ArtistGridView_ItemClick(object sender, ItemClickEventArgs e)
         {
@@ -124,20 +96,21 @@ namespace WinUIMusicPlayer.ViewModel
 
         public void RefreshDetailView() { }
 
-        [RelayCommand]
-        private async Task Play()
+        internal async Task PlayAsync(Music? group)
         {
-            if (!AppViewModel.CanStartPlayback) return;
+            if (group is null || !AppViewModel.CanStartPlayback) return;
+            string artist = group.Author;
             var srcSpan = System.Runtime.InteropServices.CollectionsMarshal.AsSpan(AppViewModel.SongsSource);
             var pool = System.Buffers.ArrayPool<Music>.Shared;
             var buf = pool.Rent(Math.Max(srcSpan.Length, 1));
             int count = 0;
+            Music first;
             try
             {
                 for (int i = 0; i < srcSpan.Length; i++)
                 {
                     var m = srcSpan[i];
-                    if (LibraryQueries.IsBrowsable(m) && ArtistHelper.IsMusicByArtist(m, SelectedItem.Author))
+                    if (IsArtistSong(m, artist))
                     {
                         buf[count++] = m;
                     }
@@ -145,45 +118,35 @@ namespace WinUIMusicPlayer.ViewModel
                 if (count == 0 || _musicBrowseViewModel is null) return;
 
                 var slice = buf.AsSpan(0, count);
-                slice.Sort((a, b) => CjkStringComparer.Compare(a.Album, b.Album));
+                slice.Sort(static (a, b) => CjkStringComparer.Compare(a.Album, b.Album));
 
                 AppViewModel.SetBrowseQueue(new BulkObservableCollection<Music>(slice.ToArray()));
-                await _musicBrowseViewModel.PlayMusic(music: slice[0], IsChangeList: true);
+                first = slice[0];
             }
             finally
             {
                 pool.Return(buf, clearArray: true);
             }
-        }
-        [RelayCommand]
-        private void AddToFavour()
-        {
-            var artists = AppViewModel.SongsSource.AsValueEnumerable()
-                .Where(m => LibraryQueries.IsBrowsable(m) && ArtistHelper.IsMusicByArtist(m, SelectedItem.Author))
-                .OrderBy(m => m.Album, CjkStringComparer.Instance);
-            foreach (var artist in artists)
-            {
-                MusicCommands.AddToFavouriteCommand.Execute(artist);
-            }
+            await _musicBrowseViewModel.PlayMusic(music: first, IsChangeList: true);
         }
 
-        [RelayCommand]
-        private void AddToPlayList(int playListId)
+        private void AddToFavour(string artist)
         {
-            var albums = AppViewModel.SongsSource
-                .Where(m => LibraryQueries.IsBrowsable(m) && ArtistHelper.IsMusicByArtist(m, SelectedItem.Author))
-                .OrderBy(m => m.Album, CjkStringComparer.Instance);
-            _ = _musicDatabaseService.AddMusicListToPlayList(albums, playListId);
+            foreach (var song in FindOrderedSongs(artist))
+                MusicCommands.AddToFavouriteCommand.Execute(song);
         }
 
-        [RelayCommand]
-        public async Task TransmitFileToUsb(UsbSendTarget? target)
-        {
-            var artists = AppViewModel.SongsSource
-                .Where(m => LibraryQueries.IsBrowsable(m) && ArtistHelper.IsMusicByArtist(m, SelectedItem.Author))
-                .OrderBy(m => m.Album, CjkStringComparer.Instance);
-            if (target?.Device is null) return;
-            await AppViewModel.TransmitFileToUsb(artists, target.Device, target.Format, target.BitrateKbps);
-        }
+        private void AddToPlayList(string artist, int playListId)
+            => _ = _musicDatabaseService.AddMusicListToPlayList(FindOrderedSongs(artist), playListId);
+
+        private Task TransmitFileToUsb(string artist, UsbSendTarget? target) => target?.Device is null
+            ? Task.CompletedTask
+            : AppViewModel.TransmitFileToUsb(FindOrderedSongs(artist), target.Device, target.Format, target.BitrateKbps);
+
+        private IEnumerable<Music> FindOrderedSongs(string artist)
+            => AppViewModel.SongsSource.Where(m => IsArtistSong(m, artist)).OrderBy(m => m.Album, CjkStringComparer.Instance);
+
+        private static bool IsArtistSong(Music song, string artist)
+            => LibraryQueries.IsBrowsable(song) && ArtistHelper.IsMusicByArtist(song, artist);
     }
 }

@@ -1,0 +1,117 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<UserControl
+    x:Class="WinUIMusicPlayer.View.Controls.MusicGroupGridCardControl"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:behaviors="using:WinUIMusicPlayer.Behaviors"
+    xmlns:interactivity="using:Microsoft.Xaml.Interactivity"
+    xmlns:tools="using:WinUIMusicPlayer.Utils"
+    IsTabStop="False">
+    <Grid
+        Width="170"
+        Height="{x:Bind GetCardHeight(IsArtist), Mode=OneWay}"
+        Background="Transparent"
+        RowDefinitions="Auto,Auto,*">
+        <Grid Width="158" Height="158" Margin="0,6,0,2" HorizontalAlignment="Center">
+            <Border
+                x:Name="CoverBorder"
+                CornerRadius="{x:Bind GetCoverCornerRadius(IsArtist), Mode=OneWay}">
+                <Grid Width="158" Height="158">
+                    <Grid Background="{ThemeResource SolidBackgroundFillColorSecondaryBrush}">
+                        <FontIcon
+                            FontSize="50"
+                            Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                            Glyph="{x:Bind GetCoverGlyph(IsArtist), Mode=OneWay}" />
+                    </Grid>
+                    <Image HorizontalAlignment="Center" VerticalAlignment="Center" Stretch="UniformToFill">
+                        <interactivity:Interaction.Behaviors>
+                            <behaviors:AlbumCoverBehavior Music="{x:Bind Music, Mode=OneWay}" />
+                        </interactivity:Interaction.Behaviors>
+                    </Image>
+                </Grid>
+            </Border>
+            <Grid
+                x:Name="DeviceBadge"
+                Margin="0,0,5,5"
+                HorizontalAlignment="Right"
+                VerticalAlignment="Bottom"
+                IsHitTestVisible="False">
+                <FontIcon
+                    FontSize="16"
+                    Glyph="{x:Bind tools:BindUtils.IsExistOnDeviceGlyphConverter(Music.IsExistOnDevice), Mode=OneWay}"
+                    Visibility="{x:Bind tools:BindUtils.BoolToVisibilityReConverter(IsArtist), Mode=OneWay}" />
+                <FontIcon
+                    FontSize="16"
+                    Glyph="{x:Bind tools:BindUtils.IsExistOnDeviceGlyphConverter(Music.ArtistTileSource.IsExistOnDevice), Mode=OneWay}"
+                    Visibility="{x:Bind tools:BindUtils.BoolToVisibilityConverter(IsArtist), Mode=OneWay}" />
+            </Grid>
+            <Border
+                x:Name="CoverHoverTint"
+                Background="{ThemeResource SolidBackgroundFillColorBaseBrush}"
+                CornerRadius="{x:Bind GetCoverCornerRadius(IsArtist), Mode=OneWay}"
+                IsHitTestVisible="False"
+                Opacity="0" />
+            <Grid x:Name="ActionOverlay" IsHitTestVisible="False" Opacity="0">
+                <Button
+                    x:Name="PlayBtn"
+                    Width="36"
+                    Height="36"
+                    Margin="4,0,4,4"
+                    HorizontalAlignment="Left"
+                    VerticalAlignment="Bottom"
+                    AutomationProperties.AccessibilityView="Raw"
+                    AutomationProperties.Name="{x:Bind tools:ToolUtils.GetString('FlyoutPlayItem')}"
+                    Command="{x:Bind PlayCommand, Mode=OneWay}"
+                    CommandParameter="{x:Bind Music, Mode=OneWay}"
+                    IsTabStop="False"
+                    Style="{StaticResource CircularButtonStyle}">
+                    <FontIcon FontSize="14" Glyph="&#xE768;" />
+                </Button>
+                <Button
+                    x:Name="MoreBtn"
+                    Width="36"
+                    Height="36"
+                    Margin="4,0,4,4"
+                    HorizontalAlignment="Right"
+                    VerticalAlignment="Bottom"
+                    AutomationProperties.AccessibilityView="Raw"
+                    AutomationProperties.Name="{x:Bind tools:ToolUtils.GetString('WebDavMoreAction')}"
+                    IsTabStop="False"
+                    Style="{StaticResource CircularButtonStyle}">
+                    <Button.Flyout>
+                        <MenuFlyout Closed="OnMenuClosed" Opening="OnMenuOpening" />
+                    </Button.Flyout>
+                    <FontIcon FontSize="14" Glyph="&#xE712;" />
+                </Button>
+            </Grid>
+        </Grid>
+        <TextBlock
+            Grid.Row="1"
+            Width="158"
+            Margin="0,4,0,2"
+            FontWeight="SemiBold"
+            Text="{x:Bind GetTitle(Music.Album, Music.Author, IsArtist), Mode=OneWay}"
+            TextTrimming="CharacterEllipsis" />
+        <Grid
+            Grid.Row="2"
+            Width="158"
+            ColumnDefinitions="*,Auto,Auto"
+            Visibility="{x:Bind tools:BindUtils.BoolToVisibilityReConverter(IsArtist), Mode=OneWay}">
+            <TextBlock
+                FontSize="12"
+                Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                Text="{x:Bind Music.Author, Mode=OneWay}"
+                TextTrimming="CharacterEllipsis" />
+            <TextBlock
+                Grid.Column="1"
+                FontSize="12"
+                Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                Text="{x:Bind GetAlbumSongCount(Music.Album, IsArtist), Mode=OneWay}" />
+            <TextBlock
+                x:Uid="AlbumSongs"
+                Grid.Column="2"
+                FontSize="12"
+                Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+        </Grid>
+    </Grid>
+</UserControl>
