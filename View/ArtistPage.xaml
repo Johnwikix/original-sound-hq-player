@@ -6,10 +6,7 @@
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
     xmlns:behaviors="using:WinUIMusicPlayer.Behaviors"
     xmlns:controls="using:WinUIMusicPlayer.View.Controls"
-    xmlns:converters="using:WinUIMusicPlayer.Converters"
     xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
-    xmlns:extensions="using:WinUIMusicPlayer.Extensions"
-    xmlns:local="using:WinUIMusicPlayer.View"
     xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
     xmlns:model="using:WinUIMusicPlayer.Model"
     mc:Ignorable="d">
@@ -22,24 +19,17 @@
                 <GridView
                     x:Name="ArtistsGridView"
                     Margin="10,0,0,0"
+                    controls:MusicGroupGridCardActions.IsEnabled="{x:Bind tools:BindUtils.BoolToBoolReConverter(ViewModel.IsInDetailMode), Mode=OneWay}"
                     behaviors:CoverGridItemHover.IsEnabled="True"
                     IsItemClickEnabled="True"
-                    IsRightTapEnabled="True"
                     ItemClick="ArtistGridView_ItemClick"
                     ItemsSource="{x:Bind ViewModel.AppViewModel.ArtistPageSource.View, Mode=OneWay}"
-                    RightTapped="Artist_RightTapped"
                     SelectionMode="None">
                     <GridView.Resources>
                         <ResourceDictionary Source="/Style/CoverGridItemHover.xaml" />
                     </GridView.Resources>
                     <GridView.ItemContainerStyle>
-                        <Style BasedOn="{StaticResource CoverGridItemStyle}" TargetType="GridViewItem">
-                            <Setter Property="ContextFlyout">
-                                <Setter.Value>
-                                    <MenuFlyout extensions:MenuFlyoutExtensions.PrepareCommand="{x:Bind ViewModel.PrepareMenuCommand}" extensions:MenuFlyoutExtensions.ItemsSource="{x:Bind ViewModel.ArtistMenuOptions, Mode=OneWay}" />
-                                </Setter.Value>
-                            </Setter>
-                        </Style>
+                        <StaticResource ResourceKey="CoverGridItemStyle" />
                     </GridView.ItemContainerStyle>
                     <GridView.GroupStyle>
                         <GroupStyle>
@@ -63,7 +53,7 @@
                                 <Border
                                     x:Name="CoverGridHoverBackground"
                                     Style="{StaticResource CoverGridItemHoverBackgroundStyle}" />
-                                <controls:ArtistGridCardControl Music="{x:Bind}" />
+                                <controls:MusicGroupGridCardControl x:Name="GroupCard" IsArtist="True" Music="{x:Bind}" PlayCommand="{x:Bind PlayArtistCommand}" />
                             </Grid>
                         </DataTemplate>
                     </GridView.ItemTemplate>
