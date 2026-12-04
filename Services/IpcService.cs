@@ -1,4 +1,5 @@
 using BassPlayerIpc.Shared;
+using CommunityToolkit.WinUI;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using System;
@@ -161,27 +162,51 @@ namespace WinUIMusicPlayer.Services
         private static void QueueShutdown()
             => ThreadPool.QueueUserWorkItem(static _ => ShutdownApp());
 
-        public async Task InitializeMusic(Music? music)
+        internal async Task PrepareInitialOutputAsync(CancellationToken cancellationToken)
         {
+            await InitializingAsync().WaitAsync(cancellationToken).ConfigureAwait(false);
+            cancellationToken.ThrowIfCancellationRequested();
+
             // 将旧版名称/索引迁移为稳定 ID，避免用户尚未打开设置页时选错端点。
-            if (string.IsNullOrEmpty(AppSettings.WasapiEndpointId) && AppSettings.OutputMode.StartsWith("Wasapi", StringComparison.Ordinal))
+            string outputMode = AppSettings.OutputMode;
+            string deviceName = AppSettings.DeviceName;
+            if (string.IsNullOrEmpty(AppSettings.WasapiEndpointId) && outputMode.StartsWith("Wasapi", StringComparison.Ordinal))
             {
-                var devices = await GetWasapiDevices();
-                int matches = 0, selectedId = -1;
+                var devices = await GetDevicesPaged(CommandId.GetWasapiDevices, MessageTypeId.WasapiDevices, requireComplete: false)
+                    .ConfigureAwait(false);
+                cancellationToken.ThrowIfCancellationRequested();
+                int matches = 0;
+                int selectedId = -1;
+                string? endpointId = null;
                 foreach (var device in devices)
                 {
-                    if (device.name != AppSettings.DeviceName) continue;
-                    matches++; selectedId = device.id;
+                    if (device.name != deviceName) continue;
+                    matches++;
+                    selectedId = device.id;
+                    endpointId = device.endpoint;
                 }
-                AppSettings.BassOutputDeviceId = matches == 1 ? selectedId : -1;
-                if (matches == 1) AppSettings.WasapiEndpointId = GetWasapiEndpointId(selectedId);
-                else _logger.LogWarning("Saved WASAPI device is missing or ambiguous; using default endpoint");
+                // 设备选择也在 UI 线程提交。枚举期间的新选择优先于旧设置迁移。
+                await App.MainWindow.DispatcherQueue.EnqueueAsync(() =>
+                {
+                    if (cancellationToken.IsCancellationRequested ||
+                        AppSettings.OutputMode != outputMode || AppSettings.DeviceName != deviceName ||
+                        !string.IsNullOrEmpty(AppSettings.WasapiEndpointId)) return;
+
+                    AppSettings.BassOutputDeviceId = matches == 1 ? selectedId : -1;
+                    if (matches == 1) AppSettings.WasapiEndpointId = endpointId;
+                    else _logger.LogWarning("Saved WASAPI device is missing or ambiguous; using default endpoint");
+                }).ConfigureAwait(false);
             }
-            try { await UpdateDeviceCorrectionsAsync(force: true); }
+            cancellationToken.ThrowIfCancellationRequested();
+            try { await UpdateDeviceCorrectionsAsync(force: true).ConfigureAwait(false); }
             catch (Exception ex)
             {
                 _logger.LogWarning(ex, "Startup correction synchronization was not confirmed; initialization will continue");
             }
+        }
+
+        internal async Task InitializeMusic(Music? music)
+        {
             if (music is not null && !music.IsRemote)
                 await SetAudioInput(PlaybackCoordinator.GetAudioInput(music));
             UpdateEq();

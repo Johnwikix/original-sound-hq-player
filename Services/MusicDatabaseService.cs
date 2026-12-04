@@ -153,13 +153,13 @@ namespace WinUIMusicPlayer.Services
             }
         }
 
-        private string GetSettingsFilePath()
+        private string GetSettingsFilePath(bool createDirectory = true)
         {
             try
             {
                 string userProfilePath = Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments);
                 string appFolderPath = Path.Combine(userProfilePath, "OriginalSoundPlayer", "Settings");
-                if (!Directory.Exists(appFolderPath))
+                if (createDirectory && !Directory.Exists(appFolderPath))
                 {
                     Directory.CreateDirectory(appFolderPath);
                 }
@@ -709,12 +709,55 @@ namespace WinUIMusicPlayer.Services
             finally { _correctionSaveGate.Release(); }
         }
 
-        public async Task<SaveSettings> GetSettings()
+        internal readonly record struct PreparedStartupSettings(
+            string Path, long Length, DateTime LastWriteUtc, SaveSettings Value, byte[] Serialized);
+
+        internal Task<PreparedStartupSettings?> PrepareStartupSettingsAsync(CancellationToken token)
+        {
+            // 仅预读已有文件。缺失、损坏或读取失败按原路径在数据库初始化后处理。
+            try
+            {
+                string path = GetSettingsFilePath(createDirectory: false);
+                return Task.Run(() => ReadStartupSettingsAsync(path, token));
+            }
+            catch { return Task.FromResult<PreparedStartupSettings?>(null); }
+        }
+
+        private static async Task<PreparedStartupSettings?> ReadStartupSettingsAsync(string path, CancellationToken token)
+        {
+            try
+            {
+                var file = new FileInfo(path);
+                if (!file.Exists) return null;
+                long length = file.Length;
+                DateTime lastWriteUtc = file.LastWriteTimeUtc;
+                var bytes = await File.ReadAllBytesAsync(path, token).ConfigureAwait(false);
+                var format = SettingsJsonContext.Default.SaveSettings;
+                var settings = JsonSerializer.Deserialize(bytes, format);
+                return settings is null ? null : new(path, length, lastWriteUtc, settings,
+                    JsonSerializer.SerializeToUtf8Bytes(settings, format));
+            }
+            catch { return null; }
+        }
+
+        public Task<SaveSettings> GetSettings() => GetSettings(prepared: null);
+
+        private async Task<SaveSettings> GetSettings(PreparedStartupSettings? prepared)
         {
             string path = SettingsPath;
             await _settingsIoGate.WaitAsync();
             try
             {
+                if (prepared is { } cached && string.Equals(path, cached.Path, StringComparison.OrdinalIgnoreCase))
+                {
+                    var file = new FileInfo(path);
+                    if (file.Exists && file.Length == cached.Length && file.LastWriteTimeUtc == cached.LastWriteUtc)
+                    {
+                        _settingsReadFailed = false;
+                        _lastSettingsBytes = cached.Serialized;
+                        return cached.Value;
+                    }
+                }
                 var result = await BassPlayerIpc.Shared.AtomicSettingsFile.LoadAsync(path,
                     SettingsJsonContext.Default.SaveSettings, SaveSettings.CreateForNewUser, SaveSettings.CreateForNewUser,
                     onReset: preserved => _logger.LogWarning("Settings.json 已恢复默认值，损坏文件保留在 {Path}", preserved));
@@ -901,7 +944,8 @@ namespace WinUIMusicPlayer.Services
             finally { _libraryPublishGate.Release(); }
         }
 
-        internal async Task PublishLibrarySnapshotAsync(CancellationToken token, bool preserveRows = false)
+        internal async Task PublishLibrarySnapshotAsync(CancellationToken token, bool preserveRows = false,
+            bool refreshAllViews = false)
         {
             await _libraryPublishGate.WaitAsync(token).ConfigureAwait(false);
             try
@@ -912,7 +956,7 @@ namespace WinUIMusicPlayer.Services
                 {
                     if (token.IsCancellationRequested || !AppViewModel.CanPublishState) return;
                     AppData.AllPlayListMusics = entries;
-                    AppViewModel.ApplyLibrarySnapshot(songs, preserveRows);
+                    AppViewModel.ApplyLibrarySnapshot(songs, preserveRows, refreshAllViews);
                 }).ConfigureAwait(false);
             }
             finally { _libraryPublishGate.Release(); }
@@ -1043,8 +1087,6 @@ namespace WinUIMusicPlayer.Services
                 AppViewModel.CurrentPlayingMusic = LoadCurrentPlayingMusic(playState.LastPlayedMusicId);
                 AppViewModel.Volume = playState.Volume;
                 AppViewModel.TempVolume = playState.Volume;
-                AppViewModel.SelectedSortOption = AppViewModel.SortOptions.AsValueEnumerable().FirstOrDefault(item => item.Tag == playState.SortOrder)
-                    ?? AppViewModel.SortOptions.AsValueEnumerable().FirstOrDefault() ?? new SortOption("DefaultOrder", "SortOrderDefault");
                 if (isFirstTime)
                 {
                     _ = WritePlayStateToJson(playState);
@@ -1052,20 +1094,15 @@ namespace WinUIMusicPlayer.Services
             });
         }
 
-        public void LoadWindowState()
+        public void LoadWindowAndBrowseState()
         {
             string path = PlayStatePath;
-            if (!File.Exists(path))
-            {
-                _currentPlayState = new SavePlayState();
-                return;
-            }
             _playStateIoGate.Wait();
             try
             {
-                string json = File.ReadAllText(path);
-                _currentPlayState = JsonSerializer.Deserialize(json, PlayStateJsonContext.Default.SavePlayState)
-                    ?? new SavePlayState();
+                _currentPlayState = File.Exists(path)
+                    ? JsonSerializer.Deserialize(File.ReadAllText(path), PlayStateJsonContext.Default.SavePlayState) ?? new SavePlayState()
+                    : new SavePlayState();
             }
             catch (JsonException ex)
             {
@@ -1075,13 +1112,16 @@ namespace WinUIMusicPlayer.Services
             }
             catch (Exception ex)
             {
-                _logger.LogError(ex, $"LoadWindowState 读取播放状态文件时出错: {ex.Message}");
+                _logger.LogError(ex, "读取播放状态文件时出错: {Message}", ex.Message);
                 _currentPlayState = new SavePlayState();
             }
             finally
             {
                 _playStateIoGate.Release();
             }
+            // 首次导航和缓存曲库发布都应使用已保存排序，避免显示默认顺序后再重排。
+            AppViewModel.SelectedSortOption = AppViewModel.SortOptions.AsValueEnumerable().FirstOrDefault(item => item.Tag == _currentPlayState.SortOrder)
+                ?? AppViewModel.SortOptions.AsValueEnumerable().FirstOrDefault() ?? new SortOption("DefaultOrder", "SortOrderDefault");
         }
 
         public async Task GetEqualizerSettingsAsync()
@@ -1104,9 +1144,11 @@ namespace WinUIMusicPlayer.Services
             }
         }
 
-        public async Task GetSettingsAsync()
+        internal async Task GetSettingsAsync(Task<PreparedStartupSettings?> preparation, CancellationToken token)
         {
-            var settings = await GetSettings();
+            var prepared = await preparation;
+            token.ThrowIfCancellationRequested();
+            var settings = await GetSettings(prepared);
             if (settings is null)
             {
                 settings = new SaveSettings

@@ -1,3 +1,11 @@
+## 2026-12-04 缩短主窗口与播放引擎启动等待
+
+- `StartupCoordinator`、`MusicDatabaseService` 在数据库初始化期间预读已有设置，窗口仍使用原有主题、输出及浏览配置。
+- `StartupCoordinator`、`WebDavSourcesViewModel` 并行准备远程来源和 Last.fm，将缓存占用统计移到主窗口就绪后的后台。
+- `StartupCoordinator`、`IpcService` 将输出设备识别和校正确认与许可查询及播放状态恢复并行，首曲仍等待播放依赖就绪。
+- `MusicDatabaseService` 在首次显示曲库前恢复排序，本地启动扫描完成时复用未变化的曲目行。
+- `MusicDatabaseService.RemoteSync`、`AppViewModel` 发布账户同步快照后只更新歌单标题和受影响的详情，避免再次刷新收藏和歌曲列表。
+
 ## 2026-12-04 添加专辑与艺术家封面操作
 
 - `AlbumPage`、`ArtistPage` 采用播放列表式的封面悬停样式，显示播放和更多按钮，也可用键盘聚焦或触控长按调出。

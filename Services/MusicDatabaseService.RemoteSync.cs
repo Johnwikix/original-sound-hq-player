@@ -43,7 +43,8 @@ public partial class MusicDatabaseService
         await _remoteSyncPublishGate.WaitAsync(token).ConfigureAwait(false);
         try
         {
-            await PublishLibrarySnapshotAsync(token, preserveRows: true).ConfigureAwait(false);
+            await PublishLibrarySnapshotAsync(token, preserveRows: true, refreshAllViews: true).ConfigureAwait(false);
+            // 歌单可能在曲库发布期间由用户新建、重命名或重排。等曲库发布后读取最新标题。
             var saved = await _dbConnection.QueryAsync<PlayList>("SELECT * FROM PlayList ORDER BY SortOrder,Id").ConfigureAwait(false);
             await App.MainWindow.DispatcherQueue.EnqueueAsync(() =>
             {
@@ -63,10 +64,12 @@ public partial class MusicDatabaseService
                     else refreshed.Add(row);
                 }
 
+                bool clearedSelection = false;
                 if (!current.SequenceEqual(refreshed))
                 {
                     if (!refreshed.Any(item => item.Id == AppViewModel.CurrentPlayListId))
                     {
+                        clearedSelection = AppViewModel.CurrentPlayListId != 0;
                         AppViewModel.CurrentPlayListId = 0;
                         AppViewModel.CurrentPlayList = null;
                     }
@@ -74,7 +77,8 @@ public partial class MusicDatabaseService
                 }
                 AppViewModel.RefreshPlayListSummaries();
                 AppViewModel.UpdateMenuOptionsPlayList();
-                AppViewModel.RefreshAllViews();
+                // 曲库快照已刷新收藏和曲目。只有当前歌单被删除时需要重新映射可见详情。
+                if (clearedSelection) _ = AppViewModel.RefreshPlayListSongMapping();
                 AppViewModel.NotifySharedFavoriteChanged();
             }).ConfigureAwait(false);
         }

@@ -419,7 +419,7 @@ namespace WinUIMusicPlayer.ViewModel
 
         public void NotifySongsSourceChanged() => PublishSongsSourceChanged(reconcilePlayback: false);
 
-        private void PublishSongsSourceChanged(bool reconcilePlayback)
+        private void PublishSongsSourceChanged(bool reconcilePlayback, bool refreshAllViews = false)
         {
             _appendedSongIds = null;
             _libraryQueries.Invalidate();
@@ -428,7 +428,7 @@ namespace WinUIMusicPlayer.ViewModel
             SongsSourceChanged?.Invoke();
             RefreshPlayListSummaries();
             LibraryEmptyVisibility = !State.Library.Songs.Exists(LibraryQueries.IsBrowsable) ? Visibility.Visible : Visibility.Collapsed;
-            if (IsInitialized)
+            if (IsInitialized || refreshAllViews)
             {
                 RefreshAllViews();
             }
@@ -516,7 +516,7 @@ namespace WinUIMusicPlayer.ViewModel
         public Task RefreshSongsSourceAsync(CancellationToken cancellationToken = default)
             => _musicDatabaseService.PublishLibrarySnapshotAsync(cancellationToken);
 
-        internal void ApplyLibrarySnapshot(List<Music> songs, bool preserveRows)
+        internal void ApplyLibrarySnapshot(List<Music> songs, bool preserveRows, bool refreshAllViews = false)
         {
             if (preserveRows)
             {
@@ -537,7 +537,7 @@ namespace WinUIMusicPlayer.ViewModel
             SongsSource.Clear();
             SongsSource.AddRange(songs);
             if (!preserveRows) _projections.ReleaseInactiveBrowseViews();
-            PublishSongsSourceChanged(reconcilePlayback: true);
+            PublishSongsSourceChanged(reconcilePlayback: true, refreshAllViews: refreshAllViews);
         }
 
         internal void ApplyVersionState(int musicId, IReadOnlyList<Music> members)
