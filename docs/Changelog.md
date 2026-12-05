@@ -1,6 +1,19 @@
+## 2026-12-05 放大开始菜单图标并补齐无底板资源
+
+- `Assets/Square44x44Logo` 补齐 Windows 应用列表图标所用的 14 个像素尺寸，各提供默认、深色无底板和浅色无底板资源。图形贴齐画布四边，保留圆角与双音符。
+
+## 2026-12-05 本地化西语商店名称与开始菜单短名
+
+- `Strings/es`、`_tools/update_store_listing.py` 将西语安装包与商店名称统一为 Sincerus — Reproductor de música Hi‑Fi。
+- `Package.appxmanifest` 将开始菜单显示名改为本地化短名，简体中文的开始菜单与应用内统一显示 Sincerus 溯音。安装包标题采用商店全名。
+
+## 2026-12-05 去除应用图标边缘高光
+
+- `Assets` 采用哑光边缘，保留双音符轮廓，小尺寸图标增加透明边距，改善任务栏和托盘的显示。
+
 ## 2026-12-05 在设置中显示实际输出
 
-- `GeneralSettingsControl`、`OutputDeviceText` 在输出设备下方单行显示实际使用的设备、输出模式和格式，过长的设备名称以省略号显示，悬停可查看全名。
+- `GeneralSettingsControl`、`OutputDeviceText` 在输出设备卡片的描述中单行显示实际使用的设备、输出模式和格式，过长的设备名称以省略号显示，悬停可查看全名。
 
 ## 2026-12-05 播放器更名为 Sincerus 溯音
 

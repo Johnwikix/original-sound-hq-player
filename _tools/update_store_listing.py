@@ -13,6 +13,7 @@ SHORT_LIMIT = 500       # ShortDescription limit
 
 ZH_TITLE = "Sincerus 溯音 · 高保真音乐播放器"
 EN_TITLE = "Sincerus — Hi‑Fi Music Player"
+ES_TITLE = "Sincerus — Reproductor de música Hi‑Fi"
 
 # ---------------------------------------------------------------- ReleaseNotes
 
@@ -186,7 +187,7 @@ Main program (including the standalone AudioPlayer engine): https://github.com/J
 5. Feedback
 QQ groups for feedback and discussion: 1009034363 / 1033738779"""
 
-ES_DESC = f"""{EN_TITLE}
+ES_DESC = f"""{ES_TITLE}
 OriginalSound HQ Player ahora se llama Sincerus.
 1. Descripción del Producto
 Sincerus es una aplicación WinUI dedicada a brindar a los amantes de la música una experiencia de sonido original máxima. Se centra en la reproducción de audio de alta calidad y rompe los límites de la escucha convencional gracias a una excelente tecnología. La aplicación funciona con un motor de audio independiente basado en decodificación FFmpeg e interoperación WASAPI/ASIO desarrollada a medida, y procesa toda la cadena en coma flotante de 64 bits. Admite más de 12 formatos de música, incluidos DSD (DSF/DFF), FLAC, WAV, MP3, AAC, M4A, OGG/OGA, Opus, WMA, AIFF, APE y WavPack (WV), y puede convertir el audio compatible a WAV, FLAC, ALAC, MP3, AAC, OGG y Opus (formatos con pérdida con bitrate seleccionable). La salida de audio admite WASAPI exclusivo/compartido, DirectSound, ASIO y DSD DoP/Native.
@@ -272,7 +273,7 @@ for name, t, lim in (
 
 for row in rows[1:]:
     if row and row[0] == "Title":
-        row[3:7] = [EN_TITLE, ZH_TITLE, EN_TITLE, EN_TITLE]
+        row[3:7] = [EN_TITLE, ZH_TITLE, EN_TITLE, ES_TITLE]
         break
 
 rows[1][4], rows[1][5], rows[1][6] = ZH_DESC, EN_DESC, ES_DESC
