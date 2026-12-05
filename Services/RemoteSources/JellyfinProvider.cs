@@ -22,7 +22,7 @@ internal sealed partial class JellyfinProvider(RemoteMediaHttp http) : IRemoteSy
         string? deviceId = null)
     {
         string device = Guid.TryParse(deviceId, out Guid id) ? id.ToString("N") : Guid.NewGuid().ToString("N");
-        string authorization = $"MediaBrowser Client=\"Original Sound Player\", Device=\"Windows\", DeviceId=\"{device}\", Version=\"1.0.0\"";
+        string authorization = $"MediaBrowser Client=\"Sincerus\", Device=\"Windows\", DeviceId=\"{device}\", Version=\"1.0.0\"";
         byte[] body = JsonSerializer.SerializeToUtf8Bytes(new JellyfinLogin(userName, password), JellyfinJsonContext.Default.JellyfinLogin);
         try
         {

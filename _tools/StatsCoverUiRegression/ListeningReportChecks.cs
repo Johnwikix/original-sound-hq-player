@@ -267,7 +267,7 @@ internal static class ListeningReportChecks
         var canvas = Find<Grid>((FrameworkElement)preview.Content, grid => grid.Name == "PosterCanvas")!;
         var posterCover = Find<Border>((FrameworkElement)preview.Content, border => border.Name == "PosterCover")!;
         await UntilAsync(() => viewport.ActualHeight > 0 && canvas.ActualHeight > 0);
-        check(Find<TextBlock>(canvas, item => item.Text == "OriginalSound HQ Player") is not null &&
+        check(Find<TextBlock>(canvas, item => item.Text == "Sincerus") is not null &&
             Find<TextBlock>(canvas, item => item.Text == reportSnapshot.Heading) is not null &&
             Find<TextBlock>(canvas, item => item.Text == reportSnapshot.Coverage) is not null,
             "the poster shows the localized app name, month and coverage");
@@ -359,7 +359,7 @@ internal static class ListeningReportChecks
         record($"PNG save at {rasterization:P0} scale: {watch.Elapsed.TotalMilliseconds:F0} ms, managed process allocation delta " +
             $"{GC.GetTotalAllocatedBytes(precise: true) - managedBefore:N0} B, private bytes change at completion {process.PrivateMemorySize64 - privateBefore:N0} B.");
         check(vm.SaveStatus.Contains(png, StringComparison.Ordinal) && File.Exists(png) &&
-            suggested == "OriginalSound-Listening-" + reportPeriod && !Directory.GetFiles(directory, "*.part").Any(),
+            suggested == "Sincerus-Listening-" + reportPeriod && !Directory.GetFiles(directory, "*.part").Any(),
             "summary PNG replaces the existing file and cleans temporary output");
         using (var file = File.OpenRead(png))
         using (var stream = file.AsRandomAccessStream())

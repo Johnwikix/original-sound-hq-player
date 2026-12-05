@@ -28,7 +28,7 @@ public sealed class LastFmApiClient : IDisposable
         _http = http;
         _endpoint = endpoint;
         _http.Timeout = TimeSpan.FromSeconds(15);
-        _http.DefaultRequestHeaders.UserAgent.ParseAdd("OriginalSoundPlayer/1.0");
+        _http.DefaultRequestHeaders.UserAgent.ParseAdd("Sincerus/1.0");
     }
 
     public async Task<string> GetTokenAsync(LastFmCredentials credentials, CancellationToken token)

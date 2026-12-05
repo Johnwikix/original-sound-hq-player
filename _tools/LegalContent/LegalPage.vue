@@ -17,7 +17,7 @@ const navigationLabel = computed(() => (isChinese.value ? '法律文件' : 'Lega
 const contentsLabel = computed(() => (isChinese.value ? '本页内容' : 'On this page'))
 const importantLabel = computed(() => (isChinese.value ? '重要条款' : 'Important terms'))
 useHead(() => ({
-  title: `${document.value.title} · OriginalSound HQ`,
+  title: `${document.value.title} · ${isChinese.value ? '溯音' : 'Sincerus'}`,
   meta: [{ name: 'description', content: document.value.summary }],
 }))
 </script>

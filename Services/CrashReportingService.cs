@@ -157,8 +157,8 @@ internal static class CrashReportingService
                 dwSize = Marshal.SizeOf<WerReportInformation>(),
                 // MSIX 安装路径（WindowsApps 下）可能超过字段上限，超长会使整个封送失败，
                 // 因此所有内联字符串字段都先截断。
-                wzFriendlyEventName = TruncateTo("OriginalSound HIFI Player handled exception", 127),
-                wzApplicationName = TruncateTo("OriginalSound HIFI Player", 127),
+                wzFriendlyEventName = TruncateTo("Sincerus handled exception", 127),
+                wzApplicationName = TruncateTo("Sincerus", 127),
                 wzApplicationPath = TruncateTo(Environment.ProcessPath ?? string.Empty, 259),
                 wzDescription = TruncateTo("Handled .NET exception captured while the application kept running.", 511),
             };

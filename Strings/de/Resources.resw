@@ -118,7 +118,7 @@
     <value>System.Resources.ResXResourceWriter, System.Windows.Forms, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089</value>
   </resheader>
   <data name="AppTitle.Text" xml:space="preserve">
-    <value>Original-Sound HQ Player</value>
+    <value>Sincerus</value>
   </data>
   <data name="ProgressConnecting" xml:space="preserve">
     <value>Audiomodul wird verbunden</value>
@@ -223,7 +223,10 @@
     <value>Mal</value>
   </data>
   <data name="AppMainTitle" xml:space="preserve">
-    <value>Original-Sound HQ Player</value>
+    <value>Sincerus</value>
+  </data>
+  <data name="AppPackageTitle" xml:space="preserve">
+    <value>Sincerus — Hi‑Fi Music Player</value>
   </data>
   <data name="ArtistTab.Text" xml:space="preserve">
     <value>Künstler</value>
@@ -638,7 +641,7 @@
     <value>Songtext in Datenbank speichern</value>
   </data>
   <data name="AppMainTitleIcon.ToolTipText" xml:space="preserve">
-    <value>Original-Sound HQ Player</value>
+    <value>Sincerus</value>
   </data>
   <data name="IconDisplay.Text" xml:space="preserve">
     <value>Anzeigen</value>
@@ -989,7 +992,7 @@
     <value>Originalbild-Cache für Albumcover</value>
   </data>
   <data name="AppTitleHeader.Header" xml:space="preserve">
-    <value>Original-Sound HQ Player</value>
+    <value>Sincerus</value>
   </data>
   <data name="CoverLoadThreadCount.Header" xml:space="preserve">
     <value>Threads für Cover-Ladung</value>
@@ -1103,7 +1106,7 @@
     <value>Songtext-Seitenabstand</value>
   </data>
   <data name="SpectrumVisualization.Header" xml:space="preserve">
-    <value>Audio-Visualisierung</value>
+    <value>LightRhymes</value>
   </data>
   <data name="LyricsFontSize.Text" xml:space="preserve">
     <value>Schriftgröße (Songtext)</value>
@@ -1142,7 +1145,7 @@
     <value>Musikordner</value>
   </data>
   <data name="AddFolderPageWelcomeTitle.Text" xml:space="preserve">
-    <value>Willkommen bei Original-Sound HQ Player</value>
+    <value>Willkommen bei Sincerus</value>
   </data>
   <data name="AddFolderPageWelcomeSubtitle.Text" xml:space="preserve">
     <value>Füge lokale Musikordner hinzu, um deine Bibliothek aufzubauen. Unterstützt gängige Audioformate mit automatischem Abgleich von Liedtexten und Covern.</value>
@@ -1688,7 +1691,7 @@
     <value>Info</value>
   </data>
   <data name="AboutAppTitle.Text" xml:space="preserve">
-    <value>OriginalSound HQ</value>
+    <value>Sincerus</value>
   </data>
   <data name="AboutSlogan.Text" xml:space="preserve">
     <value>Ein lokaler Musikplayer für modernes Hören</value>

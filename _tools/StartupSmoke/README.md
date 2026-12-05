@@ -5,7 +5,7 @@
 已同意协议并完成启动时：
 
 ```powershell
-$player = Get-Process -Name 'OriginalSound HIFI Player'
+$player = Get-Process -Name 'Sincerus'
 ./_tools/StartupSmoke/Assert-Tray.ps1 -PlayerProcessId $player.Id
 ```
 

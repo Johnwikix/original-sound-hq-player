@@ -36,7 +36,7 @@ public static class StartupTrayProbe {
 '@
 }
 $player = Get-Process -Id $PlayerProcessId
-if ($player.ProcessName -ne 'OriginalSound HIFI Player') { throw 'Not a player process.' }
+if ($player.ProcessName -ne 'Sincerus') { throw 'Not a player process.' }
 $rect = [StartupTrayProbe+Rect]::new()
 $result = [StartupTrayProbe]::Query($player.MainModule.FileName, [ref]$rect)
 $present = $result -eq 0

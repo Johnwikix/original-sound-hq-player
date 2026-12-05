@@ -118,7 +118,7 @@
     <value>System.Resources.ResXResourceWriter, System.Windows.Forms, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089</value>
   </resheader>
   <data name="AppTitle.Text" xml:space="preserve">
-    <value>原音HQプレイヤー</value>
+    <value>Sincerus</value>
   </data>
   <data name="ProgressConnecting" xml:space="preserve">
     <value>オーディオエンジンに接続中</value>
@@ -223,7 +223,10 @@
     <value>回</value>
   </data>
   <data name="AppMainTitle" xml:space="preserve">
-    <value>原音HQプレイヤー</value>
+    <value>Sincerus</value>
+  </data>
+  <data name="AppPackageTitle" xml:space="preserve">
+    <value>Sincerus — Hi‑Fi Music Player</value>
   </data>
   <data name="ArtistTab.Text" xml:space="preserve">
     <value>アーティスト</value>
@@ -638,7 +641,7 @@
     <value>歌詞をデータベースに保存</value>
   </data>
   <data name="AppMainTitleIcon.ToolTipText" xml:space="preserve">
-    <value>原音HQプレイヤー</value>
+    <value>Sincerus</value>
   </data>
   <data name="IconDisplay.Text" xml:space="preserve">
     <value>表示</value>
@@ -989,7 +992,7 @@
     <value>アルバムジャケットオリジナル画像キャッシュ</value>
   </data>
   <data name="AppTitleHeader.Header" xml:space="preserve">
-    <value>原音HQプレイヤー</value>
+    <value>Sincerus</value>
   </data>
   <data name="CoverLoadThreadCount.Header" xml:space="preserve">
     <value>カバーロードスレッド数</value>
@@ -1103,7 +1106,7 @@
     <value>歌詞 マージン</value>
   </data>
   <data name="SpectrumVisualization.Header" xml:space="preserve">
-    <value>SpectrumVisualization</value>
+    <value>LightRhymes</value>
   </data>
   <data name="LyricsFontSize.Text" xml:space="preserve">
     <value>歌詞のフォントサイズ</value>
@@ -1142,7 +1145,7 @@
     <value>音楽フォルダー</value>
   </data>
   <data name="AddFolderPageWelcomeTitle.Text" xml:space="preserve">
-    <value>原音HQプレイヤーへようこそ</value>
+    <value>Sincerus へようこそ</value>
   </data>
   <data name="AddFolderPageWelcomeSubtitle.Text" xml:space="preserve">
     <value>ローカルの音楽フォルダーを追加してライブラリを構築しましょう。一般的な音声フォーマットに対応し、歌詞とジャケットを自動で取得します。</value>
@@ -1688,7 +1691,7 @@
     <value>このアプリ</value>
   </data>
   <data name="AboutAppTitle.Text" xml:space="preserve">
-    <value>OriginalSound HQ</value>
+    <value>Sincerus</value>
   </data>
   <data name="AboutSlogan.Text" xml:space="preserve">
     <value>モダンなリスニングのためのローカル音楽プレーヤー</value>

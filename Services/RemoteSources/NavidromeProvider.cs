@@ -16,7 +16,7 @@ namespace WinUIMusicPlayer.Services.RemoteSources;
 internal sealed partial class NavidromeProvider(RemoteMediaHttp http) : IRemoteSyncProvider
 {
     private const int PageSize = 100;
-    private const string Client = "OriginalSoundPlayer";
+    private const string Client = "Sincerus";
     public RemoteSourceKind Kind => RemoteSourceKind.Navidrome;
 
     public Task<CatalogSession> AuthenticateAsync(Uri root, string userName, string password, CancellationToken token, string? deviceId = null) =>

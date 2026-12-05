@@ -118,7 +118,7 @@
     <value>System.Resources.ResXResourceWriter, System.Windows.Forms, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089</value>
   </resheader>
   <data name="AppTitle.Text" xml:space="preserve">
-    <value>原音HQ播放器</value>
+    <value>溯音</value>
   </data>
   <data name="ProgressConnecting" xml:space="preserve">
     <value>正在连接音频引擎</value>
@@ -223,7 +223,10 @@
     <value>次</value>
   </data>
   <data name="AppMainTitle" xml:space="preserve">
-    <value>原音HQ播放器</value>
+    <value>溯音</value>
+  </data>
+  <data name="AppPackageTitle" xml:space="preserve">
+    <value>Sincerus 溯音 · 高保真音乐播放器</value>
   </data>
   <data name="ArtistTab.Text" xml:space="preserve">
     <value>艺术家</value>
@@ -637,7 +640,7 @@
     <value>保存歌词到数据库</value>
   </data>
   <data name="AppMainTitleIcon.ToolTipText" xml:space="preserve">
-    <value>原音HQ播放器</value>
+    <value>溯音</value>
   </data>
   <data name="IconDisplay.Text" xml:space="preserve">
     <value>显示</value>
@@ -988,7 +991,7 @@
     <value>专辑封面原始图像缓存</value>
   </data>
   <data name="AppTitleHeader.Header" xml:space="preserve">
-    <value>原音HQ播放器</value>
+    <value>溯音</value>
   </data>
   <data name="CoverLoadThreadCount.Header" xml:space="preserve">
     <value>封面加载线程数量</value>
@@ -1102,7 +1105,7 @@
     <value>歌词边距</value>
   </data>
   <data name="SpectrumVisualization.Header" xml:space="preserve">
-    <value>音频可视化</value>
+    <value>映律</value>
   </data>
   <data name="LyricsFontSize.Text" xml:space="preserve">
     <value>歌词字号</value>
@@ -1141,7 +1144,7 @@
     <value>音乐文件夹</value>
   </data>
   <data name="AddFolderPageWelcomeTitle.Text" xml:space="preserve">
-    <value>欢迎使用原音HQ播放器</value>
+    <value>欢迎使用溯音</value>
   </data>
   <data name="AddFolderPageWelcomeSubtitle.Text" xml:space="preserve">
     <value>添加本地音乐文件夹，即可开始构建你的音乐库。支持常见音频格式，自动匹配歌词与封面。</value>
@@ -1690,7 +1693,7 @@
     <value>关于</value>
   </data>
   <data name="AboutAppTitle.Text" xml:space="preserve">
-    <value>原音HQ播放器</value>
+    <value>溯音</value>
   </data>
   <data name="AboutSlogan.Text" xml:space="preserve">
     <value>为现代聆听而生的本地音乐播放器</value>

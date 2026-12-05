@@ -326,7 +326,8 @@
     <ApplicationIcon>Assets\icon.ico</ApplicationIcon>
     <PlatformTarget>x64</PlatformTarget>
     <NuGetAuditMode>all</NuGetAuditMode>
-    <AssemblyName>OriginalSound HIFI Player</AssemblyName>
+    <AssemblyName>Sincerus</AssemblyName>
+    <Product>Sincerus</Product>
     <GenerateTemporaryStoreCertificate>True</GenerateTemporaryStoreCertificate>
     <UserSecretsId>4aeb06b5-7bbb-4348-aff3-50338e7e8ffd</UserSecretsId>
 	<CETCompat>false</CETCompat>

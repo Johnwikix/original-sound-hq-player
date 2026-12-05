@@ -57,7 +57,7 @@
                 <controls:SettingsExpander
                     x:Uid="AppTitleHeader"
                     Description="{x:Bind GetCopyrightDescription()}"
-                    HeaderIcon="{ui:BitmapIcon Source=ms-appx:///Assets/Square44x44Logo.altform-unplated_targetsize-32.png}"
+                    HeaderIcon="{ui:BitmapIcon Source=ms-appx:///Assets/Square44x44Logo.altform-unplated_targetsize-32.png, ShowAsMonochrome=False}"
                     IsExpanded="True">
                     <TextBlock
                         x:Name="Version"
@@ -97,13 +97,15 @@
                     </controls:SettingsExpander.Items>
                 </controls:SettingsExpander>
 
-                <!--  音频可视化  -->
                 <controls:SettingsCard
                     x:Uid="SpectrumVisualization"
                     Click="SpectrumVisualization_Click"
                     Description="{x:Bind GetCopyrightDescription()}"
-                    HeaderIcon="{ui:BitmapIcon Source=ms-appx:///Assets/SpectrumVisualization.png}"
-                    IsClickEnabled="True" />
+                    IsClickEnabled="True">
+                    <controls:SettingsCard.HeaderIcon>
+                        <BitmapIcon ShowAsMonochrome="False" UriSource="ms-appx:///Assets/SpectrumVisualization.png" />
+                    </controls:SettingsCard.HeaderIcon>
+                </controls:SettingsCard>
 
                 <!--  许可状态：任何状态下显示当前许可，购买按钮在未获得完整版时出现  -->
                 <controls:SettingsCard

@@ -24,7 +24,7 @@ try
     if (!AppContext.TryGetSwitch("System.Text.Json.JsonSerializer.IsReflectionEnabledByDefault", out bool reflection) || reflection)
         throw new InvalidOperationException("Expected the package's trimmed runtime configuration.");
 
-    Assembly app = AssemblyLoadContext.Default.LoadFromAssemblyPath(Path.Combine(directory, "OriginalSound HIFI Player.dll"));
+    Assembly app = AssemblyLoadContext.Default.LoadFromAssemblyPath(Path.Combine(directory, "Sincerus.dll"));
     Log("Product assembly: " + app.Location);
     Type mediaType = app.GetType("WinUIMusicPlayer.Services.RemoteSources.RemoteMediaHttp", throwOnError: true)!;
     Type providerType = app.GetType("WinUIMusicPlayer.Services.RemoteSources.JellyfinProvider", throwOnError: true)!;

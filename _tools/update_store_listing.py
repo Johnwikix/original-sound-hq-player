@@ -4,11 +4,15 @@
 Idempotent: all text fields are replaced wholesale, so re-running is safe.
 """
 import csv
+import sys
 
-CSV_PATH = r"H:\download\listingData-9NFW1RPPT999-1152921505701887236.csv"
+CSV_PATH = sys.argv[1] if len(sys.argv) > 1 else r"H:\download\listingData-9NFW1RPPT999-1152921505701887236.csv"
 NOTES_LIMIT = 1500      # Partner Center ReleaseNotes limit
 DESC_LIMIT = 10000      # Description limit
 SHORT_LIMIT = 500       # ShortDescription limit
+
+ZH_TITLE = "Sincerus 溯音 · 高保真音乐播放器"
+EN_TITLE = "Sincerus — Hi‑Fi Music Player"
 
 # ---------------------------------------------------------------- ReleaseNotes
 
@@ -62,9 +66,10 @@ ES_NOTES = """v1.2.3.0
 
 # ---------------------------------------------------------------- Description
 
-ZH_DESC = """原音HQ播放器- 原音臻享，聆听无界
+ZH_DESC = f"""{ZH_TITLE}
+原音 HQ 播放器现已更名为 Sincerus 溯音。
 一、产品概述
-原音HQ播放器是一款致力于为音乐爱好者呈上极致原声体验的 WinUI 应用程序。它聚焦于音频的高品质还原，凭借卓越的技术，打破常规聆听边界。应用基于 FFmpeg 解码与自研 WASAPI/ASIO 互操作的独立音频引擎，以 64 位浮点管线处理全程音频。支持包括 DSD（DSF/DFF）、FLAC、WAV、MP3、AAC、M4A、OGG/OGA、Opus、WMA、AIFF、APE、WavPack（WV）在内的 12 种以上音乐格式，可以将支持的音频转换为 WAV、FLAC、ALAC、MP3、AAC、OGG、Opus（有损格式可指定码率）。音频输出支持 WASAPI 独占/共享、DirectSound、ASIO 以及 DSD DoP/Native 输出。
+Sincerus 溯音是一款致力于为音乐爱好者呈上极致原声体验的 WinUI 应用程序。它聚焦于音频的高品质还原，凭借卓越的技术，打破常规聆听边界。应用基于 FFmpeg 解码与自研 WASAPI/ASIO 互操作的独立音频引擎，以 64 位浮点管线处理全程音频。支持包括 DSD（DSF/DFF）、FLAC、WAV、MP3、AAC、M4A、OGG/OGA、Opus、WMA、AIFF、APE、WavPack（WV）在内的 12 种以上音乐格式，可以将支持的音频转换为 WAV、FLAC、ALAC、MP3、AAC、OGG、Opus（有损格式可指定码率）。音频输出支持 WASAPI 独占/共享、DirectSound、ASIO 以及 DSD DoP/Native 输出。
 【重要｜版本与购买】本应用提供免费试用，试用期内可使用全部功能（试用时长以商店页面为准）。试用结束后仍可正常播放本地音乐，基础播放、十段均衡器及其余常规音效保持免费；卷积校正、DSD 位流输出（DoP/Native）、5.1 多声道输出与 Atmos HDMI 直通需购买完整版解锁。受限期间已保存的设置不会被修改或清除，购买后自动恢复生效。首次启动需阅读并同意用户协议与隐私政策。
 二、功能特性
 （一）完备音乐信息
@@ -121,9 +126,10 @@ ASIO 支持：原生 ASIO 输出，自动枚举驱动并协商缓冲与采样率
 五、问题反馈
 问题反馈交流QQ群：一群 1009034363，二群 1033738779"""
 
-EN_DESC = """Original Sound HQ Player - Authentic Sound, Boundless Listening
+EN_DESC = f"""{EN_TITLE}
+OriginalSound HQ Player is now Sincerus.
 1. Product Overview
-Original Sound HQ Player is a WinUI application dedicated to providing music enthusiasts with an ultimate original sound experience. It focuses on high-quality audio reproduction and breaks the boundaries of conventional listening through excellent technology. The app runs on a standalone audio engine with FFmpeg decoding and self-developed WASAPI/ASIO interop, processing the whole pipeline in 64-bit floating point. It supports 12+ music formats including DSD (DSF/DFF), FLAC, WAV, MP3, AAC, M4A, OGG/OGA, Opus, WMA, AIFF, APE, and WavPack (WV), and can convert supported audio to WAV, FLAC, ALAC, MP3, AAC, OGG, and Opus (lossy formats with selectable bitrate). Audio output supports WASAPI exclusive/shared, DirectSound, ASIO, and DSD DoP/Native.
+Sincerus is a WinUI application dedicated to providing music enthusiasts with an ultimate original sound experience. It focuses on high-quality audio reproduction and breaks the boundaries of conventional listening through excellent technology. The app runs on a standalone audio engine with FFmpeg decoding and self-developed WASAPI/ASIO interop, processing the whole pipeline in 64-bit floating point. It supports 12+ music formats including DSD (DSF/DFF), FLAC, WAV, MP3, AAC, M4A, OGG/OGA, Opus, WMA, AIFF, APE, and WavPack (WV), and can convert supported audio to WAV, FLAC, ALAC, MP3, AAC, OGG, and Opus (lossy formats with selectable bitrate). Audio output supports WASAPI exclusive/shared, DirectSound, ASIO, and DSD DoP/Native.
 Important — trial & purchase: The app offers a free trial with every feature available (trial length as shown on the Store page). After the trial, local playback keeps working — core playback, the 10-band equalizer and other standard effects stay free, while convolution correction, DSD bitstream output (DoP/Native), 5.1 multichannel output and Atmos HDMI passthrough require the full-version purchase. While restricted, saved settings are never modified or erased and are restored automatically after purchase. The first launch asks you to accept the built-in user agreement and privacy policy.
 2. Functional Features
 (1) Comprehensive Music Information
@@ -180,9 +186,10 @@ Main program (including the standalone AudioPlayer engine): https://github.com/J
 5. Feedback
 QQ groups for feedback and discussion: 1009034363 / 1033738779"""
 
-ES_DESC = """Reproductor HQ de Sonido Original - Sonido Auténtico, Escucha Sin Límites
+ES_DESC = f"""{EN_TITLE}
+OriginalSound HQ Player ahora se llama Sincerus.
 1. Descripción del Producto
-El Reproductor HQ de Sonido Original es una aplicación WinUI dedicada a brindar a los amantes de la música una experiencia de sonido original máxima. Se centra en la reproducción de audio de alta calidad y rompe los límites de la escucha convencional gracias a una excelente tecnología. La aplicación funciona con un motor de audio independiente basado en decodificación FFmpeg e interoperación WASAPI/ASIO desarrollada a medida, y procesa toda la cadena en coma flotante de 64 bits. Admite más de 12 formatos de música, incluidos DSD (DSF/DFF), FLAC, WAV, MP3, AAC, M4A, OGG/OGA, Opus, WMA, AIFF, APE y WavPack (WV), y puede convertir el audio compatible a WAV, FLAC, ALAC, MP3, AAC, OGG y Opus (formatos con pérdida con bitrate seleccionable). La salida de audio admite WASAPI exclusivo/compartido, DirectSound, ASIO y DSD DoP/Native.
+Sincerus es una aplicación WinUI dedicada a brindar a los amantes de la música una experiencia de sonido original máxima. Se centra en la reproducción de audio de alta calidad y rompe los límites de la escucha convencional gracias a una excelente tecnología. La aplicación funciona con un motor de audio independiente basado en decodificación FFmpeg e interoperación WASAPI/ASIO desarrollada a medida, y procesa toda la cadena en coma flotante de 64 bits. Admite más de 12 formatos de música, incluidos DSD (DSF/DFF), FLAC, WAV, MP3, AAC, M4A, OGG/OGA, Opus, WMA, AIFF, APE y WavPack (WV), y puede convertir el audio compatible a WAV, FLAC, ALAC, MP3, AAC, OGG y Opus (formatos con pérdida con bitrate seleccionable). La salida de audio admite WASAPI exclusivo/compartido, DirectSound, ASIO y DSD DoP/Native.
 Importante — prueba y compra: La aplicación ofrece una prueba gratuita con todas las funciones disponibles (la duración se muestra en la página de la tienda). Tras la prueba, la reproducción local sigue funcionando — la reproducción básica, el ecualizador de 10 bandas y el resto de efectos estándar siguen siendo gratis, mientras que la corrección por convolución, la salida DSD (DoP/Native), la salida 5.1 y el passthrough Atmos por HDMI requieren la compra de la versión completa. Durante la restricción, los ajustes guardados no se modifican ni se borran, y se restauran automáticamente tras la compra. El primer inicio solicita aceptar el acuerdo de usuario y la política de privacidad integrados.
 2. Características Funcionales
 (1) Información Musical Completa
@@ -262,6 +269,11 @@ for name, t, lim in (
     ("zh short", ZH_SHORT, SHORT_LIMIT), ("en short", EN_SHORT, SHORT_LIMIT), ("es short", ES_SHORT, SHORT_LIMIT),
 ):
     assert len(t) <= lim, f"{name} too long: {len(t)} > {lim}"
+
+for row in rows[1:]:
+    if row and row[0] == "Title":
+        row[3:7] = [EN_TITLE, ZH_TITLE, EN_TITLE, EN_TITLE]
+        break
 
 rows[1][4], rows[1][5], rows[1][6] = ZH_DESC, EN_DESC, ES_DESC
 rows[2][4], rows[2][5], rows[2][6] = ZH_NOTES, EN_NOTES, ES_NOTES

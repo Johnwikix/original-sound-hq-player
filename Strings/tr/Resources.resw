@@ -118,7 +118,7 @@
     <value>System.Resources.ResXResourceWriter, System.Windows.Forms, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089</value>
   </resheader>
   <data name="AppTitle.Text" xml:space="preserve">
-    <value>OriginalSound HQ Player</value>
+    <value>Sincerus</value>
   </data>
   <data name="ProgressConnecting" xml:space="preserve">
     <value>Ses motoruna bağlanılıyor</value>
@@ -223,7 +223,10 @@
     <value>kez</value>
   </data>
   <data name="AppMainTitle" xml:space="preserve">
-    <value>OriginalSound HQ Player</value>
+    <value>Sincerus</value>
+  </data>
+  <data name="AppPackageTitle" xml:space="preserve">
+    <value>Sincerus — Hi‑Fi Music Player</value>
   </data>
   <data name="ArtistTab.Text" xml:space="preserve">
     <value>Sanatçılar</value>
@@ -638,7 +641,7 @@
     <value>Şarkı sözlerini veritabanına kaydet</value>
   </data>
   <data name="AppMainTitleIcon.ToolTipText" xml:space="preserve">
-    <value>OriginalSound HQ Player</value>
+    <value>Sincerus</value>
   </data>
   <data name="IconDisplay.Text" xml:space="preserve">
     <value>Göster</value>
@@ -989,7 +992,7 @@
     <value>Albüm kapağı özgün görüntü önbelleği</value>
   </data>
   <data name="AppTitleHeader.Header" xml:space="preserve">
-    <value>OriginalSound HQ Player</value>
+    <value>Sincerus</value>
   </data>
   <data name="CoverLoadThreadCount.Header" xml:space="preserve">
     <value>Kapak yükleme iş parçacığı sayısı</value>
@@ -1103,7 +1106,7 @@
     <value>Şarkı sözleri kenar boşluğu</value>
   </data>
   <data name="SpectrumVisualization.Header" xml:space="preserve">
-    <value>Spektrum görselleştirme</value>
+    <value>LightRhymes</value>
   </data>
   <data name="LyricsFontSize.Text" xml:space="preserve">
     <value>Şarkı sözleri yazı tipi boyutu</value>
@@ -1142,7 +1145,7 @@
     <value>Müzik klasörleri</value>
   </data>
   <data name="AddFolderPageWelcomeTitle.Text" xml:space="preserve">
-    <value>OriginalSound HQ Player'a hoş geldiniz</value>
+    <value>Sincerus'a hoş geldiniz</value>
   </data>
   <data name="AddFolderPageWelcomeSubtitle.Text" xml:space="preserve">
     <value>Kitaplığınızı oluşturmaya başlamak için yerel müzik klasörlerini ekleyin. Yaygın ses biçimlerini destekler; şarkı sözleri ve kapak eşleştirmesi otomatik yapılır.</value>
@@ -1691,7 +1694,7 @@
     <value>Hakkında</value>
   </data>
   <data name="AboutAppTitle.Text" xml:space="preserve">
-    <value>OriginalSound HQ</value>
+    <value>Sincerus</value>
   </data>
   <data name="AboutSlogan.Text" xml:space="preserve">
     <value>Modern dinleme için tasarlanmış yerel bir müzik oynatıcı</value>

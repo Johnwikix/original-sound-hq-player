@@ -118,7 +118,7 @@
     <value>System.Resources.ResXResourceWriter, System.Windows.Forms, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089</value>
   </resheader>
   <data name="AppTitle.Text" xml:space="preserve">
-    <value>HQ-плеер Original Sound</value>
+    <value>Sincerus</value>
   </data>
   <data name="ProgressConnecting" xml:space="preserve">
     <value>Подключение аудиодвижка</value>
@@ -223,7 +223,10 @@
     <value>раз</value>
   </data>
   <data name="AppMainTitle" xml:space="preserve">
-    <value>HQ-плеер Original Sound</value>
+    <value>Sincerus</value>
+  </data>
+  <data name="AppPackageTitle" xml:space="preserve">
+    <value>Sincerus — Hi‑Fi Music Player</value>
   </data>
   <data name="ArtistTab.Text" xml:space="preserve">
     <value>Артисты</value>
@@ -638,7 +641,7 @@
     <value>Сохранить текст в базу данных</value>
   </data>
   <data name="AppMainTitleIcon.ToolTipText" xml:space="preserve">
-    <value>HQ-плеер Original Sound</value>
+    <value>Sincerus</value>
   </data>
   <data name="IconDisplay.Text" xml:space="preserve">
     <value>Показать</value>
@@ -989,7 +992,7 @@
     <value>Кэш обложки страницы альбома</value>
   </data>
   <data name="AppTitleHeader.Header" xml:space="preserve">
-    <value>HQ-плеер Original Sound</value>
+    <value>Sincerus</value>
   </data>
   <data name="CoverLoadThreadCount.Header" xml:space="preserve">
     <value>Количество потоков, загруженных на обложку</value>
@@ -1103,7 +1106,7 @@
     <value>Лирика Margin</value>
   </data>
   <data name="SpectrumVisualization.Header" xml:space="preserve">
-    <value>SpectrumVisualization</value>
+    <value>LightRhymes</value>
   </data>
   <data name="LyricsFontSize.Text" xml:space="preserve">
     <value>Размер шрифта для текстов песен</value>
@@ -1142,7 +1145,7 @@
     <value>Папки музыки</value>
   </data>
   <data name="AddFolderPageWelcomeTitle.Text" xml:space="preserve">
-    <value>Добро пожаловать в HQ-плеер Original Sound</value>
+    <value>Добро пожаловать в Sincerus</value>
   </data>
   <data name="AddFolderPageWelcomeSubtitle.Text" xml:space="preserve">
     <value>Добавьте локальные папки с музыкой, чтобы начать создавать свою библиотеку. Поддерживаются распространённые аудиоформаты с автоматическим поиском текстов и обложек.</value>
@@ -1688,7 +1691,7 @@
     <value>О программе</value>
   </data>
   <data name="AboutAppTitle.Text" xml:space="preserve">
-    <value>OriginalSound HQ</value>
+    <value>Sincerus</value>
   </data>
   <data name="AboutSlogan.Text" xml:space="preserve">
     <value>Локальный музыкальный плеер для современного прослушивания</value>
