@@ -41,6 +41,28 @@
                     <controls:SettingsCard.Header>
                         <TextBlock x:Uid="SettingOutputDevice" TextWrapping="Wrap" />
                     </controls:SettingsCard.Header>
+                    <controls:SettingsCard.Description>
+                        <Grid ColumnDefinitions="Auto,*">
+                            <TextBlock
+                                MaxWidth="240"
+                                FontSize="12"
+                                Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                                MaxLines="1"
+                                Text="{x:Bind ViewModel.AppViewModel.ActualOutput.Heading, Mode=OneWay}"
+                                TextTrimming="CharacterEllipsis"
+                                TextWrapping="NoWrap"
+                                ToolTipService.ToolTip="{x:Bind ViewModel.AppViewModel.ActualOutput.Heading, Mode=OneWay}" />
+                            <TextBlock
+                                Grid.Column="1"
+                                FontSize="12"
+                                Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                                MaxLines="1"
+                                Text="{x:Bind ViewModel.AppViewModel.ActualOutput.InlineDetails, Mode=OneWay}"
+                                TextTrimming="CharacterEllipsis"
+                                TextWrapping="NoWrap"
+                                ToolTipService.ToolTip="{x:Bind ViewModel.AppViewModel.ActualOutput.InlineDetails, Mode=OneWay}" />
+                        </Grid>
+                    </controls:SettingsCard.Description>
                     <ComboBox
                         x:Name="OutputDeviceComboBox"
                         Width="300"
@@ -53,27 +75,6 @@
                         </ComboBox.ItemTemplate>
                     </ComboBox>
                 </controls:SettingsCard>
-
-                <Grid Margin="16,2,16,6" ColumnDefinitions="Auto,*">
-                    <TextBlock
-                        MaxWidth="240"
-                        FontSize="12"
-                        Foreground="{ThemeResource TextFillColorSecondaryBrush}"
-                        MaxLines="1"
-                        Text="{x:Bind ViewModel.AppViewModel.ActualOutput.Heading, Mode=OneWay}"
-                        TextTrimming="CharacterEllipsis"
-                        TextWrapping="NoWrap"
-                        ToolTipService.ToolTip="{x:Bind ViewModel.AppViewModel.ActualOutput.Heading, Mode=OneWay}" />
-                    <TextBlock
-                        Grid.Column="1"
-                        FontSize="12"
-                        Foreground="{ThemeResource TextFillColorSecondaryBrush}"
-                        MaxLines="1"
-                        Text="{x:Bind ViewModel.AppViewModel.ActualOutput.InlineDetails, Mode=OneWay}"
-                        TextTrimming="CharacterEllipsis"
-                        TextWrapping="NoWrap"
-                        ToolTipService.ToolTip="{x:Bind ViewModel.AppViewModel.ActualOutput.InlineDetails, Mode=OneWay}" />
-                </Grid>
 
                 <controls:SettingsCard>
                     <controls:SettingsCard.Header>
