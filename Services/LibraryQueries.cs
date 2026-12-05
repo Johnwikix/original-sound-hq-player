@@ -11,15 +11,21 @@ namespace WinUIMusicPlayer.Services;
 public sealed class LibraryQueries(LibraryState library)
 {
     private readonly Dictionary<int, Music> _idIndex = new(capacity: 16384);
-    private readonly Dictionary<string, Music> _firstAlbumIndex = new(capacity: 4096, StringComparer.Ordinal);
-    private readonly Dictionary<string, Music> _firstArtistIndex = new(capacity: 4096, StringComparer.Ordinal);
-    private readonly Dictionary<string, int> _albumSongCounts = new(capacity: 4096, StringComparer.Ordinal);
+    private readonly Dictionary<string, Music> _firstAlbumIndex = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, Music> _firstArtistIndex = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, int> _albumSongCounts = new(StringComparer.Ordinal);
     private readonly Dictionary<int, List<Music>> _songVersions = [];
     private readonly Dictionary<int, Music> _firstVersionBySong = [];
     private readonly Dictionary<(int Song, int Source, bool Browse), Music> _displayVersions = [];
     private long _indexedVersion = -1;
+    private long _browseIndexedVersion = -1;
     private int _sourceFilter = -1;
-    public void SetSourceFilter(int sourceId) { _sourceFilter = sourceId; _indexedVersion = -1; }
+    public void SetSourceFilter(int sourceId)
+    {
+        _sourceFilter = sourceId;
+        _indexedVersion = -1;
+        _browseIndexedVersion = -1;
+    }
     public static bool MatchesSource(Music music, int sourceId) => sourceId == -1 || (sourceId == -2 ? music.IsRemote : music.SourceId == sourceId);
     // Missing local versions retain their database identity, history and explicit playlist entries.
     public static bool IsBrowsable(Music music) => !music.IsCueContainer && (!music.IsMissing || music.IsRemote);
@@ -45,14 +51,14 @@ public sealed class LibraryQueries(LibraryState library)
     public Music? FindFirstByAlbum(string? album)
     {
         if (string.IsNullOrEmpty(album)) return null;
-        if (_indexedVersion != library.Version) RebuildIdIndex();
+        EnsureBrowseIndex();
         return _firstAlbumIndex.TryGetValue(album, out var m) ? m : null;
     }
 
     public Music? FindFirstByArtist(string? artist)
     {
         if (string.IsNullOrEmpty(artist)) return null;
-        if (_indexedVersion != library.Version) RebuildIdIndex();
+        EnsureBrowseIndex();
         if (_firstArtistIndex.TryGetValue(artist, out var m)) return m;
         var names = ArtistHelper.GetArtistNames(artist);
         for (int i = 0; i < names.Length; i++)
@@ -101,12 +107,13 @@ public sealed class LibraryQueries(LibraryState library)
     private void RebuildIdIndex()
     {
         _idIndex.Clear();
-        _firstAlbumIndex.Clear();
-        _firstArtistIndex.Clear();
-        _albumSongCounts.Clear();
         _songVersions.Clear();
         _firstVersionBySong.Clear();
         _displayVersions.Clear();
+        _firstAlbumIndex.Clear();
+        _firstArtistIndex.Clear();
+        _albumSongCounts.Clear();
+        _browseIndexedVersion = -1;
         var src = library.Songs;
         for (int i = 0; i < src.Count; i++)
         {
@@ -123,8 +130,19 @@ public sealed class LibraryQueries(LibraryState library)
                 }
             }
         }
-        // 先完成版本索引，再按代表版本建立专辑/艺术家与计数，避免重复音频被计为多首。
         _indexedVersion = library.Version;
+    }
+
+    private void EnsureBrowseIndex()
+    {
+        if (_browseIndexedVersion == library.Version) return;
+        if (_indexedVersion != library.Version) RebuildIdIndex();
+        _firstAlbumIndex.EnsureCapacity(4096);
+        _firstArtistIndex.EnsureCapacity(4096);
+        _albumSongCounts.EnsureCapacity(4096);
+
+        // 在页面需要专辑/艺术家时，再按当前来源的代表版本建立索引。
+        var src = library.Songs;
         var included = new HashSet<int>();
         for (int i = 0; i < src.Count; i++)
         {
@@ -141,7 +159,7 @@ public sealed class LibraryQueries(LibraryState library)
             if (!string.IsNullOrEmpty(m.Author))
                 AddArtistIndexEntry(m);
         }
-        _indexedVersion = library.Version;
+        _browseIndexedVersion = library.Version;
     }
 
     private void AddArtistIndexEntry(Music m)
@@ -157,7 +175,7 @@ public sealed class LibraryQueries(LibraryState library)
     public int GetAlbumSongCount(string? album)
     {
         if (string.IsNullOrEmpty(album)) return 0;
-        if (_indexedVersion != library.Version) RebuildIdIndex();
+        EnsureBrowseIndex();
         return _albumSongCounts.TryGetValue(album, out var c) ? c : 0;
     }
 

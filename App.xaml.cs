@@ -4,6 +4,7 @@ using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using Microsoft.UI.Windowing;
 using Microsoft.UI.Xaml;
+using Microsoft.Windows.Globalization;
 using Serilog;
 using System;
 using System.Diagnostics;
@@ -14,7 +15,6 @@ using System.Runtime.InteropServices;
 using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
-using Windows.System.UserProfile;
 using WinUIMusicPlayer.DesktopLyrics;
 using WinUIMusicPlayer.Helper;
 using WinUIMusicPlayer.Model;
@@ -32,24 +32,12 @@ using WinUIMusicPlayer.WebService;
 
 namespace WinUIMusicPlayer
 {
-    /// <summary>
-    /// Provides application-specific behavior to supplement the default Application class.
-    /// </summary>
-    public partial class App : Application
+    internal static class ApplicationHost
     {
-        public static MainWindow MainWindow { get; set; }
-        public static IServiceProvider Services { get; private set; }
-        private static ILogger<App> _logger;
-        private readonly SingleInstanceEndpoint _activation;
-
-        private static readonly string LogDirectory = Path.Combine(
+        internal static readonly string LogDirectory = Path.Combine(
             Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments), "OriginalSoundPlayer", "Logs");
 
-        public static ILogger<T> GetLogger<T>()
-        {
-            return Services.GetRequiredService<ILogger<T>>();
-        }
-        private static readonly IHost _host = Host.CreateDefaultBuilder()
+        internal static IHost Build(AudioProcessService audio) => Host.CreateDefaultBuilder()
             .ConfigureLogging((context, logging) =>
             {
                 logging.ClearProviders();
@@ -127,7 +115,7 @@ namespace WinUIMusicPlayer
                  services.AddSingleton<SettingsSnapshotFactory>();
                  services.AddSingleton<StartupCoordinator>();
                  services.AddSingleton<ShutdownCoordinator>();
-                 services.AddSingleton<AudioProcessService>();
+                 services.AddSingleton(audio);
                  services.AddSingleton<PlaybackStatePersistence>();
                  services.AddSingleton<PlaybackCommands>();
                  services.AddSingleton<OneShotPlaybackService>();
@@ -186,7 +174,7 @@ namespace WinUIMusicPlayer
                      return new ListeningReportViewModel(sp.GetRequiredService<ListeningReportQuery>(),
                          sp.GetRequiredService<ILogger<ListeningReportViewModel>>(), sp.GetRequiredService<ShutdownCoordinator>(),
                          () => (theme.BackgroundShader, theme.PaletteAlgorithm),
-                         static (name, token) => ListeningReportImages.PickPathAsync(MainWindow.AppWindow.Id, name, token));
+                         static (name, token) => ListeningReportImages.PickPathAsync(App.MainWindow.AppWindow.Id, name, token));
                  });
                  services.AddSingleton<PlaylistDetailViewModel>();
                  services.AddSingleton<SystemMediaControlsService>();
@@ -214,36 +202,44 @@ namespace WinUIMusicPlayer
                      return service;
                  });
              }).Build();
+    }
+
+    public partial class App : Application
+    {
+        public static MainWindow MainWindow { get; set; }
+        public static IServiceProvider Services { get; private set; }
+        private static ILogger<App> _logger;
+        private readonly SingleInstanceEndpoint _activation;
+        private readonly Task<IHost> _hostInitialization;
+        private readonly Action<Exception> _exitInitializationFailure;
+
+        public static ILogger<T> GetLogger<T>()
+        {
+            return Services.GetRequiredService<ILogger<T>>();
+        }
 
         /// <summary>
         /// Initializes the singleton application object.  This is the first line of authored code
         /// executed, and as such is the logical equivalent of main() or WinMain().
         /// </summary>
-        internal App(SingleInstanceEndpoint activation)
+        internal App(SingleInstanceEndpoint activation, Task<IHost> hostInitialization, Action<Exception> exitInitializationFailure)
         {
             _activation = activation;
+            _hostInitialization = hostInitialization;
+            _exitInitializationFailure = exitInitializationFailure;
             WinUIMusicPlayer.Utils.AudioMetadataTags.ConfigureTitleReading();
             GCSettings.LatencyMode = GCLatencyMode.Interactive;
             // 崩溃诊断要先于任何可能失败的初始化：配置 createdump 本地转储兜底，供崩溃时由运行时拉起。
-            CrashReportingService.Initialize(LogDirectory);
+            CrashReportingService.Initialize(ApplicationHost.LogDirectory);
             // 语言偏好必须先于 XAML 字典和 ResourceLoader 初始化。
-            string language = ApplicationLanguagePreference.Resolve(
-                ApplicationLanguagePreference.ReadIndex(), GlobalizationPreferences.Languages);
-            Microsoft.Windows.Globalization.ApplicationLanguages.PrimaryLanguageOverride = language;
+            string language = ApplicationLanguagePreference.Resolve(ApplicationLanguagePreference.ReadIndex());
+            if (!string.Equals(ApplicationLanguages.PrimaryLanguageOverride, language, StringComparison.OrdinalIgnoreCase))
+                ApplicationLanguages.PrimaryLanguageOverride = language;
             var uiCulture = CultureInfo.GetCultureInfo(language);
             CultureInfo.DefaultThreadCurrentUICulture = uiCulture;
             CultureInfo.CurrentUICulture = uiCulture;
             AppData.SystemLanguage = uiCulture.TwoLetterISOLanguageName;
             this.InitializeComponent();
-            Services = _host.Services;
-            _logger = Services.GetRequiredService<ILogger<App>>();
-            UiLayoutDiagnostics.Initialize(LogDirectory, () => MainWindow?.Content,
-                message => _logger.LogWarning("{Diagnostic}", message));
-            UnhandledException += App_UnhandledException;
-            AppDomain.CurrentDomain.UnhandledException += CurrentDomain_UnhandledException;
-            //AppDomain.CurrentDomain.FirstChanceException += CurrentDomain_FirstChanceException;
-            TaskScheduler.UnobservedTaskException += TaskScheduler_UnobservedTaskException;
-            _logger.LogInformation("应用程序初始化开始");
         }
 
         private void App_UnhandledException(object sender, Microsoft.UI.Xaml.UnhandledExceptionEventArgs e)
@@ -288,9 +284,31 @@ namespace WinUIMusicPlayer
         /// <param name="args">Details about the launch request and process.</param>
         protected async override void OnLaunched(Microsoft.UI.Xaml.LaunchActivatedEventArgs args)
         {
+            IHost host;
             try
             {
-                Services.GetRequiredService<ShutdownCoordinator>().RegisterStop(_activation.StopAsync);
+                host = await _hostInitialization;
+                Services = host.Services;
+                _logger = Services.GetRequiredService<ILogger<App>>();
+                UiLayoutDiagnostics.Initialize(ApplicationHost.LogDirectory, () => MainWindow?.Content,
+                    message => _logger.LogWarning("{Diagnostic}", message));
+                UnhandledException += App_UnhandledException;
+                AppDomain.CurrentDomain.UnhandledException += CurrentDomain_UnhandledException;
+                //AppDomain.CurrentDomain.FirstChanceException += CurrentDomain_FirstChanceException;
+                TaskScheduler.UnobservedTaskException += TaskScheduler_UnobservedTaskException;
+                _logger.LogInformation("应用程序初始化开始");
+            }
+            catch (Exception ex)
+            {
+                _exitInitializationFailure(ex);
+                return;
+            }
+
+            try
+            {
+                var shutdown = Services.GetRequiredService<ShutdownCoordinator>();
+                shutdown.RegisterStop(_activation.StopAsync);
+                shutdown.RegisterCleanup(Services.GetRequiredService<AudioProcessService>().StopAsync);
                 string? activatedFilePath = ActivationFileResolver.CapturePath();
                 if (activatedFilePath is not null)
                 {
@@ -298,9 +316,9 @@ namespace WinUIMusicPlayer
                 }
                 _activation.Attach(Microsoft.UI.Dispatching.DispatcherQueue.GetForCurrentThread(), HandleActivation,
                     ex => _logger.LogWarning(ex, "单实例激活请求处理失败"));
-                await _host.StartAsync();
+                await host.StartAsync();
                 if (Services.GetRequiredService<AppLifecycle>().Phase == AppPhase.Stopping) return;
-                Services.GetRequiredService<ShutdownCoordinator>().HostStarted(() => _host.StopAsync());
+                Services.GetRequiredService<ShutdownCoordinator>().HostStarted(() => host.StopAsync());
                 Services.GetRequiredService<StartupCoordinator>().EnableInteraction();
 
             }
@@ -328,7 +346,7 @@ namespace WinUIMusicPlayer
         {
             string text = $"应用程序启动失败，即将退出。\r\n\r\n" +
                           $"异常：{ex.Message}\r\n\r\n" +
-                          $"详细信息已记录到日志：{LogDirectory}";
+                          $"详细信息已记录到日志：{ApplicationHost.LogDirectory}";
             Win32MessageBox(IntPtr.Zero, text, "启动失败", 0x10 | 0x0);
         }
 

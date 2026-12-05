@@ -38,7 +38,7 @@ namespace WinUIMusicPlayer
         public event EventHandler customStyleChanged;
         public event EventHandler<bool> backdropInputState;
 
-        private ThemeStyleHelper themeStyleHelper;
+        private ThemeStyleHelper themeStyleHelper = null!;
         private UISettings uiSettings;
         private IntPtr defaultWndProc;
         private WindowHelper.WndProcDelegate newWndProcDelegate;
@@ -60,6 +60,13 @@ namespace WinUIMusicPlayer
             _playbackState = ViewModel.State.Playback;
             _updateTaskbarProgress = UpdateTaskbarProgress;
             WindowBackground.LoadFailed += OnWindowBackgroundLoadFailed;
+            _hdrDisplay = new PlaybackHdrDisplay(AppWindow, DispatcherQueue, ViewModel.SetPlaybackHdrDisplay,
+                ex => _logger.LogDebug(ex, "Playback HDR display information unavailable"));
+        }
+
+        // 隐藏窗口可以先创建，只有恢复设置和窗口位置后才公开句柄及订阅显示相关的事件。
+        internal void RestoreStartupState()
+        {
             AppData.HWnd = WinRT.Interop.WindowNative.GetWindowHandle(this);
             // 还原最大化状态可能显示窗口，需先接收任务栏按钮创建通知。
             newWndProcDelegate = new WindowHelper.WndProcDelegate(NewWindowProc);
@@ -74,8 +81,6 @@ namespace WinUIMusicPlayer
             {
                 overlapped.SetBorderAndTitleBar(hasBorder: true, hasTitleBar: false);
             }
-            _hdrDisplay = new PlaybackHdrDisplay(AppWindow, DispatcherQueue, ViewModel.SetPlaybackHdrDisplay,
-                ex => _logger.LogDebug(ex, "Playback HDR display information unavailable"));
             ViewModel.PropertyChanged += OnPlaybackHdrPreferenceChanged;
             _hdrDisplay.SetEnabled(ViewModel.PlaybackHdrEnabled);
             themeStyleHelper = new ThemeStyleHelper(this, AppWindow);

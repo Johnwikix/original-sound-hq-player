@@ -1,3 +1,13 @@
+## 2026-12-05 缩短播放器启动等待
+
+- `Program`、`App` 在 WinUI 初始化期间准备 Host，到启动回调再异步等待，继续在界面线程解析和启动服务。
+- `Program`、`AudioProcessService` 在确认首实例后后台启动音频进程，与 WinUI 和曲库初始化重叠。
+- `App` 在目标语言变化时更新系统语言覆盖，启动时继续应用保存的语言选择。
+- `StartupCoordinator`、`MainWindow` 在曲库打开期间构造隐藏主窗口，恢复窗口设置后再注册托盘与显示窗口。
+- `MusicDatabaseService`、`StartupCoordinator` 并行读取已保存的歌单和窗口设置，在一次界面调度中发布缓存曲库、歌单关系和播放队列。
+- `MusicDatabaseService`、`PlaybackQueueState` 在窗口开放交互前恢复播放模式和音量，后续队列恢复保留期间的调整。
+- `LibraryQueries` 按需构建专辑和艺术家索引，恢复播放队列时只准备所需的曲目索引。
+
 ## 2026-12-04 缩短主窗口与播放引擎启动等待
 
 - `StartupCoordinator`、`MusicDatabaseService` 在数据库初始化期间预读已有设置，窗口仍使用原有主题、输出及浏览配置。

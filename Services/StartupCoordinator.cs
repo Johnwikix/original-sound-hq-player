@@ -74,26 +74,41 @@ namespace WinUIMusicPlayer.Services
             shutdown.RegisterCleanup(settings.Dispose);
             shutdown.RegisterStop(() => { settings.Dispose(); return Task.CompletedTask; });
             var ipcService = App.Services.GetRequiredService<IpcService>();
-            var audio = App.Services.GetRequiredService<AudioProcessService>();
-            shutdown.RegisterCleanup(audio.Dispose);
-            audio.Start();
+            await App.Services.GetRequiredService<AudioProcessService>().StartAsync().WaitAsync(cancellationToken);
             shutdown.RegisterCleanup(ipcService.Dispose);
             AppViewModel.Progress.Begin(ProgressCenter.Keys.IpcConnecting, ToolUtils.GetString("ProgressConnecting"));
             _ = ipcService.InitializingAsync();
             var preparedSettings = MusicDatabaseService.PrepareStartupSettingsAsync(cancellationToken);
             shutdown.RegisterCleanup(() => preparedSettings);
-            await MusicDatabaseService.Initialize();
+            var agreementInitialization = Task.Run(async () =>
+            {
+                var acceptance = AgreementAcceptanceStore.ForCurrentUser();
+                bool accepted = await acceptance.HasAcceptedAsync(AgreementAcceptanceStore.CurrentVersion);
+                return (acceptance, accepted);
+            }, cancellationToken);
+            shutdown.RegisterCleanup(() => agreementInitialization);
+            var databaseInitialization = MusicDatabaseService.Initialize();
+            MainWindow mainWindow;
+            try
+            {
+                // WinUI 先构造隐藏主窗，曲库继续在后台打开。状态恢复前不提供激活入口。
+                mainWindow = App.Services.GetRequiredService<MainWindow>();
+                shutdown.RegisterCleanup(mainWindow.Dispose);
+            }
+            finally { await databaseInitialization; }
             cancellationToken.ThrowIfCancellationRequested();
+            var startupPlaylists = MusicDatabaseService.ReadStartupPlaylistsAsync();
+            shutdown.RegisterCleanup(() => startupPlaylists);
             var appViewModel = App.Services.GetRequiredService<AppViewModel>();
             await Task.WhenAll(
                 MusicDatabaseService.GetEqualizerSettingsAsync(),
                 MusicDatabaseService.GetSettingsAsync(preparedSettings, cancellationToken));
             cancellationToken.ThrowIfCancellationRequested();
             MusicDatabaseService.LoadWindowAndBrowseState();
-            App.MainWindow = App.Services.GetRequiredService<MainWindow>();
+            mainWindow.RestoreStartupState();
+            App.MainWindow = mainWindow;
             App.Services.GetRequiredService<PlaybackProgressService>().Attach(ipcService, App.MainWindow.DispatcherQueue);
             devices.Attach(ipcService, App.MainWindow.DispatcherQueue);
-            shutdown.RegisterCleanup(App.MainWindow.Dispose);
             shutdown.RegisterCleanup(appViewModel.StopAsync);
             var remoteLibrary = App.Services.GetRequiredService<WebDavLibraryService>();
             var remotePlayback = App.Services.GetRequiredService<RemotePlaybackService>();
@@ -158,14 +173,27 @@ namespace WinUIMusicPlayer.Services
             shell.CompleteWindowCreation();
             await WaitForContentLoadedAsync((FrameworkElement)App.MainWindow.Content, cancellationToken);
             logger.LogInformation("启动窗口就绪：{ElapsedMs} ms", startup.ElapsedMilliseconds);
+            var (acceptance, accepted) = await agreementInitialization;
+            var playlists = await startupPlaylists;
+            cancellationToken.ThrowIfCancellationRequested();
+            UserAgreementViewModel? agreement = null;
+            if (!accepted)
+            {
+                lifecycle.TransitionTo(AppPhase.WaitingForAgreement);
+                agreement = await UserAgreementViewModel.LoadAsync(acceptance);
+                cancellationToken.ThrowIfCancellationRequested();
+            }
+            else
+            {
+                // 先发布已有歌单，随后页面才可新增、改名或拖动排序。
+                MusicDatabaseService.PublishStartupPlaylists(playlists);
+            }
+
             // 主界面使用已保存的启动页。首装协议弹窗覆盖在主界面上。
             App.MainWindow.ShowMainPage();
             _ = remoteSources.RefreshCacheSizeAsync();
-            var acceptance = AgreementAcceptanceStore.ForCurrentUser();
-            if (!await acceptance.HasAcceptedAsync(AgreementAcceptanceStore.CurrentVersion))
+            if (agreement is not null)
             {
-                lifecycle.TransitionTo(AppPhase.WaitingForAgreement);
-                var agreement = await UserAgreementViewModel.LoadAsync(acceptance);
                 var result = await new View.SubView.UserAgreementDialog(agreement)
                     .ShowThemedAsync(App.MainWindow.Content.XamlRoot);
                 if (result != ContentDialogResult.Primary)
@@ -173,6 +201,8 @@ namespace WinUIMusicPlayer.Services
                     App.ExitDuringStartup();
                     return;
                 }
+                cancellationToken.ThrowIfCancellationRequested();
+                MusicDatabaseService.PublishStartupPlaylists(playlists);
             }
             // User reading time is not startup processing time.
             lifecycle.TransitionTo(AppPhase.Initializing);
@@ -211,6 +241,7 @@ namespace WinUIMusicPlayer.Services
                 // Keep disk enumeration off the UI thread and before cover restoration.
                 ToolUtils.CleanupStaleCacheFiles();
             }, cancellationToken);
+            shutdown.RegisterCleanup(() => libraryInitialization);
             // 输出准备与许可和播放状态恢复并行，首曲和设置仍使用恢复后的状态。
             _engineInitialization = Task.Run(() => InitializePlaybackEngineAsync(
                 ipcService, licenseInitialization, playbackRestoration, hostCancellationToken, lifecycle.StoppingToken));
@@ -434,9 +465,7 @@ namespace WinUIMusicPlayer.Services
         private static async Task LoadCachedLibraryAsync(MusicDatabaseService db, CancellationToken ct)
         {
             using var lease = await LibraryOperationGate.EnterAsync(ct);
-            await db.LoadMusicList();
-            ct.ThrowIfCancellationRequested();
-            await db.GetPlayStateAsync();
+            await db.LoadStartupLibraryAsync(ct);
         }
     }
 }
