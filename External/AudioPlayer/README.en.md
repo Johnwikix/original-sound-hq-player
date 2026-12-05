@@ -2,7 +2,7 @@
 
 # AudioPlayer — Standalone Audio Playback Process
 
-The playback engine of the OriginalSound HQ Player — a self-contained
+The playback engine of Sincerus — a self-contained
 NativeAOT single-file process decoupled from the UI. FFmpeg decoding plus a
 self-developed WASAPI/ASIO interop layer, communicating with the main app over
 the IPC contract in `External\BassPlayerIpc.Shared`. All data transport uses persistent,

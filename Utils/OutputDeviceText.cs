@@ -4,12 +4,14 @@ using BassPlayerIpc.Shared;
 
 namespace WinUIMusicPlayer.Utils;
 
-/// <summary>实际输出的设备标题及其下方的模式与格式。</summary>
-public readonly record struct ActualOutputPresentation(string Heading, string DetailLines);
+/// <summary>实际输出的设备标题及模式与格式的两种排版。</summary>
+public readonly record struct ActualOutputPresentation(string Heading, string DetailLines, string InlineDetails);
 
 internal static class OutputDeviceText
 {
-    internal static ActualOutputPresentation Waiting => new(FormatStatus(ToolUtils.GetString("OutputWaiting")), string.Empty);
+    private const string FieldSeparator = " · ";
+
+    internal static ActualOutputPresentation Waiting => new(FormatStatus(ToolUtils.GetString("OutputWaiting")), string.Empty, string.Empty);
 
     internal static ActualOutputPresentation Format(ActualOutputMode mode, ConfirmedAudioOutput? output, string? deviceName)
     {
@@ -32,9 +34,10 @@ internal static class OutputDeviceText
         {
             (null, _) => transport,
             (_, null) => modeText,
-            _ => $"{modeText} · {transport}"
+            _ => $"{modeText}{FieldSeparator}{transport}"
         };
-        return new(status, protocol is null ? $"\n{parameters}" : $"\n{protocol}\n{parameters}");
+        var details = protocol is null ? parameters : $"{protocol}\n{parameters}";
+        return new(status, $"\n{details}", FieldSeparator + details.Replace("\n", FieldSeparator, StringComparison.Ordinal));
     }
 
     private static string FormatStatus(string text) => string.Format(ToolUtils.GetString("OutputActualStatus"), text);

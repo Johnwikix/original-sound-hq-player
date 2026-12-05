@@ -515,7 +515,7 @@ public sealed partial class ListeningReportViewModel : ObservableObject
         try
         {
             string periodName = period.Start.ToString(period.IsMonthly ? "yyyy-MM" : "yyyy", CultureInfo.InvariantCulture);
-            string? path = await _pickPath("OriginalSound-Listening-" + periodName, token);
+            string? path = await _pickPath("Sincerus-Listening-" + periodName, token);
             if (path is null) return;
             using var bitmap = await capture(token);
             await Task.Run(() => ListeningReportImages.SaveAsync(path, bitmap, token), token);

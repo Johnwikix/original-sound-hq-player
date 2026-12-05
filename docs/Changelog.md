@@ -1,3 +1,18 @@
+## 2026-12-05 在设置中显示实际输出
+
+- `GeneralSettingsControl`、`OutputDeviceText` 在输出设备下方单行显示实际使用的设备、输出模式和格式，过长的设备名称以省略号显示，悬停可查看全名。
+
+## 2026-12-05 播放器更名为 Sincerus 溯音
+
+- `Strings`、`MainWindow`、`Package.appxmanifest` 更新应用内简称与系统安装显示名。主程序发布为 `Sincerus.exe`，包身份、现有唤醒协议和用户数据路径继续沿用。
+- `README`、`UpdateNotes`、`Legal` 和商店文案同步新名称。协议版本及既有同意记录继续有效。
+- `ListeningReportViewModel` 和远程服务客户端标识同步新品牌。
+- `Assets` 保留圆角方形和双音符轮廓，采用深青蓝底与暖象牙色音符，更新应用、启动画面、任务栏、README 和音频子进程图标。
+
+## 2026-12-05 更新关于页的映律入口
+
+- `AboutSettingsControl`、`Strings`、`Assets/SpectrumVisualization.png` 将音频可视化入口更新为映律（LightRhymes），并显示官方彩色图标。
+
 ## 2026-12-05 缩短播放器启动等待
 
 - `Program`、`App` 在 WinUI 初始化期间准备 Host，到启动回调再异步等待，继续在界面线程解析和启动服务。

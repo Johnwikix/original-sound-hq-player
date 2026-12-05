@@ -10,12 +10,12 @@ try {
     $copy = Join-Path $scratch 'App'
     Copy-Item -LiteralPath $publishRoot -Destination $copy -Recurse
     # MSIX ZIP extraction can leave the package's percent-encoded app name on disk.
-    foreach ($fileName in @('OriginalSound HIFI Player.dll', 'OriginalSound HIFI Player.runtimeconfig.json', 'OriginalSound HIFI Player.deps.json')) {
+    foreach ($fileName in @('Sincerus.dll', 'Sincerus.runtimeconfig.json', 'Sincerus.deps.json')) {
         $encodedCopy = Join-Path $copy $fileName.Replace(' ', '%20')
         if (Test-Path -LiteralPath $encodedCopy) { Rename-Item -LiteralPath $encodedCopy -NewName $fileName }
     }
-    $runtimeConfig = Join-Path $copy 'OriginalSound HIFI Player.runtimeconfig.json'
-    $deps = Join-Path $copy 'OriginalSound HIFI Player.deps.json'
+    $runtimeConfig = Join-Path $copy 'Sincerus.runtimeconfig.json'
+    $deps = Join-Path $copy 'Sincerus.deps.json'
     $probe = Join-Path $copy 'PublishedJellyfinProbe.dll'
     $dotnet = (Get-Command dotnet -CommandType Application).Source
     $sdk = (& $dotnet --version | Select-Object -Last 1).Trim()

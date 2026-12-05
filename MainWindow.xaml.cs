@@ -56,6 +56,7 @@ namespace WinUIMusicPlayer
         public MainWindow()
         {
             InitializeComponent();
+            Title = ToolUtils.GetString("AppMainTitle");
             _logger = App.GetLogger<MainWindow>();
             _playbackState = ViewModel.State.Playback;
             _updateTaskbarProgress = UpdateTaskbarProgress;
@@ -166,7 +167,6 @@ namespace WinUIMusicPlayer
         private void SetWindow()
         {
             this.SetIcon("Assets/icon.ico");
-            Title = ToolUtils.GetString("AppMainTitle");
 
             var ps = App.Services.GetRequiredService<MusicDatabaseService>().CurrentPlayState;
             if (ps != null && ps.HasWindowBounds

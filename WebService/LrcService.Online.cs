@@ -83,7 +83,7 @@ public partial class LrcService
             var query = CreateLyricsQuery(music);
             string url = $"https://lrclib.net/api/search?track_name={Uri.EscapeDataString(query.Title ?? "")}&artist_name={Uri.EscapeDataString(query.Artist ?? "")}";
             using var request = new HttpRequestMessage(HttpMethod.Get, url);
-            request.Headers.UserAgent.ParseAdd("OriginalSoundPlayer");
+            request.Headers.UserAgent.ParseAdd("Sincerus");
             using var response = await BaseApi.HttpClient.SendAsync(request, cancellationToken).ConfigureAwait(false);
             response.EnsureSuccessStatusCode();
             string body = await response.Content.ReadAsStringAsync(cancellationToken).ConfigureAwait(false);

@@ -1,11 +1,11 @@
 **English** | [**中文**](README.md)
 
 <div align="center">
-  <img src="Assets/Music.png" alt="Logo" width="120">
+  <img src="Assets/Music.png" alt="Sincerus icon" width="120">
 
-  <h1>OriginalSound HI-FI Player</h1>
+  <h1>Sincerus — Hi‑Fi Music Player</h1>
 
-  <h3>原音 HQ 播放器</h3>
+  <p><strong>OriginalSound HQ Player is now Sincerus.</strong></p>
 
   <h4>
     A modern, high-fidelity music player built with WinUI 3<br>
@@ -251,7 +251,7 @@ Add-AppxPackage -Register "$layout\AppxManifest.xml"
 
 ## 💰 Donations
 
-If you find OriginalSound HI-FI Player helpful, consider buying the developer a coffee ☕ — your support keeps the project alive and updated!
+If you find Sincerus helpful, consider buying the developer a coffee ☕ — your support keeps the project alive and updated!
 
 **[Afdian](https://afdian.com/a/SennpeiStudio)** · Alipay / WeChat Pay QR codes:
 

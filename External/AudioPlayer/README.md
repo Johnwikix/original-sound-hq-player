@@ -2,7 +2,7 @@
 
 # AudioPlayer — 独立音频播放进程
 
-原音 HQ 播放器的播放引擎，一个独立于 UI 的 AOT 单文件进程：FFmpeg 解码 +
+溯音的播放引擎，一个独立于 UI 的 AOT 单文件进程：FFmpeg 解码 +
 自研 WASAPI/ASIO 互操作，与主程序经 `External\BassPlayerIpc.Shared` 的
 IPC 契约通信。数据通道统一为当前用户的持久 Named Pipe，使用 Byte 模式和
 24 字节固定帧头（魔数、版本、消息种类、64 位请求 ID、类型、载荷长度），握手返回

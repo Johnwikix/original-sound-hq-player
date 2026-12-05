@@ -10,7 +10,6 @@
     xmlns:tool="using:WinUIMusicPlayer.Utils"
     xmlns:view="using:WinUIMusicPlayer.View"
     xmlns:winex="using:WinUIEx"
-    Title="OriginalSound HQ Player"
     MinWidth="960"
     MinHeight="720">
     <winex:WindowEx.SystemBackdrop>

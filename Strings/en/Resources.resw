@@ -118,7 +118,7 @@
     <value>System.Resources.ResXResourceWriter, System.Windows.Forms, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089</value>
   </resheader>
   <data name="AppTitle.Text" xml:space="preserve">
-    <value>OriginalSound HQ Player</value>
+    <value>Sincerus</value>
   </data>
   <data name="ProgressConnecting" xml:space="preserve">
     <value>Connecting audio engine</value>
@@ -223,7 +223,10 @@
     <value>times</value>
   </data>
   <data name="AppMainTitle" xml:space="preserve">
-    <value>OriginalSound HQ Player</value>
+    <value>Sincerus</value>
+  </data>
+  <data name="AppPackageTitle" xml:space="preserve">
+    <value>Sincerus — Hi‑Fi Music Player</value>
   </data>
   <data name="ArtistTab.Text" xml:space="preserve">
     <value>Artists</value>
@@ -638,7 +641,7 @@
     <value>Save lyrics to database</value>
   </data>
   <data name="AppMainTitleIcon.ToolTipText" xml:space="preserve">
-    <value>OriginalSound HQ Player</value>
+    <value>Sincerus</value>
   </data>
   <data name="IconDisplay.Text" xml:space="preserve">
     <value>Display</value>
@@ -989,7 +992,7 @@
     <value>Album Cover Original Image Cache</value>
   </data>
   <data name="AppTitleHeader.Header" xml:space="preserve">
-    <value>OriginalSound HQ Player</value>
+    <value>Sincerus</value>
   </data>
   <data name="CoverLoadThreadCount.Header" xml:space="preserve">
     <value>Number of cover loading threads</value>
@@ -1103,7 +1106,7 @@
     <value>Lyrics Margin</value>
   </data>
   <data name="SpectrumVisualization.Header" xml:space="preserve">
-    <value>SpectrumVisualization</value>
+    <value>LightRhymes</value>
   </data>
   <data name="LyricsFontSize.Text" xml:space="preserve">
     <value>Lyrics Font Size</value>
@@ -1142,7 +1145,7 @@
     <value>Music Folders</value>
   </data>
   <data name="AddFolderPageWelcomeTitle.Text" xml:space="preserve">
-    <value>Welcome to OriginalSound HQ Player</value>
+    <value>Welcome to Sincerus</value>
   </data>
   <data name="AddFolderPageWelcomeSubtitle.Text" xml:space="preserve">
     <value>Add local music folders to start building your library. Supports common audio formats with automatic lyrics and cover art matching.</value>
@@ -1691,7 +1694,7 @@
     <value>About</value>
   </data>
   <data name="AboutAppTitle.Text" xml:space="preserve">
-    <value>OriginalSound HQ</value>
+    <value>Sincerus</value>
   </data>
   <data name="AboutSlogan.Text" xml:space="preserve">
     <value>A local music player built for modern listening</value>

@@ -1,11 +1,11 @@
 [**English**](README.en.md) | **中文**
 
 <div align="center">
-  <img src="Assets/Music.png" alt="Logo" width="120">
+  <img src="Assets/Music.png" alt="Sincerus 溯音图标" width="120">
   
-  <h1>原音 HQ 播放器</h1>
+  <h1>Sincerus 溯音 · 高保真音乐播放器</h1>
 
-  <h3>OriginalSound HI-FI Player</h3>
+  <p><strong>原音 HQ 播放器现已更名为 Sincerus 溯音。</strong></p>
 
   <h4>
     一款基于 WinUI 3 构建的现代化、高品质全能音乐播放器<br>
@@ -247,7 +247,7 @@ Add-AppxPackage -Register "$layout\AppxManifest.xml"
 
 ## 💰 赞助
 
-如果原音 HQ 播放器对你有帮助，欢迎请作者喝杯咖啡 ☕ 你的支持是项目持续维护与更新的动力！
+如果溯音对你有帮助，欢迎请作者喝杯咖啡 ☕ 你的支持是项目持续维护与更新的动力！
 
 **[爱发电](https://afdian.com/a/SennpeiStudio)** · 支付宝 / 微信收款码：
 

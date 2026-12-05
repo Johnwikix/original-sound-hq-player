@@ -10,7 +10,7 @@
 
 ## 2. 现有能力与参考
 
-- **原音 HQ 播放器**的统计页已有滚动范围、自定义时间、热度图、按小时活动及歌曲、歌手和专辑排行。近一月和近一年分别按 30 天和 365 天查询，热度图在多数筛选下仍单独查最近 365 天。报告需要自己的自然周期和期间内趋势。见 [StatsPage.xaml](../View/StatsPage.xaml#L34)、[StatsViewModel.cs](../ViewModel/StatsViewModel.cs#L146) 和 [热度图取数](../ViewModel/StatsViewModel.cs#L195)。
+- **溯音**的统计页已有滚动范围、自定义时间、热度图、按小时活动及歌曲、歌手和专辑排行。近一月和近一年分别按 30 天和 365 天查询，热度图在多数筛选下仍单独查最近 365 天。报告需要自己的自然周期和期间内趋势。见 [StatsPage.xaml](../View/StatsPage.xaml#L34)、[StatsViewModel.cs](../ViewModel/StatsViewModel.cs#L146) 和 [热度图取数](../ViewModel/StatsViewModel.cs#L195)。
 - **现有播放历史**按会话保存 UTC 开始、结束时间、时长、歌曲 ID 和标签快照，并已对开始时间建索引。当前只保存已结算、收听量达到曲长至少 50% 的会话，未入库的临时播放也不写入。已入库的 WebDAV 曲目在确认开始播放后也走同一会话采集。时长按播放进度差累计、按曲长封顶，向前跳播可能计入。库内歌曲显示的累计播放次数由另一条链路记录开始次数，无法补回旧时期的日期与时长。见 [PlaybackHistory.cs](../Model/Stats/PlaybackHistory.cs#L12)、[会话阈值与记录](../Services/PlaybackStatsService.cs#L22)、[累计播放次数](../Services/PlaybackStatsService.cs#L106)、[进度和写库](../Services/PlaybackStatsService.cs#L148)、[历史表及索引](../Services/MusicDatabaseService.cs#L137)、[WebDAV 会话入口](../Services/RemotePlaybackService.cs#L260)。
 - **BetterLyrics** 的本地版本 `7d80be2f` 已有统计故事。统计面板的按钮将当前筛选下的 ViewModel 交给故事控件，可用于「本月」「本年」，也能用于其他范围。故事包含概览、连听、特别时刻、歌曲、歌手、时段、人格和总览卡。本地源码中报告故事的总览卡只有回顾和退出，未发现图片导出入口。独立的歌词分享页已有预览卡、PNG 保存和复制图片。可借用它的「亮点呈现 → 总结卡」构思，以及歌词页的「预览卡 → PNG」流程。这两处能力分别依赖 BetterLyrics 的统计和歌词模型，本项目使用现有历史和文件选择器即可。
   - [统计故事入口](/D:/code/winui/BetterLyrics/src/BetterLyrics.DotNet/BetterLyrics.WinUI3/BetterLyrics.WinUI3/Controls/StatsDashboardControl.xaml.cs:110) · [本月、本年起点](/D:/code/winui/BetterLyrics/src/BetterLyrics.DotNet/BetterLyrics.Core/ViewModels/StatsDashboardControlViewModel.cs:401) · [故事分镜](/D:/code/winui/BetterLyrics/src/BetterLyrics.DotNet/BetterLyrics.WinUI3/BetterLyrics.WinUI3/Controls/StoryViewerControl.xaml.cs:67) · [总览卡退出提示](/D:/code/winui/BetterLyrics/src/BetterLyrics.DotNet/BetterLyrics.WinUI3/BetterLyrics.WinUI3/Controls/StoryPageSummary.xaml:115)
@@ -55,7 +55,7 @@
 
 采用固定 **1080 × 1350（4:5）PNG**。顶部放日期、报告类型和进行中标记，中部大字展示有效收听时长，旁边是有效播放次数与活跃天数。下部放当期最常听的三首歌及第一名歌手。使用第一名歌曲的封面作为唱片图，也用这张封面驱动外观设置中的着色器。着色器只绘制一帧背景，由预览和导出共用。背景带暗罩以保证文字可读，封面缺失或背景生成失败时使用默认图形或渐变底色。页脚标明统计期间、使用时区与「仅统计本机保存的有效播放」。图片只含报告内容、歌曲和歌手名及应用标记，避免包含文件路径、设备名、账号和文件标签等信息。
 
-- 点击「导出总结图」在主窗口的独立预览页查看卡片，进入和返回使用随系统动画偏好启用的 WinUI 层级导航过渡。预览默认选择打开时的外观设置，可临时切换七种现有着色器样式。后台串行处理选择，只发布最后仍有效的背景。开始保存后锁定样式，确认后由 Windows 保存对话框选择位置。默认文件名示例为 `OriginalSound-Listening-2026.png` 或 `OriginalSound-Listening-2026-11.png`。[WinUI 页面过渡](https://learn.microsoft.com/en-us/windows/apps/develop/motion/page-transitions)
+- 点击「导出总结图」在主窗口的独立预览页查看卡片，进入和返回使用随系统动画偏好启用的 WinUI 层级导航过渡。预览默认选择打开时的外观设置，可临时切换七种现有着色器样式。后台串行处理选择，只发布最后仍有效的背景。开始保存后锁定样式，确认后由 Windows 保存对话框选择位置。默认文件名示例为 `Sincerus-Listening-2026.png` 或 `Sincerus-Listening-2026-11.png`。[WinUI 页面过渡](https://learn.microsoft.com/en-us/windows/apps/develop/motion/page-transitions)
 - 基于预览生成专用卡片的位图。卡片在主窗口的 WinUI 可视树内可见并完成布局，导出以卡片本身为边界。图像的画幅由卡片决定，适配窗口宽度和 DPI。使用本地已可用的封面或默认图形，等待最终资产就绪后才允许导出。使用捕获后实际像素尺寸检查结果。[Microsoft 的 RenderTargetBitmap 限制](https://learn.microsoft.com/en-us/windows/windows-app-sdk/api/winrt/microsoft.ui.xaml.media.imaging.rendertargetbitmap.renderasync?view=windows-app-sdk-2.0) · [WinUI 文件保存对话框](https://learn.microsoft.com/en-us/windows/apps/develop/files/pickers-save-file)
 - 保存按钮单次执行，取消后返回预览。先在目标目录写好临时 PNG，再提交到选定路径。需要覆盖时使用文件系统支持的替换操作，失败时保留原文件，清理临时文件并提示重试或另存。保存成功后展示位置。
 

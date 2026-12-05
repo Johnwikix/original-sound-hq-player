@@ -16,10 +16,10 @@
     PhonePublisherId="00000000-0000-0000-0000-000000000000" />
 
   <Properties>
-    <DisplayName>OriginalSound HI-FI Player</DisplayName>
+    <DisplayName>ms-resource:AppPackageTitle</DisplayName>
     <PublisherDisplayName>Sennpai Studio</PublisherDisplayName>
     <Logo>Assets\StoreLogo.png</Logo>
-	<Description>OriginalSound HI-FI Player</Description>
+	<Description>ms-resource:AppPackageTitle</Description>
   </Properties>
 
   <Dependencies>
@@ -49,8 +49,8 @@
       Executable="$targetnametoken$.exe"
       EntryPoint="$targetentrypoint$">
       <uap:VisualElements
-        DisplayName="ms-resource:AppMainTitle"
-        Description="ms-resource:AppMainTitle"
+        DisplayName="ms-resource:AppPackageTitle"
+        Description="ms-resource:AppPackageTitle"
         BackgroundColor="transparent"
         Square150x150Logo="Assets\Square150x150Logo.png"
         Square44x44Logo="Assets\Square44x44Logo.png">
