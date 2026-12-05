@@ -8,8 +8,8 @@
   <p><strong>OriginalSound HQ Player is now Sincerus.</strong></p>
 
   <h4>
-    A modern, high-fidelity music player built with WinUI 3<br>
-    Designed for Windows desktop, focused on lossless audio and an immersive listening experience
+    Hi-fi playback on Windows with WASAPI exclusive mode, ASIO, and DSD output<br>
+    Play music from your PC, NAS, and self-hosted music servers in one library
   </h4>
 
   <div>
@@ -46,7 +46,7 @@
 
 ## 🔒 Free Trial & Full Version
 
-The app is becoming paid starting with v1.2.3.0 (Microsoft Store channel): installing starts a free trial with every feature available (trial length as shown on the Store listing). What happens after the trial ends depends on the channel: the Microsoft Store build is blocked from launching by the Store's trial policy, while the GitHub Release build (and self-built versions) is unaffected and keeps playing your local music — core playback, the 10-band equalizer, and the remaining DSP effects (loudness normalization, unified preamp, channel & headphone effects) stay free, while the following full-version features are locked:
+The Microsoft Store edition offers a free trial with all features enabled. See the Store listing for the trial length. A one-time purchase lets you continue using the app after the trial. GitHub Release and self-built versions continue to play local music for free and include the 10-band equalizer, loudness normalization, unified preamp, and channel and headphone effects. The following features require the full version.
 
 - **Convolution correction**: curve editor, WAV impulse response (IR) import, per-output-device binding, and preset management
 - **DSD bitstream output**: DoP and DSD Native
@@ -60,7 +60,7 @@ While restricted, your existing settings are never modified or erased — comple
 - 🎵 **Music Library Browsing**
   - Multi-dimensional browsing by song, artist, album, folder, or favorites
   - Manual local folder scanning with automatic rescan to keep your library in sync
-  - Quick access to your favorite tracks
+  - Find tracks quickly and use the play and more actions on album and artist covers
   - Sort by default, title, artist, album, album artist, genre, release year, added time, or updated time
   - Search covers title, artist, album, custom tags, and original file names (with extension)
 
@@ -79,6 +79,15 @@ While restricted, your existing settings are never modified or erased — comple
   - Identically named local and WebDAV albums merge into one card, with album details listing songs from all sources
   - HTTPS self-signed certificate confirmation by fingerprint; filter browsing by source (all/local/individual WebDAV source), with track counts shown on source cards
 
+- 🌐 **Music Servers & Sync**
+  - Connect Jellyfin, Navidrome, or FeiNiu Music, browse server tracks alongside your local collection, and filter the library by source
+  - Sync favorites, manage playlists, and report plays per account. Import server playlists, pair existing local and remote playlists, or keep local copies of read-only lists
+  - Mix local and remote tracks in one queue, with gapless playback and crossfades on compatible sources and output modes
+
+- 💿 **CUE Albums**
+  - Import local albums with CUE sheets as separate tracks in their original order, with per-track playback, seeking, tags, and lyrics. Read cover art from the same folder
+  - Supports FLAC, WAV, PCM AIFF/AIFC, ALAC in M4A, seekable APE, and lossless PCM WavPack album images. Conversion, spectrograms, and USB exports use the same track ranges as playback
+
 - 📂 **Favorites & Playlists**
   - Create and manage custom playlists
   - A dedicated "Favorite Audio List" for quick access
@@ -91,14 +100,16 @@ While restricted, your existing settings are never modified or erased — comple
 
 - 🎛️ **Full Playback Control**
   - Play, pause, skip, shuffle, sequential, single-loop
-  - Gapless playback with no gaps between tracks
+  - Normal, gapless, fixed crossfade, and smart transitions. Set the crossfade from 300 to 3,000 ms and use it when manually skipping to the next track
+  - Reorder the current queue by dragging tracks. The Windows taskbar icon shows playback progress
   - 0.25×–5× playback speed with pitch preserved
   - Customizable global shortcuts
 
 - 🔊 **Professional Audio Processing**
   - Supports 12+ audio formats including DSD, FLAC, WAV, MP3
   - Audio conversion: WAV, FLAC, ALAC, MP3, AAC, OGG, OPUS with selectable lossy bitrate
-  - Built-in 10-band equalizer (per-band gain and Q) with multiple presets
+  - Built-in 10-band equalizer (per-band gain and Q) with multiple presets. Quick sound presets include Concert Hall reverb, clear vocals, and warm bass
+  - Open EQ, correction curves, sound presets, upsampling, and speed controls from the playback bar
   - Convolution correction: draw a correction curve (2–32 draggable control points with named presets that can be updated or deleted in place) or import a headphone/room-correction WAV impulse response (IR); rendered into a minimum-phase FIR for real-time convolution, resampled to the output rate automatically; correction curves can be bound per output device and are applied automatically when devices are plugged, removed, or switched; edits take effect instantly with auto-save, and offline editing is supported when no audio output is active; live combined EQ/convolution response preview in the editor
   - Unified preamp: applied to EQ and convolution together — set manually or auto-compensated from the combined response peak (1 dB headroom, normalized to −1 dB) to prevent clipping from correction boosts
   - Loudness normalization: background EBU R128 analysis per track, smooth fixed gain applied once complete and cached — files untouched, dynamics uncompressed (target −24 to −12 LUFS, default −18)
@@ -110,20 +121,21 @@ While restricted, your existing settings are never modified or erased — comple
 
 - 🌈 **Shader Backgrounds & Word-by-word Lyrics**
   - 7 dynamic shader backgrounds (Fluid, PS3 XMB, Rotating Mesh, Liquid Flow, Gradient Flow, Wavy, Chromatic Resonance) rendered live with cover-based color extraction, plus light-wave and fog ambience effects; custom image backgrounds are also supported
+  - HDR shader backgrounds, titles, and synced lyrics with adjustable reference white and peak levels. The view follows the current display's SDR or HDR mode and supports parallax and spectrum glow
   - Now-playing word-by-word lyrics: per-word highlighting, character float/scale animation, and eased per-line scrolling (FlowWave spring / per-line stagger easing options) with customizable font size, colors and opacity
   - Standalone desktop lyrics window: word/line modes, dual-line display (original + translation), glow and outline, fog/snow/rain effects, custom colors, lockable and click-through
   - Lyrics translation & romanization: bilingual original + translation display, TTML dual-language support, and a built-in local romanization engine
-  - Taskbar lyrics & media controls: scrolling lyrics, a live spectrum, and playback controls on the taskbar
+  - Taskbar lyrics and media controls show lyrics and a live spectrum, with playback, volume, and output selection. The lyrics area can be locked or resized
 
 - 📝 **Music Info & Lyrics**
-  - Real-time display of title, artist, album, duration, sample rate, bitrate, file type
+  - Track details show title, artist, album, duration, sample rate, bitrate, and file type. Quality badges appear in the library and playback bar. General settings show the active output device, mode, and format
   - Automatic album art and lyrics matching
   - Song/album property tag editing: album artist, genre, composer, lyricist, conductor, and catalog number — editable, searchable, and sortable; album properties save in batch (writing only changed fields)
   - Spectrogram view in song details: full-track spectrum with zoom, panning, hover readouts, and double-click seeking; the cursor follows playback
 
-- 📊 **Playback Statistics**
-  - Total listening time, track counts, active days, hourly distribution, and top songs/artists/albums
-  - Selectable time ranges, including "All time"
+- 📊 **Playback Statistics & Listening Reports**
+  - Choose a time range to view listening time, track counts, active days, hourly distribution, and your top tracks, artists, and albums
+  - View monthly and yearly reports for current and past periods, then preview and export a 1080 × 1350 PNG summary
 
 - 🔗 **Last.fm Scrobbling**
   - Enter your own API credentials and connect your account to report plays and now playing automatically; offline plays are cached and submitted when back online
@@ -140,7 +152,7 @@ While restricted, your existing settings are never modified or erased — comple
 
 - 🪟 **Modern UI Experience**
   - Clean and intuitive interface built with WinUI 3
-  - 7 UI languages (Simplified Chinese, English, German, Spanish, Japanese, Russian, Turkish), following the system language by default
+  - Seven interface languages (Simplified Chinese, English, German, Spanish, Japanese, Russian, and Turkish). Follow the system language or choose one in General settings, then restart
   - 3 application styles: Mica, Acrylic, and more
   - 3 themes: System Default, Dark, Light
   - Changeable app font; lyrics and desktop lyrics follow it by default, each with an independent-font option
