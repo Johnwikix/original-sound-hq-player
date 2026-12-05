@@ -106,7 +106,8 @@ public sealed class PlaybackQueueState : ObservableObject
         CommitOrderChange();
     }
     public void RestoreEntries(long[]? ids, long[]? order, int[]? musicIds, long currentId,
-        int[]? requestedVersions = null, int[]? sourceScopes = null, bool legacyExact = false, int[]? playlistEntries = null)
+        int[]? requestedVersions = null, int[]? sourceScopes = null, bool legacyExact = false, int[]? playlistEntries = null,
+        bool restoreRandomOrder = true)
     {
         if (ids is null || order is null || musicIds is null || ids.Length != Sequential.Count || musicIds.Length != ids.Length) return;
         var seen = new HashSet<long>();
@@ -130,6 +131,11 @@ public sealed class PlaybackQueueState : ObservableObject
             if (playlistEntries?.Length == ids.Length) _playlistEntries[entry.Id] = playlistEntries[i];
         }
         _currentEntryId = seen.Contains(currentId) ? currentId : 0;
+        if (Mode == PlayMode.RandomLoop && !restoreRandomOrder)
+        {
+            RebuildOrder();
+            return;
+        }
         _order = Mode == PlayMode.RandomLoop ? order.Select(id => byId[id]).ToList() : new(_entries);
         PublishOrder();
     }

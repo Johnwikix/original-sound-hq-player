@@ -373,18 +373,6 @@ namespace WinUIMusicPlayer.Services
             }
         }
 
-        public async Task InitalPlayListAsync()
-        {
-            try
-            {
-                var list = await _dbConnection.Table<PlayList>()
-                    .OrderBy(item => item.SortOrder)
-                    .ToListAsync();
-                await AppViewModel.AllPlayList.AddRangeAsync(list);
-            }
-            catch (Exception ex) { _logger.LogError(ex, $"InitalPlayListAsync 初始化播放列表失败: {ex.Message}"); }
-        }
-
         /// <summary>
         /// 为已有数据库补齐歌单排序列。sqlite-net 的 CreateTable 不会为已存在的表追加新列，
         /// 因此这里必须执行幂等迁移，并为旧记录按创建 ID 建立稳定的初始顺序。
@@ -970,23 +958,53 @@ namespace WinUIMusicPlayer.Services
             finally { _libraryPublishGate.Release(); }
         }
 
-        public async Task LoadMusicList()
+        internal async Task<List<PlayList>> ReadStartupPlaylistsAsync()
         {
-            var songs = await GetMusicListAsync();
-            await App.MainWindow.DispatcherQueue.EnqueueAsync(() =>
+            try
             {
-                AppViewModel.SongsSource.Clear();
-                AppViewModel.SongsSource.AddRange(songs);
-            });
-            await InitalPlayListAsync();
-            await GetPlayListMusic();
-            var playlist = await LoadPlayList(songs);
-            // 集合构造会捕获 DispatcherQueue，创建与绑定通知都必须在 UI 线程完成。
-            await App.MainWindow.DispatcherQueue.EnqueueAsync(() =>
+                return await _dbConnection.Table<PlayList>().OrderBy(item => item.SortOrder)
+                    .ToListAsync().ConfigureAwait(false);
+            }
+            catch (Exception ex)
             {
-                AppViewModel.SequentialPlayingList = new(playlist);
-                AppViewModel.NotifySongsSourceChanged();
-            });
+                _logger.LogError(ex, "初始化播放列表失败");
+                return [];
+            }
+        }
+
+        internal void PublishStartupPlaylists(List<PlayList> playlists)
+        {
+            try { AppViewModel.AllPlayList.AddRange(playlists); }
+            catch (Exception ex) { _logger.LogError(ex, "初始化播放列表失败"); }
+        }
+
+        internal async Task LoadStartupLibraryAsync(CancellationToken token)
+        {
+            await _libraryPublishGate.WaitAsync(token).ConfigureAwait(false);
+            try
+            {
+                var (songs, mappings) = await Versions.ReadLibraryAsync(includePlaylists: true).ConfigureAwait(false);
+                LocalizeUnknownTags(songs);
+                token.ThrowIfCancellationRequested();
+                var queue = await LoadPlayList(songs).ConfigureAwait(false);
+                bool isFirstTime = !File.Exists(PlayStatePath);
+                var playState = _currentPlayState ?? await GetPlayState().ConfigureAwait(false) ?? new SavePlayState();
+
+                // 曲库、歌单关系及保存的队列在同一轮 UI 调度中发布，避免等待多次布局。
+                await App.MainWindow.DispatcherQueue.EnqueueAsync(() =>
+                {
+                    token.ThrowIfCancellationRequested();
+                    AppViewModel.SongsSource.Clear();
+                    AppViewModel.SongsSource.AddRange(songs);
+                    AppData.AllPlayListMusics = mappings;
+                    AppViewModel.RefreshPlayListSummaries();
+                    PublishRecommendationPreferencesChanged();
+                    AppViewModel.SequentialPlayingList = new(queue);
+                    AppViewModel.NotifySongsSourceChanged();
+                    RestoreStartupPlayState(playState, isFirstTime);
+                }).ConfigureAwait(false);
+            }
+            finally { _libraryPublishGate.Release(); }
         }
 
         public async Task<IReadOnlyCollection<Music>> GetMusicListAsync()
@@ -1069,29 +1087,21 @@ namespace WinUIMusicPlayer.Services
             return query.OrderBy(m => m.LastLevelFolderPath).ToImmutableList();
         }
 
-        public async Task GetPlayStateAsync()
+        private void RestoreStartupPlayState(SavePlayState playState, bool isFirstTime)
         {
-            bool isFirstTime = !File.Exists(PlayStatePath);
-            var playState = _currentPlayState ?? await GetPlayState();
-            playState ??= new SavePlayState();
-            await App.MainWindow.DispatcherQueue.EnqueueAsync(() =>
+            if (playState.LastPlayedMusicId is null && AppViewModel.SongsSource.Count > 0)
             {
-                if (playState.LastPlayedMusicId is null && AppViewModel.SongsSource.Count > 0)
-                {
-                    playState.LastPlayedMusicId = AppViewModel.SongsSource[0].Id;
-                }
-                AppViewModel.CurrentPlayMode = playState.PlayMode;
-                AppViewModel.State.Queue.RestoreEntries(playState.QueueEntryIds, playState.QueueOrderIds,
-                    playState.QueueMusicIds, playState.CurrentQueueEntryId, playState.QueueRequestedVersionIds,
-                    playState.QueueSourceScopes, legacyExact: playState.SchemaVersion == 0, playlistEntries: playState.QueuePlaylistEntryIds);
-                AppViewModel.CurrentPlayingMusic = LoadCurrentPlayingMusic(playState.LastPlayedMusicId);
-                AppViewModel.Volume = playState.Volume;
-                AppViewModel.TempVolume = playState.Volume;
-                if (isFirstTime)
-                {
-                    _ = WritePlayStateToJson(playState);
-                }
-            });
+                playState.LastPlayedMusicId = AppViewModel.SongsSource[0].Id;
+            }
+            AppViewModel.State.Queue.RestoreEntries(playState.QueueEntryIds, playState.QueueOrderIds,
+                playState.QueueMusicIds, playState.CurrentQueueEntryId, playState.QueueRequestedVersionIds,
+                playState.QueueSourceScopes, legacyExact: playState.SchemaVersion == 0, playlistEntries: playState.QueuePlaylistEntryIds,
+                restoreRandomOrder: AppViewModel.CurrentPlayMode == playState.PlayMode);
+            AppViewModel.CurrentPlayingMusic = LoadCurrentPlayingMusic(playState.LastPlayedMusicId);
+            if (isFirstTime)
+            {
+                _ = WritePlayStateToJson(playState);
+            }
         }
 
         public void LoadWindowAndBrowseState()
@@ -1119,6 +1129,10 @@ namespace WinUIMusicPlayer.Services
             {
                 _playStateIoGate.Release();
             }
+            // 首窗控件交互前恢复偏好，后续队列恢复保留用户这期间调整的播放模式和音量。
+            AppViewModel.CurrentPlayMode = _currentPlayState.PlayMode;
+            AppViewModel.Volume = _currentPlayState.Volume;
+            AppViewModel.TempVolume = _currentPlayState.Volume;
             // 首次导航和缓存曲库发布都应使用已保存排序，避免显示默认顺序后再重排。
             AppViewModel.SelectedSortOption = AppViewModel.SortOptions.AsValueEnumerable().FirstOrDefault(item => item.Tag == _currentPlayState.SortOrder)
                 ?? AppViewModel.SortOptions.AsValueEnumerable().FirstOrDefault() ?? new SortOption("DefaultOrder", "SortOrderDefault");

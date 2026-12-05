@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using Windows.Storage;
+using Windows.System.UserProfile;
 
 namespace WinUIMusicPlayer.Services;
 
@@ -39,10 +40,10 @@ internal static class ApplicationLanguagePreference
         return names;
     }
 
-    internal static string Resolve(int selectedIndex, IReadOnlyList<string> systemLanguages)
+    internal static string Resolve(int selectedIndex, IReadOnlyList<string>? systemLanguages = null)
     {
         if (selectedIndex > 0 && selectedIndex < Options.Length) return Options[selectedIndex].Tag;
-        foreach (var tag in systemLanguages)
+        foreach (var tag in systemLanguages ?? GlobalizationPreferences.Languages)
         {
             var language = PrimarySubtag(tag);
             for (int i = 1; i < Options.Length; i++)
