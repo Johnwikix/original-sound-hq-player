@@ -191,16 +191,31 @@ Professional audio output options to match different quality needs:
 
 ## 🖼️ Screenshots
 
-<img src="doc/img/en/1.jpg" width="50%"><img src="doc/img/en/2.jpg" width="50%">
-<img src="doc/img/en/3.jpg" width="50%"><img src="doc/img/en/4.jpg" width="50%">
-<img src="doc/img/en/5.jpg" width="50%"><img src="doc/img/en/6.jpg" width="50%">
-<img src="doc/img/en/7.jpg" width="50%"><img src="doc/img/en/8.jpg" width="50%">
-<img src="doc/img/en/9.jpg" width="50%"><img src="doc/img/en/10.jpg" width="50%">
-<img src="doc/img/en/11.jpg" width="50%"><img src="doc/img/en/12.jpg" width="50%">
-<img src="doc/img/en/13.jpg" width="50%"><img src="doc/img/en/14.jpg" width="50%">
-<img src="doc/img/en/15.jpg" width="50%"><img src="doc/img/en/16.jpg" width="50%">
-<img src="doc/img/en/17.jpg" width="50%"><img src="doc/img/en/18.jpg" width="50%">
-<img src="doc/img/en/19.jpg" width="50%"><img src="doc/img/en/20.jpg" width="50%">
+<img src="doc/img/en/playback.jpg" width="100%" alt="Playback details and word-by-word lyrics">
+
+<img src="doc/img/en/library-home.jpg" width="49%" alt="Home recommendations"><img src="doc/img/en/library-albums.jpg" width="49%" alt="Album browsing">
+
+<img src="doc/img/en/library-album.jpg" width="49%" alt="Album details"><img src="doc/img/en/library-sources.jpg" width="49%" alt="Local and remote music sources">
+
+<img src="doc/img/en/library-quality.jpg" width="49%" alt="Library quality badges"><img src="doc/img/en/library-spectrogram.jpg" width="49%" alt="Full-track spectrogram and playhead">
+
+<img src="doc/img/en/audio-output.jpg" width="49%" alt="Audio output devices and modes"><img src="doc/img/en/dsp-equalizer.jpg" width="49%" alt="10-band EQ and combined response">
+
+<img src="doc/img/en/dsp-convolution.jpg" width="49%" alt="Convolution correction curve editor"><img src="doc/img/en/dsp-loudness.jpg" width="49%" alt="Loudness normalization and target level">
+
+<img src="doc/img/en/playback-translation.jpg" width="49%" alt="Word-by-word lyrics and translations"><img src="doc/img/en/playback-shader.jpg" width="49%" alt="Real-time shader background">
+
+<img src="doc/img/en/desktop-lyrics.jpg" width="49%" alt="Floating desktop lyrics"><img src="doc/img/en/taskbar-lyrics.jpg" width="49%" alt="Taskbar lyrics and live spectrum">
+
+<img src="doc/img/en/listening-stats.jpg" width="49%" alt="Listening statistics"><img src="doc/img/en/listening-report.jpg" width="49%" alt="Yearly listening report">
+
+<img src="doc/img/en/library-search.jpg" width="49%" alt="Searching for a song across sources"><img src="doc/img/en/library-source-filter.jpg" width="49%" alt="Filtering the library by source">
+
+<img src="doc/img/en/playback-queue.jpg" width="49%" alt="Playback queue"><img src="doc/img/en/audio-transitions.jpg" width="49%" alt="Track transitions and fades">
+
+<img src="doc/img/en/library-versions.jpg" width="49%" alt="Multiple versions of a song"><img src="doc/img/en/lyrics-sources.jpg" width="49%" alt="Lyrics source priority">
+
+<img src="doc/img/en/listening-report-preview.jpg" width="49%" alt="Yearly listening report preview"><img src="doc/img/en/audio-convert.jpg" width="49%" alt="Audio conversion formats">
 
 ## ✍️ Contributing & Building
 

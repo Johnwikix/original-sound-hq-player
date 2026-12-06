@@ -191,16 +191,31 @@ Microsoft Store 版提供全功能免费试用，时长以商店页面为准。�
 
 ## 🖼️ 软件截图
 
-<img src="doc/img/zh/1.png" width="50%"><img src="doc/img/zh/2.png" width="50%">
-<img src="doc/img/zh/3.png" width="50%"><img src="doc/img/zh/4.png" width="50%">
-<img src="doc/img/zh/5.png" width="50%"><img src="doc/img/zh/6.png" width="50%">
-<img src="doc/img/zh/7.png" width="50%"><img src="doc/img/zh/8.png" width="50%">
-<img src="doc/img/zh/9.png" width="50%"><img src="doc/img/zh/10.png" width="50%">
-<img src="doc/img/zh/11.png" width="50%"><img src="doc/img/zh/12.png" width="50%">
-<img src="doc/img/zh/13.png" width="50%"><img src="doc/img/zh/14.png" width="50%">
-<img src="doc/img/zh/15.png" width="50%"><img src="doc/img/zh/16.png" width="50%">
-<img src="doc/img/zh/17.png" width="50%"><img src="doc/img/zh/18.png" width="50%">
-<img src="doc/img/zh/19.png" width="50%"><img src="doc/img/zh/20.png" width="50%">
+<img src="doc/img/zh/playback.jpg" width="100%" alt="播放详情页与逐字歌词">
+
+<img src="doc/img/zh/library-home.jpg" width="49%" alt="首页推荐"><img src="doc/img/zh/library-albums.jpg" width="49%" alt="专辑浏览">
+
+<img src="doc/img/zh/library-album.jpg" width="49%" alt="专辑详情"><img src="doc/img/zh/library-sources.jpg" width="49%" alt="本地与远程音乐来源">
+
+<img src="doc/img/zh/library-quality.jpg" width="49%" alt="曲库音质标记"><img src="doc/img/zh/library-spectrogram.jpg" width="49%" alt="整曲声谱图与播放游标">
+
+<img src="doc/img/zh/audio-output.jpg" width="49%" alt="音频输出设备与模式"><img src="doc/img/zh/dsp-equalizer.jpg" width="49%" alt="十段均衡器与合成频响">
+
+<img src="doc/img/zh/dsp-convolution.jpg" width="49%" alt="卷积校正曲线编辑器"><img src="doc/img/zh/dsp-loudness.jpg" width="49%" alt="响度归一化与目标响度">
+
+<img src="doc/img/zh/playback-translation.jpg" width="49%" alt="逐字歌词与双语译文"><img src="doc/img/zh/playback-shader.jpg" width="49%" alt="实时着色器背景">
+
+<img src="doc/img/zh/desktop-lyrics.jpg" width="49%" alt="悬浮桌面歌词"><img src="doc/img/zh/taskbar-lyrics.jpg" width="49%" alt="任务栏歌词与实时频谱">
+
+<img src="doc/img/zh/listening-stats.jpg" width="49%" alt="播放统计"><img src="doc/img/zh/listening-report.jpg" width="49%" alt="年度听歌报告">
+
+<img src="doc/img/zh/library-search.jpg" width="49%" alt="跨音源搜索歌曲"><img src="doc/img/zh/library-source-filter.jpg" width="49%" alt="按音源筛选曲库">
+
+<img src="doc/img/zh/playback-queue.jpg" width="49%" alt="播放队列"><img src="doc/img/zh/audio-transitions.jpg" width="49%" alt="曲间过渡与淡入淡出">
+
+<img src="doc/img/zh/library-versions.jpg" width="49%" alt="同一首歌的多个版本"><img src="doc/img/zh/lyrics-sources.jpg" width="49%" alt="歌词来源优先级">
+
+<img src="doc/img/zh/listening-report-preview.jpg" width="49%" alt="年度听歌报告预览"><img src="doc/img/zh/audio-convert.jpg" width="49%" alt="转码格式菜单">
 
 ## ✍️ 贡献与构建
 
