@@ -27,7 +27,9 @@ namespace WinUIMusicPlayer.View.SubView
         private ThemeStyleHelper themeStyleHelper;
         private bool _closed;
 
-        public MusicDetailsWindow(Music music)
+        public MusicDetailsWindow(Music music) : this(new MusicDetailsRequest(music, AppData.CurrentPage)) { }
+
+        public MusicDetailsWindow(MusicDetailsRequest request)
         {
             InitializeComponent();
             AppWindow.TitleBar.PreferredTheme = TitleBarTheme.UseDefaultAppMode;
@@ -36,7 +38,7 @@ namespace WinUIMusicPlayer.View.SubView
             this.SetTitleBarBackgroundColors(Colors.Transparent);
             SetTitleBar(MusicDetailTitleBar);
             setWindow();
-            Open(music);
+            Open(request);
             themeStyleHelper = new ThemeStyleHelper(this, this.AppWindow);
             themeStyleHelper.SetAppStyle();
             themeStyleHelper.SetAppTheme();
@@ -51,17 +53,17 @@ namespace WinUIMusicPlayer.View.SubView
             this.Closed += MusicDetailWindow_Closed;
         }
 
-        private void Open(Music music)
+        private void Open(MusicDetailsRequest request)
         {
             try
             {
                 var app = App.Services.GetRequiredService<AppViewModel>();
                 var factory = App.Services.GetRequiredService<IMusicDetailsEditorFactory>();
-                var editor = factory.Create(music);
+                var editor = factory.Create(request.Music);
                 ViewModel = new MusicDetailsViewModel(editor, app, App.Services.GetRequiredService<MusicDatabaseService>(),
                     App.Services.GetRequiredService<EditorSessions>(), App.GetLogger<MusicDetailsViewModel>(),
-                    MusicCommands.DetailsPlayCommand, new MusicDetailsRequest(music, AppData.CurrentPage), factory.CreateSpectrogram(music),
-                    factory: factory, dialogs: new MusicVersionDialogs(() => DetailView.XamlRoot));
+                    MusicCommands.DetailsPlayCommand, request, factory.CreateSpectrogram(request.Music),
+                    factory: factory, dialogs: request.IsFileDetails ? null : new MusicVersionDialogs(() => DetailView.XamlRoot));
                 ViewModel.CloseRequested += CloseRequested;
                 ViewModel.Start();
                 DetailView.ViewModel = ViewModel;

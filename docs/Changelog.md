@@ -1,3 +1,9 @@
+## 2026-12-06 文件夹歌曲详情固定到所选文件
+
+- `MusicGroupDetailControl`、`MusicGroupDetailViewModel`、`MusicDetailsWindow` 将文件夹里的详情和独立属性窗口打开到所选文件。
+- `MusicDetailsPresenter`、`MusicDetailsViewModel`、`MusicDetailControl` 在文件夹入口隐藏「版本」并默认显示歌曲信息。编辑、频谱和文件信息对应所选文件，曲库入口继续提供版本管理。
+- `MusicCommands`、`AppViewModel` 在文件详情中按所选文件播放和加入队列，区分同一首歌的不同文件。
+
 ## 2026-12-06 恢复定位按钮的实底与动效
 
 - `FloatingCommandStyle` 将列表定位按钮调整为 38 DIP，恢复不透明底色、鼠标悬浮上浮和按压缩放。

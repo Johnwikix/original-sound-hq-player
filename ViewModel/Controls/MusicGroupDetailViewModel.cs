@@ -477,11 +477,16 @@ namespace WinUIMusicPlayer.ViewModel.Controls
             await MusicBrowseViewModel.ConvertAudio_Click(SelectedMusics.ToArray(), tag);
         }
 
+        internal MusicDetailsRequest CreateDetailsRequest(Music music)
+            => PageKind == GroupKind.Folder
+                ? new MusicDetailsRequest(music, typeof(FolderBrowsePage), IsFileDetails: true)
+                : new MusicDetailsRequest(music, AppData.CurrentPage);
+
         private void OnMusicDetail()
         {
             if (SelectedMusics.Count > 0)
             {
-                var window = new MusicDetailsWindow(SelectedMusics[0]);
+                var window = new MusicDetailsWindow(CreateDetailsRequest(SelectedMusics[0]));
                 window.Activate();
             }
         }

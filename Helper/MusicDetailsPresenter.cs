@@ -23,7 +23,7 @@ public sealed class MusicDetailsPresenter : IDisposable
     private ContentControl? _host;
     private WeakReference<MusicListRowControl>? _row;
     private WeakReference<FrameworkElement>? _returnCover, _returnTitle;
-    private Music? _music;
+    private MusicDetailsRequest? _request;
     private bool _closing;
     private bool _presented;
     private bool _entering;
@@ -44,8 +44,11 @@ public sealed class MusicDetailsPresenter : IDisposable
     }
     public bool Show(MusicDetailsRequest request, FrameworkElement? sourceCover = null, FrameworkElement? sourceTitle = null)
     {
-        if (!_closing && CurrentDetails is { } current && current.Music is { } shown &&
-            (ReferenceEquals(shown, request.Music) || shown.SongId > 0 && shown.SongId == request.Music.SongId))
+        if (!_closing && _request?.IsFileDetails == request.IsFileDetails &&
+            CurrentDetails is { } current && current.Music is { } shown &&
+            (ReferenceEquals(shown, request.Music) || (request.IsFileDetails
+                ? CurrentTrackLookup.Matches(shown, request.Music)
+                : shown.SongId > 0 && shown.SongId == request.Music.SongId)))
         {
             current.UpdatePlaybackContext(request);
             return true;
@@ -57,7 +60,7 @@ public sealed class MusicDetailsPresenter : IDisposable
         Cancel();
         _source = source;
         _host = host;
-        _music = request.Music;
+        _request = request;
         _returnCover = sourceCover is null ? null : new(sourceCover);
         _returnTitle = sourceTitle is null ? null : new(sourceTitle);
         var row = AncestorRow(sourceCover ?? sourceTitle);
@@ -201,8 +204,8 @@ public sealed class MusicDetailsPresenter : IDisposable
             if (FindRow(VisualTreeHelper.GetChild(parent, i)) is { } found) return found;
         return null;
     }
-    private bool Matches(Music? music) => music is not null && _music is not null
-        && (ReferenceEquals(music, _music) || CurrentTrackLookup.Matches(music, _music));
+    private bool Matches(Music? music) => music is not null && _request is { Music: var original }
+        && (ReferenceEquals(music, original) || CurrentTrackLookup.Matches(music, original));
     private FrameworkElement? ValidOriginal(WeakReference<FrameworkElement>? reference)
     {
         if (reference?.TryGetTarget(out var element) != true || !IsVisible(element)) return null;
@@ -275,7 +278,7 @@ public sealed class MusicDetailsPresenter : IDisposable
         _row = null;
         _returnCover = null;
         _returnTitle = null;
-        _music = null;
+        _request = null;
         _closing = false;
         _presented = false;
         _entering = false;

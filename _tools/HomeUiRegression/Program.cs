@@ -152,6 +152,12 @@ internal sealed partial class RegressionApplication : Application, IXamlMetadata
                 File.WriteAllText(_resultPath, string.Join(Environment.NewLine, _results));
                 return;
             }
+            if (Environment.GetCommandLineArgs().Contains("--folder-details"))
+            {
+                await CheckFolderFileDetailsAsync(window, data, app, editorFactory);
+                File.WriteAllText(_resultPath, string.Join(Environment.NewLine, _results));
+                return;
+            }
             if (Environment.GetCommandLineArgs().Contains("--song-versions"))
             {
                 await CheckSongVersionsAsync(window, data, app, editorFactory);

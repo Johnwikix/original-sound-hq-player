@@ -247,6 +247,9 @@ namespace WinUIMusicPlayer.ViewModel
         public List<Music> SongsSource => State.Library.Songs;
         public BulkObservableCollection<Music> FavoriteSongs { get; } = [];
         public BulkObservableCollection<PlayList> AllPlayList { get; } = [];
+        public (Music Music, bool ExactFiles, int? SourceScope)? LastQueuedMusic { get; private set; }
+        public void AddMusicToCurrentPlayList(Music music, bool exactFiles = false, int? sourceScope = null)
+            => LastQueuedMusic = (music, exactFiles, sourceScope);
         public BulkObservableCollection<Music> SequentialPlayingList { get; set; } = [];
         public bool IsBackBtnEnable { get; set => SetProperty(ref field, value); }
         public bool IsPlaybackEngineReady { get; set => SetProperty(ref field, value); }

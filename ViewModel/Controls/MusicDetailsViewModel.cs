@@ -41,8 +41,12 @@ public sealed class MusicDetailsViewModel : ObservableObject
     public Music Music => Editor.Music;
     /// <summary>获取推荐原因。</summary>
     public string Reason { get; }
+    /// <summary>曲库详情可以查看和管理同组版本；文件详情始终使用打开的文件。</summary>
+    public bool ShowVersions { get; }
     /// <summary>获取播放当前版本命令。</summary>
     public ICommand PlayCommand { get; }
+    /// <summary>获取加入当前队列的命令。</summary>
+    public ICommand QueueCommand { get; }
     /// <summary>获取包含原出现项上下文的精确版本请求。</summary>
     public object? PlayParameter { get; private set => SetProperty(ref field, value); }
     /// <summary>获取可查看版本。</summary>
@@ -53,7 +57,7 @@ public sealed class MusicDetailsViewModel : ObservableObject
         get => _selectedVersion;
         set
         {
-            if (value is null || _closing || value == _selectedVersion) return;
+            if (!ShowVersions || value is null || _closing || value == _selectedVersion) return;
             _inspectedMissingVersionId = value.Music.IsMissing ? value.Music.Id : 0;
             ShowVersion(value);
         }
@@ -112,8 +116,14 @@ public sealed class MusicDetailsViewModel : ObservableObject
         _factory = factory;
         _dialogs = dialogs;
         PlayCommand = playCommand;
-        PlayParameter = playParameter;
         _playbackRequest = playParameter as MusicDetailsRequest;
+        ShowVersions = _playbackRequest?.IsFileDetails != true;
+        PlayParameter = ShowVersions ? playParameter : _playbackRequest! with { ExactVersion = true };
+        QueueCommand = ShowVersions ? editor.Music.AddMusicToCurrentPlayListCommand : new RelayCommand<Music>(music =>
+        {
+            if (!_closing && _app.CanPublishState && ReferenceEquals(music, Music))
+                _app.AddMusicToCurrentPlayList(Music, exactFiles: true, sourceScope: Music.SourceId);
+        });
         Reason = reason;
         _versionSessions.Add(editor.Music.Id, new(editor, spectrogram));
         PreparePlaylistMenuCommand = new RelayCommand(PrepareMenu);
@@ -140,9 +150,9 @@ public sealed class MusicDetailsViewModel : ObservableObject
         _app.SharedFavoriteChanged += SharedFavoriteChanged;
         _app.PropertyChanged += AppChanged;
         Editor.Start();
-        LibraryChanged();
+        if (ShowVersions) LibraryChanged();
     }
-    private bool CanManage() => !_closing && !IsVersionBusy && Music.Id > 0 && _database.Versions is not null;
+    private bool CanManage() => ShowVersions && !_closing && !IsVersionBusy && Music.Id > 0 && _database.Versions is not null;
     private bool CanRestructure()
     {
         if (!CanManage()) return false;
@@ -153,6 +163,7 @@ public sealed class MusicDetailsViewModel : ObservableObject
     private void ObserveEditor(MusicDetailsEditorViewModel editor)
     {
         editor.CloseRequested += EditorCloseRequested;
+        if (!ShowVersions) return;
         editor.PropertyChanged += DraftChanged;
         editor.Metadata.Draft.PropertyChanged += DraftChanged;
         editor.Lyrics.PropertyChanged += DraftChanged;
@@ -215,20 +226,14 @@ public sealed class MusicDetailsViewModel : ObservableObject
                 version.IsRemoteOffline = item.IsRemoteOffline;
                 if (_versionSessions.TryGetValue(version.Id, out var existing))
                 {
-                    existing.Editor.Metadata.ApplyReloaded(version);
+                    ApplyRefreshedFile(existing.Editor, version);
                     item = existing.Editor.Music;
                     int expectedOwner = version.HasVersionLyrics ? -version.Id : version.SongId;
                     if (existing.Editor.Lyrics.DocumentOwnerId != 0 &&
                         (existing.Editor.Lyrics.DocumentOwnerId != expectedOwner || !existing.Editor.Lyrics.HasChanges))
                         documentsToReload.Add(existing.Editor.Lyrics);
-                    item.SongId = version.SongId;
-                    item.SongPreferredMusicId = version.SongPreferredMusicId;
-                    item.HasVersionLyrics = version.HasVersionLyrics;
-                    item.IsFavorite = version.IsFavorite;
-                    item.IsRemoteCached = version.IsRemoteCached;
-                    item.IsRemoteOffline = version.IsRemoteOffline;
                 }
-                item.IsMissing = version.IsMissing;
+                else item.IsMissing = version.IsMissing;
                 var row = new MusicVersionItem(item);
                 Versions.Add(row);
                 if (version.Id == selected) choice = row;
@@ -253,6 +258,18 @@ public sealed class MusicDetailsViewModel : ObservableObject
         }
         catch (OperationCanceledException) { }
         catch (Exception exception) { if (!_closing) ReportVersionError(exception); }
+    }
+    private static void ApplyRefreshedFile(MusicDetailsEditorViewModel editor, Music latest)
+    {
+        editor.Metadata.ApplyReloaded(latest);
+        var music = editor.Music;
+        music.SongId = latest.SongId;
+        music.SongPreferredMusicId = latest.SongPreferredMusicId;
+        music.HasVersionLyrics = latest.HasVersionLyrics;
+        music.IsFavorite = latest.IsFavorite;
+        music.IsRemoteCached = latest.IsRemoteCached;
+        music.IsRemoteOffline = latest.IsRemoteOffline;
+        music.IsMissing = latest.IsMissing;
     }
     private void RefreshVersionStatus()
     {
@@ -340,7 +357,7 @@ public sealed class MusicDetailsViewModel : ObservableObject
     private void EditorSaved(object? sender, EventArgs args)
     {
         if (_closing) return;
-        VersionMessage = ToolUtils.GetString("SongVersionsSaved");
+        if (ShowVersions) VersionMessage = ToolUtils.GetString("SongVersionsSaved");
         if (_app.DisplayedPlaybackMusic is { } displayed && displayed.SongId == Music.SongId) _app.LoadLyricsToUI(displayed);
         EditorCloseRequested(sender, args);
     }
@@ -359,8 +376,29 @@ public sealed class MusicDetailsViewModel : ObservableObject
         while (_reloadRequested && !_closing && !IsVersionBusy)
         {
             _reloadRequested = false;
-            await ReloadVersionsAsync();
+            if (ShowVersions) await ReloadVersionsAsync();
+            else await RefreshFileDetailsAsync();
         }
+    }
+    private async Task RefreshFileDetailsAsync()
+    {
+        try
+        {
+            if (Music.Id <= 0) return;
+            if (_app.FindById(Music.Id) is not { IsDetached: false } latest)
+            {
+                CloseRequested?.Invoke(this, EventArgs.Empty);
+                return;
+            }
+
+            ApplyRefreshedFile(Editor, latest);
+            var lyrics = Editor.Lyrics;
+            int expectedOwner = latest.HasVersionLyrics ? -latest.Id : latest.SongId;
+            if (lyrics.DocumentOwnerId != 0 && lyrics.DocumentOwnerId != expectedOwner)
+                await lyrics.ReloadIfUnchangedAsync();
+        }
+        catch (OperationCanceledException) { }
+        catch (Exception exception) { if (!_closing) _logger.LogError(exception, "刷新文件详情失败"); }
     }
     private void SharedFavoriteChanged()
     {
@@ -377,7 +415,7 @@ public sealed class MusicDetailsViewModel : ObservableObject
         if (_closing) return;
         if (args.PropertyName is nameof(AppViewModel.IsPlaybackEngineReady) or nameof(AppViewModel.IsInitialized))
             (PlayCommand as IRelayCommand)?.NotifyCanExecuteChanged();
-        if (args.PropertyName == nameof(AppViewModel.CurrentPlayingMusic)) RefreshVersionStatus();
+        if (ShowVersions && args.PropertyName == nameof(AppViewModel.CurrentPlayingMusic)) RefreshVersionStatus();
     }
     private bool PlaylistExists(int id)
     {
@@ -409,7 +447,8 @@ public sealed class MusicDetailsViewModel : ObservableObject
     {
         if (_closing) return;
         _playbackRequest = request;
-        foreach (var row in Versions) if (row.Music.Id == request.Music.Id) { SelectedVersion = row; break; }
+        if (ShowVersions)
+            foreach (var row in Versions) if (row.Music.Id == request.Music.Id) { SelectedVersion = row; break; }
         PlayParameter = request with { Music = Music, ExactVersion = true };
     }
     /// <summary>停止所有版本订阅，已接受写入仍由 StopAsync 等待。</summary>

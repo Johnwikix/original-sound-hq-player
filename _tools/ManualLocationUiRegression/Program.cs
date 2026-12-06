@@ -141,6 +141,12 @@ internal sealed partial class TestWindow : Window
                 DispatcherQueue.TryEnqueue(Close);
                 return;
             }
+            if (Environment.GetEnvironmentVariable("FOLDER_DETAILS_PLAYBACK_CHECK") == "1")
+            {
+                await CheckFolderDetailsPlaybackAsync();
+                DispatcherQueue.TryEnqueue(Close);
+                return;
+            }
             if (Environment.GetEnvironmentVariable("FOLDER_NAVIGATION_CHECK") == "1")
             {
                 await CheckNavigation();
@@ -211,6 +217,32 @@ internal sealed partial class TestWindow : Window
         Measurements = _measurements, ForegroundViolations = _foregroundViolations,
         Hwnd = $"0x{_hwnd:X}"
     }, new JsonSerializerOptions { WriteIndented = true }));
+    private async Task CheckFolderDetailsPlaybackAsync()
+    {
+        var first = new Music { Id = 2001, SongId = 2001, SourceId = 7, Title = "One song", Path = @"A\track.flac" };
+        var second = new Music { Id = 2002, SongId = first.SongId, SourceId = first.SourceId, Title = first.Title, Path = @"A\track.mp3" };
+        var playback = App.Services.GetRequiredService<PlaybackCoordinator>();
+        var request = new MusicDetailsRequest(second, typeof(FolderBrowsePage), ExactVersion: false, IsFileDetails: true);
+
+        AppData.CurrentPage = typeof(FolderBrowsePage);
+        await _app.FolderSongs.ReplaceAllAsync([first, second]);
+        await MusicCommands.DetailsPlayCommand.ExecuteAsync(request);
+        Check(_app.SequentialPlayingList.SequenceEqual([first, second]) && ReferenceEquals(playback.LastMusic, second)
+            && playback.LastExactVersion && playback.LastEntryId == _app.Queue.SequentialEntryIdAt(1)
+            && _app.Queue.RequestedVersion(playback.LastEntryId) == second.Id
+            && _app.Queue.SourceScope(playback.LastEntryId) == second.SourceId,
+            "folder details playback selects the exact file occurrence within the existing folder");
+
+        AppData.CurrentPage = typeof(SongListPage);
+        await _app.FolderSongs.ReplaceAllAsync([first]);
+        await MusicCommands.DetailsPlayCommand.ExecuteAsync(request);
+        Check(_app.SequentialPlayingList.SequenceEqual([second]) && ReferenceEquals(playback.LastMusic, second)
+            && playback.LastExactVersion && playback.LastEntryId == _app.Queue.SequentialEntryIdAt(0)
+            && _app.Queue.RequestedVersion(playback.LastEntryId) == second.Id
+            && _app.Queue.SourceScope(playback.LastEntryId) == second.SourceId,
+            "folder details playback initializes an exact file queue after leaving the selected folder");
+    }
+
     private void CheckFloatingButton(Page page, string label)
     {
         var button = Locate(page);

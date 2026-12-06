@@ -13,7 +13,9 @@ namespace WinUIMusicPlayer.Services;
 public sealed class LibraryNavigationService(Func<MainPage> getShell, ILogger<LibraryNavigationService> logger)
 {
     public void ShowSongDetails(Music music, FrameworkElement? sourceCover = null, FrameworkElement? sourceTitle = null, int playlistEntryId = 0)
-        => getShell().ShowMusicDetails(new MusicDetailsRequest(music, AppData.CurrentPage, PlaylistEntryId: playlistEntryId), sourceCover, sourceTitle);
+        => ShowSongDetails(new MusicDetailsRequest(music, AppData.CurrentPage, PlaylistEntryId: playlistEntryId), sourceCover, sourceTitle);
+    public void ShowSongDetails(MusicDetailsRequest request, FrameworkElement? sourceCover = null, FrameworkElement? sourceTitle = null)
+        => getShell().ShowMusicDetails(request, sourceCover, sourceTitle);
     public void CloseSongDetails() => getShell().CloseMusicDetails();
 
     public void ShowPlayingDetail() => getShell().NavigateToPlayingDetailPage();

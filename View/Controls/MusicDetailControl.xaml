@@ -64,7 +64,7 @@
                                 <FontIcon Glyph="{x:Bind tools:BindUtils.FavouriteGlyphConverter(ViewModel.Music.IsFavorite), Mode=OneWay}" Foreground="Red" FontSize="16" />
                             </Button>
                             <Button x:Name="QueueButton" x:Uid="HomeAddToQueue" Style="{StaticResource HomeSongActionButtonStyle}"
-                                Command="{x:Bind ViewModel.Music.AddMusicToCurrentPlayListCommand, Mode=OneWay}" CommandParameter="{x:Bind ViewModel.Music, Mode=OneWay}">
+                                Command="{x:Bind ViewModel.QueueCommand, Mode=OneWay}" CommandParameter="{x:Bind ViewModel.Music, Mode=OneWay}">
                                 <FontIcon Glyph="&#xE710;" FontSize="16" />
                             </Button>
                             <Button x:Name="PlaylistButton" Style="{StaticResource HomeSongActionButtonStyle}"
@@ -126,7 +126,7 @@
                     </Grid>
                     </ScrollViewer>
                 </PivotItem>
-                <PivotItem Margin="0">
+                <PivotItem x:Name="SongInfoTab" Margin="0">
                     <PivotItem.Header><TextBlock x:Uid="HomeSongTags" FontSize="14" FontWeight="SemiBold" /></PivotItem.Header>
                     <ScrollViewer x:Name="DetailScroll" HorizontalScrollMode="Disabled" HorizontalScrollBarVisibility="Disabled" VerticalScrollMode="Enabled" VerticalScrollBarVisibility="Auto" IsTabStop="False">
                         <StackPanel Spacing="24" Padding="0,12,0,24">

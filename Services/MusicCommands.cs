@@ -3,6 +3,7 @@ using CommunityToolkit.Mvvm.Input;
 using Microsoft.Extensions.DependencyInjection;
 using System.Runtime.InteropServices;
 using System.Threading.Tasks;
+using WinUIMusicPlayer.Helper;
 using WinUIMusicPlayer.Model;
 using WinUIMusicPlayer.Utils;
 using WinUIMusicPlayer.View;
@@ -25,12 +26,20 @@ namespace WinUIMusicPlayer.Services
         public static IRelayCommand<Music> OpenSourceCommand { get; } = new RelayCommand<Music>(OpenSource);
 
         public static IAsyncRelayCommand<MusicDetailsRequest> DetailsPlayCommand { get; } = new AsyncRelayCommand<MusicDetailsRequest>(
-            request => request is null ? Task.CompletedTask : PlayFromPageAsync(request.Music, request.PlaybackPage, request.QueueEntryId, request.ExactVersion, request.PlaylistEntryId),
+            PlayDetailsAsync,
             _ => App.Services.GetRequiredService<AppViewModel>().CanStartPlayback,
             AsyncRelayCommandOptions.AllowConcurrentExecutions);
 
         private static Task PlayAsync(Music? music)
             => music is null ? Task.CompletedTask : PlayFromPageAsync(music, AppData.CurrentPage);
+
+        private static Task PlayDetailsAsync(MusicDetailsRequest? request)
+        {
+            if (request is null) return Task.CompletedTask;
+            if (request.IsFileDetails && request.PlaybackPage == typeof(FolderBrowsePage))
+                return PlayFolderFileDetailsAsync(request.Music);
+            return PlayFromPageAsync(request.Music, request.PlaybackPage, request.QueueEntryId, request.ExactVersion, request.PlaylistEntryId);
+        }
 
         private static async Task PlayFromPageAsync(Music music, System.Type? page, long entryId = 0, bool exactVersion = false, int playlistEntryId = 0)
         {
@@ -60,6 +69,26 @@ namespace WinUIMusicPlayer.Services
 
             await App.Services.GetRequiredService<PlaybackCoordinator>().PlayAsync(music, entryId,
                 exactVersion: exactVersion || page == typeof(FolderBrowsePage));
+        }
+
+        private static Task PlayFolderFileDetailsAsync(Music music)
+        {
+            var app = App.Services.GetRequiredService<AppViewModel>();
+            if (!app.CanStartPlayback) return Task.CompletedTask;
+            var files = app.FolderSongs;
+            int selectedIndex = 0;
+            while (selectedIndex < files.Count && !ReferenceEquals(files[selectedIndex], music) &&
+                !CurrentTrackLookup.Matches(files[selectedIndex], music)) selectedIndex++;
+            if (selectedIndex == files.Count)
+            {
+                // 独立属性窗口可以晚于来源目录关闭；仍为所选文件建立精确出现项。
+                app.SetBrowseQueue(new([music]), exactFiles: true, sourceScope: music.SourceId);
+                selectedIndex = 0;
+            }
+            else app.SetBrowseQueue(new(files), exactFiles: true, sourceScope: music.SourceId);
+
+            long entryId = app.State.Queue.SequentialEntryIdAt(selectedIndex);
+            return App.Services.GetRequiredService<PlaybackCoordinator>().PlayAsync(music, entryId, exactVersion: true);
         }
 
         /// <summary>从当前歌单建立队列并选择对应出现项。</summary>

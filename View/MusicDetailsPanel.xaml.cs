@@ -35,7 +35,7 @@ public sealed partial class MusicDetailsPanel : UserControl
             ViewModel = new MusicDetailsViewModel(editor, app, App.Services.GetRequiredService<MusicDatabaseService>(),
                 App.Services.GetRequiredService<EditorSessions>(), App.GetLogger<MusicDetailsPanel>(),
                 MusicCommands.DetailsPlayCommand, request, factory.CreateSpectrogram(request.Music),
-                factory: factory, dialogs: new MusicVersionDialogs(() => DetailView.XamlRoot));
+                factory: factory, dialogs: request.IsFileDetails ? null : new MusicVersionDialogs(() => DetailView.XamlRoot));
             ViewModel.CloseRequested += CloseRequested;
             ViewModel.Start();
             app.IsBackBtnEnable = true;

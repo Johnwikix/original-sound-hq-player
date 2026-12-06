@@ -110,7 +110,11 @@ namespace WinUIMusicPlayer.View.Controls
         }
 
         private void MusicRow_SongInvoked(object sender, Music music)
-            => App.Services.GetRequiredService<LibraryNavigationService>().ShowSongDetails(music, (sender as MusicListRowControl)?.CoverElement, (sender as MusicListRowControl)?.TitleElement);
+        {
+            var row = sender as MusicListRowControl;
+            App.Services.GetRequiredService<LibraryNavigationService>()
+                .ShowSongDetails(ViewModel.CreateDetailsRequest(music), row?.CoverElement, row?.TitleElement);
+        }
 
         private void MusicRow_ArtistInvoked(object sender, Music music)
             => ViewModel.AuthorTextBlock_Tapped(music.Author);

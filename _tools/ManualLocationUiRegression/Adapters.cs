@@ -107,10 +107,12 @@ namespace WinUIMusicPlayer.Services
         public event Action<Music, long, CancellationToken>? TrackStarted;
         public Music? LastMusic;
         public long LastEntryId;
+        public bool LastExactVersion;
         public Task PlayAsync(Music music, long entryId = 0, bool exactVersion = false)
         {
             LastMusic = music;
             LastEntryId = entryId;
+            LastExactVersion = exactVersion;
             TrackStarted?.Invoke(music, 0, default);
             return Task.CompletedTask;
         }

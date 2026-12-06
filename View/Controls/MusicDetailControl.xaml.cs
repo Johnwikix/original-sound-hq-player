@@ -53,13 +53,21 @@ public sealed partial class MusicDetailControl : UserControl
         control.DismissMenus();
         control.Artwork.Music = control.Music;
         control.CoverPreviewImage.Source = null;
+        if (control.ViewModel is { ShowVersions: false })
+            control.WorkspaceTabs.Items.Remove(control.VersionsTab);
+        else if (control.ViewModel is not null && !control.WorkspaceTabs.Items.Contains(control.VersionsTab))
+            control.WorkspaceTabs.Items.Insert(0, control.VersionsTab);
         control.WorkspaceTabs.SelectedIndex = 0;
         control.LyricsTabs.SelectedIndex = 0;
         control.IdentityScroll.ChangeView(null, 0, null, true);
         control.DetailScroll.ChangeView(null, 0, null, true);
         control.FileScroll.ChangeView(null, 0, null, true);
         if (control.ViewModel is not null) control.Bindings?.Update();
-        if (control.ViewModel is null) control.ActivityIndicator.IsActive = false;
+        else
+        {
+            control.ActivityIndicator.IsActive = false;
+            control.QueueButton.Command = null;
+        }
     }
     private void Confirm_Click(object sender, RoutedEventArgs args) => ConfirmFlyout.Hide();
     private void ModelPropertyChanged(object? sender, PropertyChangedEventArgs args)

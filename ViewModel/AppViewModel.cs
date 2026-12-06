@@ -461,9 +461,9 @@ namespace WinUIMusicPlayer.ViewModel
         public void UpdateArtistGroupedByFirstLetter(CollectionViewSource source)
             => _projections.UpdateArtistGroupedByFirstLetter(source);
 
-        public void AddMusicToCurrentPlayList(Music music, bool exactFiles = false)
+        public void AddMusicToCurrentPlayList(Music music, bool exactFiles = false, int? sourceScope = null)
         {
-            if (music is not null) State.Queue.InsertNext(CurrentPlayingMusic, [music], State.Browse.SourceFilterId, exactFiles);
+            if (music is not null) State.Queue.InsertNext(CurrentPlayingMusic, [music], sourceScope ?? State.Browse.SourceFilterId, exactFiles);
         }
 
         public void AddMusicRangeToCurrentPlayList(IEnumerable<Music> musics, bool exactFiles = false)
