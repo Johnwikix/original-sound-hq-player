@@ -20,6 +20,7 @@ using Windows.Graphics.Imaging;
 using WinUIMusicPlayer;
 using WinUIMusicPlayer.Behaviors;
 using WinUIMusicPlayer.Helper;
+using WinUIMusicPlayer.Helper.Animations;
 using WinUIMusicPlayer.Model;
 using WinUIMusicPlayer.Services;
 using WinUIMusicPlayer.View;
@@ -215,8 +216,8 @@ internal sealed partial class TestWindow : Window
         var button = Locate(page);
         var list = Songs(page);
         var position = button.TransformToVisual(list).TransformPoint(new Point());
-        Check(button.ActualWidth == 44 && button.ActualHeight == 44 && button.CornerRadius.TopLeft == 22,
-            label + " uses the custom circular floating command style");
+        Check(button.ActualWidth == 38 && button.ActualHeight == 38 && button.CornerRadius.TopLeft == 19,
+            label + " uses a compact circular locate button");
         Check(Math.Abs(list.ActualWidth - position.X - button.ActualWidth - 16) < 1.5
             && Math.Abs(list.ActualHeight - position.Y - button.ActualHeight - 16) < 1.5,
             label + " overlays the list lower-right corner with a 16-DIP inset");
@@ -224,7 +225,16 @@ internal sealed partial class TestWindow : Window
             && ReferenceEquals(VisualTreeHelper.GetParent(surface), VisualTreeHelper.GetParent(list)),
             label + " uses a hit-test surface in the same list grid without consuming a toolbar row");
         Check(button.UseSystemFocusVisuals, label + " keeps native keyboard focus visuals");
-        Check(button.Background is SolidColorBrush brush && brush.Color.A == 255, label + " has an opaque themed floating surface");
+        Check(button.Background is SolidColorBrush brush && brush.Color.A == 255,
+            label + " uses the opaque themed button fill");
+        var templateRoot = (FrameworkElement)VisualTreeHelper.GetChild(button, 0);
+        var states = VisualStateManager.GetVisualStateGroups(templateRoot).Single(group => group.Name == "CommonStates");
+        Check(Equals(FluentAnimation.GetPointerOver(states), templateRoot.Name)
+            && Equals(FluentAnimation.GetPressed(states), templateRoot.Name),
+            label + " hooks hover and press animation to the visible surface");
+        Check(button.Content is BitmapIcon { ShowAsMonochrome: true, ActualWidth: 16, ActualHeight: 16 } icon
+            && icon.UriSource?.AbsolutePath == "/Assets/LocateCurrentTrack.png",
+            label + " realizes the 16-DIP target icon");
     }
     private async Task PrepareSongs()
     {
@@ -232,7 +242,7 @@ internal sealed partial class TestWindow : Window
         CheckFloatingButton(page, "songs");
         var disabled = Locate(page);
         Check(!disabled.IsEnabled, "the absent playing track leaves the actual floating button disabled");
-        var point = disabled.TransformToVisual(_root).TransformPoint(new Point(22, 22));
+        var point = disabled.TransformToVisual(_root).TransformPoint(new Point(disabled.ActualWidth / 2, disabled.ActualHeight / 2));
         var hit = VisualTreeHelper.FindElementsInHostCoordinates(point, _root, false).FirstOrDefault();
         bool inList = false;
         for (DependencyObject? current = hit; current is not null; current = VisualTreeHelper.GetParent(current))

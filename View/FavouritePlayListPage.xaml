@@ -83,13 +83,13 @@
             </StackPanel>
         </Grid>
         <Border Style="{StaticResource FloatingLocateSurfaceStyle}">
-            <Button Margin="0"
+            <Button
                 x:Name="LocateCurrentTrackButton"
                 x:Uid="LocateCurrentTrackButton"
                 Style="{StaticResource FloatingLocateButtonStyle}"
                 Click="LocateCurrentTrackButton_Click"
                 IsEnabled="{x:Bind ViewModel.CanLocateCurrentTrack(ViewModel.AppViewModel.SelectedPlaybackMusic, ViewModel.AppViewModel.FavoriteSongs.Count), Mode=OneWay}">
-                <FontIcon FontSize="16" Glyph="&#xE81D;" />
+                <BitmapIcon Style="{StaticResource LocateCurrentTrackIconStyle}" />
             </Button>
         </Border>
     </Grid>

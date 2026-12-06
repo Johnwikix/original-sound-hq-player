@@ -34,6 +34,7 @@
     <Page Include="../../View/SongListPage.xaml" Link="View/SongListPage.xaml" />
     <Page Include="../../View/FavouritePlayListPage.xaml" Link="View/FavouritePlayListPage.xaml" />
     <Page Include="../../Style/FloatingCommandStyle.xaml" Link="Style/FloatingCommandStyle.xaml" />
+    <Content Include="../../Assets/LocateCurrentTrack.png" Link="Assets/LocateCurrentTrack.png" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
     <PRIResource Include="../../Strings/en/Resources.resw" Link="Strings/en/Resources.resw" />
   </ItemGroup>
 </Project>

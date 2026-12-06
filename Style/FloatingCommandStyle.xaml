@@ -4,52 +4,48 @@
     xmlns:animations="using:WinUIMusicPlayer.Helper.Animations">
     <ResourceDictionary.ThemeDictionaries>
         <ResourceDictionary x:Key="Light">
-            <SolidColorBrush x:Key="FloatingCommandForeground" Color="{ThemeResource SystemAccentColorDark2}" />
-            <SolidColorBrush x:Key="FloatingCommandHoverForeground" Color="{ThemeResource SystemAccentColorDark2}" />
+            <StaticResource x:Key="FloatingCommandHoverForeground" ResourceKey="TextFillColorPrimaryBrush" />
             <SolidColorBrush x:Key="FloatingCommandBackground" Color="#FFFAFAFA" />
             <SolidColorBrush x:Key="FloatingCommandHover" Color="#FFF0F0F0" />
             <SolidColorBrush x:Key="FloatingCommandPressed" Color="#FFE3E3E3" />
         </ResourceDictionary>
         <ResourceDictionary x:Key="Dark">
-            <SolidColorBrush x:Key="FloatingCommandForeground" Color="{ThemeResource SystemAccentColorLight2}" />
-            <SolidColorBrush x:Key="FloatingCommandHoverForeground" Color="{ThemeResource SystemAccentColorLight2}" />
+            <StaticResource x:Key="FloatingCommandHoverForeground" ResourceKey="TextFillColorPrimaryBrush" />
             <SolidColorBrush x:Key="FloatingCommandBackground" Color="#FF303038" />
             <SolidColorBrush x:Key="FloatingCommandHover" Color="#FF41414C" />
             <SolidColorBrush x:Key="FloatingCommandPressed" Color="#FF25252C" />
         </ResourceDictionary>
         <ResourceDictionary x:Key="HighContrast">
-            <SolidColorBrush x:Key="FloatingCommandForeground" Color="{ThemeResource SystemColorButtonTextColor}" />
             <SolidColorBrush x:Key="FloatingCommandHoverForeground" Color="{ThemeResource SystemColorHighlightTextColor}" />
             <SolidColorBrush x:Key="FloatingCommandBackground" Color="{ThemeResource SystemColorButtonFaceColor}" />
             <SolidColorBrush x:Key="FloatingCommandHover" Color="{ThemeResource SystemColorHighlightColor}" />
             <SolidColorBrush x:Key="FloatingCommandPressed" Color="{ThemeResource SystemColorHighlightColor}" />
         </ResourceDictionary>
     </ResourceDictionary.ThemeDictionaries>
-    <!-- 命中面独立于禁用的按钮，阻止指针穿到下层列表；保留原来的 44px 与 16px 边距。 -->
+    <Style x:Key="LocateCurrentTrackIconStyle" TargetType="BitmapIcon">
+        <Setter Property="UriSource" Value="ms-appx:///Assets/LocateCurrentTrack.png" />
+        <Setter Property="Width" Value="16" />
+        <Setter Property="Height" Value="16" />
+    </Style>
+
+    <!-- 按钮禁用时仍由透明容器拦截命中，避免点击到下层列表。 -->
     <Style x:Key="FloatingLocateSurfaceStyle" TargetType="Border">
-        <Setter Property="Width" Value="44" />
-        <Setter Property="Height" Value="44" />
         <Setter Property="Margin" Value="16" />
         <Setter Property="HorizontalAlignment" Value="Right" />
         <Setter Property="VerticalAlignment" Value="Bottom" />
-        <Setter Property="CornerRadius" Value="22" />
         <Setter Property="Background" Value="Transparent" />
         <Setter Property="Canvas.ZIndex" Value="10" />
     </Style>
     <Style x:Key="FloatingLocateButtonStyle" TargetType="Button" BasedOn="{StaticResource DefaultButtonStyle}">
-        <Setter Property="Width" Value="44" />
-        <Setter Property="Height" Value="44" />
+        <Setter Property="Width" Value="38" />
+        <Setter Property="Height" Value="38" />
         <Setter Property="Padding" Value="0" />
-        <Setter Property="Margin" Value="16" />
-        <Setter Property="HorizontalAlignment" Value="Right" />
-        <Setter Property="VerticalAlignment" Value="Bottom" />
-        <Setter Property="CornerRadius" Value="22" />
+        <Setter Property="CornerRadius" Value="19" />
+        <Setter Property="HorizontalContentAlignment" Value="Center" />
+        <Setter Property="VerticalContentAlignment" Value="Center" />
         <Setter Property="Background" Value="{ThemeResource FloatingCommandBackground}" />
-        <Setter Property="Foreground" Value="{ThemeResource FloatingCommandForeground}" />
         <Setter Property="BorderBrush" Value="{ThemeResource SurfaceStrokeColorDefaultBrush}" />
         <Setter Property="BorderThickness" Value="1" />
-        <Setter Property="UseSystemFocusVisuals" Value="True" />
-        <Setter Property="Canvas.ZIndex" Value="10" />
         <Setter Property="animations:FluentAnimation.PointerOverOffset" Value="-1" />
         <Setter Property="animations:FluentAnimation.PointerDownScale" Value="0.85" />
         <Setter Property="Template">
@@ -83,7 +79,7 @@
                             </VisualStateGroup>
                         </VisualStateManager.VisualStateGroups>
                         <ContentPresenter x:Name="GlyphPresenter" Content="{TemplateBinding Content}" ContentTemplate="{TemplateBinding ContentTemplate}"
-                            HorizontalAlignment="Center" VerticalAlignment="Center" Foreground="{TemplateBinding Foreground}" />
+                            HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}" VerticalAlignment="{TemplateBinding VerticalContentAlignment}" Foreground="{TemplateBinding Foreground}" />
                     </Border>
                 </ControlTemplate>
             </Setter.Value>
