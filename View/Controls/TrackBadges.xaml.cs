@@ -1,9 +1,7 @@
-using Microsoft.Extensions.DependencyInjection;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using WinUIMusicPlayer.Model;
 using WinUIMusicPlayer.Utils;
-using WinUIMusicPlayer.ViewModel;
 
 namespace WinUIMusicPlayer.View.Controls;
 
@@ -23,8 +21,6 @@ public sealed partial class TrackBadges : UserControl
 
     public Music? Music { get => (Music?)GetValue(MusicProperty); set => SetValue(MusicProperty, value); }
 
-    private AppViewModel? Settings { get; } = App.Services?.GetService<AppViewModel>();
-
     public TrackBadges() => InitializeComponent();
 
     private string QualityBadge(string? extension, string? codec, int encoding, int sampleRate, int bitDepth, int channels)
@@ -39,6 +35,6 @@ public sealed partial class TrackBadges : UserControl
         _ => ""
     };
 
-    private Visibility QualityVisibility(bool enabled, string quality)
-        => enabled && !string.IsNullOrEmpty(quality) ? Visibility.Visible : Visibility.Collapsed;
+    private Visibility QualityVisibility(string quality)
+        => !string.IsNullOrEmpty(quality) ? Visibility.Visible : Visibility.Collapsed;
 }

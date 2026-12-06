@@ -191,31 +191,31 @@ Professional audio output options to match different quality needs:
 
 ## 🖼️ Screenshots
 
-<img src="doc/img/en/playback.jpg" width="100%" alt="Playback details and word-by-word lyrics">
+<img src="doc/img/en/playback.png" width="100%" alt="Playback details and word-by-word lyrics">
 
-<img src="doc/img/en/library-home.jpg" width="49%" alt="Home recommendations"><img src="doc/img/en/library-albums.jpg" width="49%" alt="Album browsing">
+<img src="doc/img/en/library-home.png" width="49%" alt="Home recommendations"><img src="doc/img/en/library-albums.png" width="49%" alt="Album browsing">
 
-<img src="doc/img/en/library-album.jpg" width="49%" alt="Album details"><img src="doc/img/en/library-sources.jpg" width="49%" alt="Local and remote music sources">
+<img src="doc/img/en/library-album.png" width="49%" alt="Album details"><img src="doc/img/en/library-sources.png" width="49%" alt="Local and remote music sources">
 
-<img src="doc/img/en/library-quality.jpg" width="49%" alt="Library quality badges"><img src="doc/img/en/library-spectrogram.jpg" width="49%" alt="Full-track spectrogram and playhead">
+<img src="doc/img/en/library-quality.png" width="49%" alt="Library quality badges"><img src="doc/img/en/library-spectrogram.png" width="49%" alt="Full-track spectrogram and playhead">
 
-<img src="doc/img/en/audio-output.jpg" width="49%" alt="Audio output devices and modes"><img src="doc/img/en/dsp-equalizer.jpg" width="49%" alt="10-band EQ and combined response">
+<img src="doc/img/en/audio-output.png" width="49%" alt="Audio output devices and modes"><img src="doc/img/en/dsp-equalizer.png" width="49%" alt="10-band EQ and combined response">
 
-<img src="doc/img/en/dsp-convolution.jpg" width="49%" alt="Convolution correction curve editor"><img src="doc/img/en/dsp-loudness.jpg" width="49%" alt="Loudness normalization and target level">
+<img src="doc/img/en/dsp-convolution.png" width="49%" alt="Convolution correction curve editor"><img src="doc/img/en/dsp-loudness.png" width="49%" alt="Loudness normalization and target level">
 
-<img src="doc/img/en/playback-translation.jpg" width="49%" alt="Word-by-word lyrics and translations"><img src="doc/img/en/playback-shader.jpg" width="49%" alt="Real-time shader background">
+<img src="doc/img/en/playback-translation.png" width="49%" alt="Word-by-word lyrics and translations"><img src="doc/img/en/playback-shader.png" width="49%" alt="Real-time shader background">
 
-<img src="doc/img/en/desktop-lyrics.jpg" width="49%" alt="Floating desktop lyrics"><img src="doc/img/en/taskbar-lyrics.jpg" width="49%" alt="Taskbar lyrics and live spectrum">
+<img src="doc/img/en/desktop-lyrics.png" width="49%" alt="Floating desktop lyrics"><img src="doc/img/en/taskbar-lyrics.png" width="49%" alt="Taskbar lyrics and live spectrum">
 
-<img src="doc/img/en/listening-stats.jpg" width="49%" alt="Listening statistics"><img src="doc/img/en/listening-report.jpg" width="49%" alt="Yearly listening report">
+<img src="doc/img/en/listening-stats.png" width="49%" alt="Listening statistics"><img src="doc/img/en/listening-report.png" width="49%" alt="Yearly listening report">
 
-<img src="doc/img/en/library-search.jpg" width="49%" alt="Searching for a song across sources"><img src="doc/img/en/library-source-filter.jpg" width="49%" alt="Filtering the library by source">
+<img src="doc/img/en/library-search.png" width="49%" alt="Searching for a song across sources"><img src="doc/img/en/library-source-filter.png" width="49%" alt="Filtering the library by source">
 
-<img src="doc/img/en/playback-queue.jpg" width="49%" alt="Playback queue"><img src="doc/img/en/audio-transitions.jpg" width="49%" alt="Track transitions and fades">
+<img src="doc/img/en/playback-queue.png" width="49%" alt="Playback queue"><img src="doc/img/en/audio-transitions.png" width="49%" alt="Track transitions and fades">
 
-<img src="doc/img/en/library-versions.jpg" width="49%" alt="Multiple versions of a song"><img src="doc/img/en/lyrics-sources.jpg" width="49%" alt="Lyrics source priority">
+<img src="doc/img/en/library-versions.png" width="49%" alt="Multiple versions of a song"><img src="doc/img/en/lyrics-sources.png" width="49%" alt="Lyrics source priority">
 
-<img src="doc/img/en/listening-report-preview.jpg" width="49%" alt="Yearly listening report preview"><img src="doc/img/en/audio-convert.jpg" width="49%" alt="Audio conversion formats">
+<img src="doc/img/en/listening-report-preview.png" width="49%" alt="Yearly listening report preview"><img src="doc/img/en/audio-convert.png" width="49%" alt="Audio conversion formats">
 
 ## ✍️ Contributing & Building
 
@@ -284,7 +284,7 @@ If you find Sincerus helpful, consider buying the developer a coffee ☕ — you
 
 | Alipay | WeChat Pay |
 | :---: | :---: |
-| <img src="doc/img/donation/alipay.jpg" width="240" alt="Alipay QR code"> | <img src="doc/img/donation/wechat.png" width="240" alt="WeChat Pay QR code"> |
+| <img src="doc/img/donation/alipay.png" width="240" alt="Alipay QR code"> | <img src="doc/img/donation/wechat.png" width="240" alt="WeChat Pay QR code"> |
 
 ## 💖 Dependencies & Credits
 

@@ -1345,7 +1345,6 @@ namespace WinUIMusicPlayer.Services
                 AppViewModel.PlayingDetailAlignment = settings.PlayingDetailAlignment;
                 AppViewModel.UsePlayingDetailAlignmentInPortrait = settings.UsePlayingDetailAlignmentInPortrait;
                 AppViewModel.IsMusicInfoVisible = settings.IsMusicInfoVisible;
-                AppViewModel.ShowAudioQualityBadges = settings.ShowAudioQualityBadges;
                 LoadSettingsToAppViewModel();
                 if ((_audioSettingsMigrated && settings.HasLegacyAudioPreferences())
                     || (_correctionsMigrated && settings.DeviceCorrections != null))

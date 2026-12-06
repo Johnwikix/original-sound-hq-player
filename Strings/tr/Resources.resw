@@ -1106,7 +1106,7 @@
     <value>Şarkı sözleri kenar boşluğu</value>
   </data>
   <data name="SpectrumVisualization.Header" xml:space="preserve">
-    <value>LightRhymes</value>
+    <value>LightRhymes — Müziğe duyarlı duvar kâğıdı</value>
   </data>
   <data name="LyricsFontSize.Text" xml:space="preserve">
     <value>Şarkı sözleri yazı tipi boyutu</value>
@@ -3515,9 +3515,6 @@ Sunucu: {1}</value>
   </data>
   <data name="OutputChannels" xml:space="preserve">
     <value>{0} kanal</value>
-  </data>
-  <data name="ShowAudioQualityBadges" xml:space="preserve">
-    <value>Ses kalitesi rozetleri</value>
   </data>
   <data name="AudioQualityBadgeCd" xml:space="preserve">
     <value>CD kalitesi</value>

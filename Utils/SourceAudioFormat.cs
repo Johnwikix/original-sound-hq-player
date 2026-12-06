@@ -30,6 +30,14 @@ internal static class SourceAudioFormat
         return Join(Join(extension, detail, " · "), FormatBitRate(music.BitRate), " · ");
     }
 
+    internal static bool IsLossy(Music music)
+    {
+        // Legacy rows can identify a codec by its extension alone (for example, MP3).
+        ReadOnlySpan<char> extension = music.Extension.AsSpan().Trim().TrimStart('.');
+        return music.EncodingKind == 2 || IsLossyCodec(CodecName(music.CodecId))
+            || music.EncodingKind == 0 && IsLossyCodec(extension);
+    }
+
     internal static string FormatBitRate(int kbps)
     {
         if (kbps <= 0) return "";

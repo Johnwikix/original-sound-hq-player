@@ -17,8 +17,18 @@ public sealed class MusicVersionItem : ObservableObject
     /// <summary>获取版本标题。</summary>
     public string Title => string.IsNullOrEmpty(Music.Extension) ? Music.Title : Music.Extension.ToUpperInvariant();
     /// <summary>获取各版本自己的音频信息。</summary>
-    public string TechnicalInfo => string.Create(CultureInfo.CurrentCulture,
-        $"{Number(Music.SampleRate)} Hz · {Number(Music.BitDepth)} bit · {Number(Music.BitRate)} kbps · {Duration(Music.Duration)}");
+    public string TechnicalInfo
+    {
+        get
+        {
+            string sampleRate = Number(Music.SampleRate);
+            string bitRate = Number(Music.BitRate);
+            string duration = Duration(Music.Duration);
+            return SourceAudioFormat.IsLossy(Music)
+                ? $"{sampleRate} Hz · {bitRate} kbps · {duration}"
+                : $"{sampleRate} Hz · {Number(Music.BitDepth)} bit · {bitRate} kbps · {duration}";
+        }
+    }
     private static string Number(int value) => value > 0 ? value.ToString("N0", CultureInfo.CurrentCulture) : "—";
     private static string Duration(System.TimeSpan value) => value <= System.TimeSpan.Zero ? "—" : value.TotalHours >= 1
         ? $"{(int)value.TotalHours}:{value.Minutes:00}:{value.Seconds:00}" : value.ToString(@"mm\:ss", CultureInfo.CurrentCulture);

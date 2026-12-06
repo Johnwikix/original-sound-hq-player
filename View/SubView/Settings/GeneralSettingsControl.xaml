@@ -287,13 +287,6 @@
                     </ComboBox>
                 </controls:SettingsCard>
 
-                <controls:SettingsCard Header="{x:Bind tool:ToolUtils.GetString('ShowAudioQualityBadges')}">
-                    <ToggleSwitch
-                        AutomationProperties.Name="{x:Bind tool:ToolUtils.GetString('ShowAudioQualityBadges')}"
-                        MinWidth="0"
-                        IsOn="{x:Bind ViewModel.AppViewModel.ShowAudioQualityBadges, Mode=TwoWay}" />
-                </controls:SettingsCard>
-
                 <controls:SettingsExpander>
                     <controls:SettingsExpander.Header>
                         <TextBlock x:Uid="AppStyle" TextWrapping="Wrap" />

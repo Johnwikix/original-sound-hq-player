@@ -32,7 +32,7 @@
         Background="{ThemeResource QualityBadgeBackgroundBrush}"
         CornerRadius="{x:Bind CornerRadius, Mode=OneWay}"
         ToolTipService.ToolTip="{x:Bind QualityLabel(QualityText.Text), Mode=OneWay}"
-        Visibility="{x:Bind QualityVisibility(Settings.ShowAudioQualityBadges, QualityText.Text), Mode=OneWay}">
+        Visibility="{x:Bind QualityVisibility(QualityText.Text), Mode=OneWay}">
         <TextBlock
             x:Name="QualityText"
             HorizontalAlignment="Center"

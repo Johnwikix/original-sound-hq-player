@@ -13,6 +13,10 @@ internal sealed partial class RegressionApplication
         song.Title = "A long shipping row title that must overflow its constrained column and keep its existing hover behavior";
         song.Author = "A long shipping row artist name with multiple words";
         song.Album = "A long shipping row album name with multiple words";
+        song.Extension = "FLAC";
+        song.SampleRate = 44100;
+        song.BitDepth = 16;
+        song.Channel = 2;
         var row = new MusicListRowControl { Music = song, Width = 700 };
         var panel = new Grid { Children = { row } };
         window.Content = panel;
@@ -21,6 +25,11 @@ internal sealed partial class RegressionApplication
         Check(scrolls.Length == 3 && scrolls.All(scroll => !scroll.IsPlaying), "shipping row creates three local controls with scrolling initially stopped");
         Check(ReferenceEquals(row.TitleElement, scrolls[0].Child) && ((TextBlock)scrolls[0].Child!).Text == song.Title,
             "shipping row compiled bindings populate the local title control");
+        var badges = Descendants<TrackBadges>(row).Single();
+        var qualityBadge = (Border)badges.Content;
+        var qualityText = (TextBlock)qualityBadge.Child;
+        Check(qualityBadge.Visibility == Visibility.Visible && qualityText.Text == "CD",
+            "shipping row shows the quality badge without an appearance setting");
         var entered = typeof(MusicListRowControl).GetMethod("AutoScrollHover_PointerEntered", BindingFlags.NonPublic | BindingFlags.Instance)!;
         var exited = typeof(MusicListRowControl).GetMethod("AutoScrollHover_PointerExited", BindingFlags.NonPublic | BindingFlags.Instance)!;
         var canceled = typeof(MusicListRowControl).GetMethod("AutoScrollHover_PointerCanceled", BindingFlags.NonPublic | BindingFlags.Instance)!;
@@ -61,6 +70,8 @@ internal sealed partial class RegressionApplication
         row.Music = new Music { Id = 10001, Title = "replacement", Author = "artist", Album = "album" };
         Check(scrolls.All(scroll => !scroll.IsPlaying), "shipping recycled-row binding stops every scrolling control");
         await Wait(() => ((TextBlock)scrolls[0].Child!).Text == "replacement");
+        Check(qualityBadge.Visibility == Visibility.Collapsed && qualityText.Text.Length == 0,
+            "shipping recycled row hides the badge when the replacement has no quality classification");
         foreach (var scroll in scrolls) entered.Invoke(row, [scroll, null]);
         var unloaded = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         row.Unloaded += (_, _) => unloaded.TrySetResult();

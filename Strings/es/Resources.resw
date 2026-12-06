@@ -1106,7 +1106,7 @@
     <value>Letras Margin</value>
   </data>
   <data name="SpectrumVisualization.Header" xml:space="preserve">
-    <value>LightRhymes</value>
+    <value>LightRhymes — Fondo animado musical</value>
   </data>
   <data name="LyricsFontSize.Text" xml:space="preserve">
     <value>Tamaño de fuente de letras</value>
@@ -3515,9 +3515,6 @@ Servidor: {1}</value>
   </data>
   <data name="OutputChannels" xml:space="preserve">
     <value>{0} canales</value>
-  </data>
-  <data name="ShowAudioQualityBadges" xml:space="preserve">
-    <value>Distintivos de calidad de audio</value>
   </data>
   <data name="AudioQualityBadgeCd" xml:space="preserve">
     <value>Calidad de CD</value>

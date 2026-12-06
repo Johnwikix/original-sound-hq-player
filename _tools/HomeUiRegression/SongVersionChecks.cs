@@ -17,8 +17,8 @@ internal sealed partial class RegressionApplication
         var database = data.GetDbConnection();
         var first = new Music { Title = "Version fixture", Author = "Artist", Album = "Album", Extension = "flac", CodecId = "flac", EncodingKind = 1,
             Path = "fixture-a.flac", Genre = "Jazz", Year = 2001, AdditionalMetadataRead = true, SampleRate = 44100, BitDepth = 16 };
-        var second = new Music { Title = first.Title, Author = first.Author, Album = first.Album, Extension = "mp3", CodecId = "mp3", EncodingKind = 2,
-            Path = "fixture-b.mp3", Genre = "Rock", Year = 2002, AdditionalMetadataRead = true, BitRate = 320, SampleRate = 44100 };
+        var second = new Music { Title = first.Title, Author = first.Author, Album = first.Album, Extension = "mp3",
+            Path = "fixture-b.mp3", Genre = "Rock", Year = 2002, AdditionalMetadataRead = true, BitDepth = 16, BitRate = 320, SampleRate = 44100 };
         await database.InsertAsync(first);
         await database.InsertAsync(second);
         await data.InitializeVersionsAsync();
@@ -53,6 +53,15 @@ internal sealed partial class RegressionApplication
                 "compiled string ContentTemplate resolves version action labels");
             Check(model.Music.Genre == "Jazz" && model.Music.Year == 2001, "first version owns its optional info");
             var list = Descendants<ListView>(pivot).First(view => ReferenceEquals(view.ItemsSource, model.Versions));
+            StackPanel? VersionPanel(int index) => list.ContainerFromIndex(index) is ListViewItem row
+                ? Descendants<StackPanel>(row).FirstOrDefault(panel => panel.Children.Count == 3 &&
+                    panel.Children[0] is Grid && panel.Children[1] is TextBlock && panel.Children[2] is TextBlock) : null;
+            await Wait(() => VersionPanel(0) != null && VersionPanel(1) != null);
+            Check(((TextBlock)VersionPanel(0)!.Children[1]).Text.Contains(" · 16 bit · "),
+                "the FLAC version row shows its bit depth");
+            string sampleRate = first.SampleRate.ToString("N0");
+            Check(((TextBlock)VersionPanel(1)!.Children[1]).Text == $"{sampleRate} Hz · 320 kbps · —",
+                "the legacy MP3 version row omits reported bit depth and retains its other fields");
             model.Editor.Metadata.Draft.Genre = "Unsaved first";
             model.Editor.Lyrics.OriginalText = "[00:01.00]Shared draft";
             list.SelectedIndex = 1;
@@ -86,9 +95,6 @@ internal sealed partial class RegressionApplication
             await database.ExecuteAsync("UPDATE Music SET IsMissing=1 WHERE Id=?", first.Id);
             await app.RefreshSongsSourceAsync();
             await Wait(() => model.Music.Id == second.Id && list.SelectedIndex == 1);
-            StackPanel? VersionPanel(int index) => list.ContainerFromIndex(index) is ListViewItem row
-                ? Descendants<StackPanel>(row).FirstOrDefault(panel => panel.Children.Count == 3 &&
-                    panel.Children[0] is Grid && panel.Children[1] is TextBlock && panel.Children[2] is TextBlock) : null;
             await Wait(() => VersionPanel(0) is { Opacity: > 0.44 and < 0.46 });
             Check(VersionPanel(1)?.Opacity == 1, "the missing version dims as a whole and the available version stays at full opacity");
             list.SelectedIndex = 0;
@@ -124,7 +130,8 @@ internal sealed partial class RegressionApplication
             Check((await data.Versions.GetVersionsAsync(second.Id)).Count == 1, "split command commits and refreshes selected group");
             await model.UndoVersionCommand.ExecuteAsync(null);
             Check(model.Versions.Count == 2, "split recovery reconnects existing editor sessions");
-            var third = new Music { Title = first.Title, Author = first.Author, Album = first.Album, Path = "fixture-c.ogg", Extension = "ogg", AdditionalMetadataRead = true };
+            var third = new Music { Title = first.Title, Author = first.Author, Album = first.Album, Path = "fixture-c.ogg",
+                Extension = "ogg", CodecId = "vorbis", AdditionalMetadataRead = true };
             await database.InsertAsync(third);
             await database.RunInTransactionAsync(db => SongVersionStore.AttachInTransaction(db, third));
             var thirdLyrics = await data.Lyrics.GetAsync(third.Id);
@@ -137,6 +144,8 @@ internal sealed partial class RegressionApplication
             await data.Versions.MergeAsync(conflict, conflict.OtherSongId, false);
             await app.RefreshSongsSourceAsync();
             await Wait(() => model.Versions.Count == 3 && model.Editor.Lyrics.DocumentOwnerId == -second.Id);
+            Check(model.Versions.Single(row => row.Music.Id == third.Id).TechnicalInfo == "— Hz · — kbps · —",
+                "the Vorbis codec suppresses the bit-depth placeholder for Ogg versions");
             list.SelectedIndex = 0;
             await Wait(() => model.Music.Id == first.Id && model.Editor.Lyrics.DocumentOwnerId == -first.Id);
             string savedText = model.Editor.Lyrics.OriginalText;

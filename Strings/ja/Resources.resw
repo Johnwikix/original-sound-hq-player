@@ -1106,7 +1106,7 @@
     <value>歌詞 マージン</value>
   </data>
   <data name="SpectrumVisualization.Header" xml:space="preserve">
-    <value>LightRhymes</value>
+    <value>LightRhymes — 音楽連動ライブ壁紙</value>
   </data>
   <data name="LyricsFontSize.Text" xml:space="preserve">
     <value>歌詞のフォントサイズ</value>
@@ -3515,9 +3515,6 @@ SHA-256: {5}
   </data>
   <data name="OutputChannels" xml:space="preserve">
     <value>{0} ch</value>
-  </data>
-  <data name="ShowAudioQualityBadges" xml:space="preserve">
-    <value>音質バッジ</value>
   </data>
   <data name="AudioQualityBadgeCd" xml:space="preserve">
     <value>CD 音質</value>

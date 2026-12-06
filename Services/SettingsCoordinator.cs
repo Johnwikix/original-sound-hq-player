@@ -80,7 +80,6 @@ public sealed class SettingsCoordinator(AppState state, MusicDatabaseService dat
                 _hdrSaveTimer.Start();
                 break;
             case nameof(state.Preferences.PlaybackHdrEnabled):
-            case nameof(state.Preferences.ShowAudioQualityBadges):
             case nameof(state.Preferences.UseIndependentDesktopLyricsFont):
             case nameof(state.Preferences.WindowBackgroundImagePath):
             case nameof(state.Preferences.WindowBackgroundBlurAmount):
