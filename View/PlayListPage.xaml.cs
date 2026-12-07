@@ -441,13 +441,18 @@ namespace WinUIMusicPlayer.View
 
         private async void AddPlayList_Click(object sender, RoutedEventArgs e)
         {
+            if (!ViewModel.CanAddPlayList) return;
             var mainPage = App.Services.GetRequiredService<MainPage>();
-            var playlistName = await mainPage.AddPlayListDialog.ShowAndGetNameAsync(this.XamlRoot);
-            if (playlistName is not null)
+            var root = XamlRoot;
+            var (name, importRequested) = await mainPage.AddPlayListDialog.ShowForActionAsync(root);
+            if (importRequested)
             {
-                PlayList newPlaylist = new() { Name = playlistName };
-                await ViewModel.InsertPlayList(newPlaylist);
-                ViewModel.AppViewModel.AllPlayList.Add(newPlaylist);
+                await ViewModel.ImportM3u8Async((conflict, token) =>
+                    SubView.AddPlayListDialog.ConfirmM3u8UpdateAsync(root, conflict, token));
+            }
+            else if (name is not null)
+            {
+                await ViewModel.InsertPlayList(new PlayList { Name = name });
             }
         }
     }

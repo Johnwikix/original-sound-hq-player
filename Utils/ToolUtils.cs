@@ -1177,77 +1177,17 @@ namespace WinUIMusicPlayer.Utils
             return bitRate;
         }
 
-        public async static Task<List<PlayList>> OpenM3u8File()
+        public static async Task<string[]> PickM3u8FilesAsync(CancellationToken token)
         {
-            var playLists = new List<PlayList>();
             var picker = new Microsoft.Windows.Storage.Pickers.FileOpenPicker(App.MainWindow.AppWindow.Id);
-            // 添加m3u8文件筛选器
             picker.FileTypeFilter.Add(".m3u8");
-            // 显示文件选择器并获取结果
-            var filesPickerResult = await picker.PickMultipleFilesAsync();
-            foreach (var filePickerResult in filesPickerResult)
-            {
-                var file = await StorageFile.GetFileFromPathAsync(filePickerResult.Path);
-                if (file is not null)
-                {
-                    try
-                    {
-                        PlayList playList = await App.Services.GetRequiredService<MusicDatabaseService>().GetLocalPlayListByName(Path.GetFileNameWithoutExtension(file.Name));
-                        int playListId = 0;
-                        if (playList is not null)
-                        {
-                            playListId = playList.Id;
-                        }
-                        else
-                        {
-                            playList = new() { Name = Path.GetFileNameWithoutExtension(file.Name) };
-                            playListId = await App.Services.GetRequiredService<MusicDatabaseService>().InsertPlayList(playList);
-                        }
+            var files = await picker.PickMultipleFilesAsync().AsTask(token);
+            if (files is not { Count: > 0 }) return [];
 
-                        string fileContent = await FileIO.ReadTextAsync(file);
-                        if (!string.IsNullOrEmpty(fileContent))
-                        {
-                            await ParseM3u8Content(fileContent, playListId);
-                        }
-                        int songCount = 0;
-                        for (int k = 0; k < AppData.AllPlayListMusics.Count; k++)
-                        {
-                            if (AppData.AllPlayListMusics[k].PlayListId == playListId)
-                                songCount++;
-                        }
-                        playList.SongCount = songCount;
-                        playLists.Add(playList);
-                    }
-                    catch (Exception ex)
-                    {
-                        _logger.LogError(ex, $"OpenM3u8File 处理播放列表文件失败: {ex.Message}");
-                    }
-                }
-            }
-            return playLists;
-        }
-
-        public async static Task ParseM3u8Content(string fileContent, int playListId)
-        {
-            if (string.IsNullOrEmpty(fileContent))
-                return;
-            var database = App.Services.GetRequiredService<MusicDatabaseService>();
-            var tracks = MusicPlaylistFile.Resolve(fileContent, App.Services.GetRequiredService<AppViewModel>().SongsSource);
-            tracks.Reverse(); // New playlist entries are displayed in descending insertion order.
-            await database.AddMusicListToPlayList(tracks, playListId, pinCueTracks: true);
-        }
-
-        public static string GenerateM3U8Content(IEnumerable<PlayListMusicItem> musics, string playlistName)
-        {
-            var sb = new StringBuilder();
-            sb.AppendLine("#EXTM3U");
-            sb.AppendLine($"# Playlist: {playlistName}");
-            sb.AppendLine($"# Created: {DateTime.Now:yyyy-MM-dd HH:mm:ss}");
-            foreach (var music in musics)
-            {
-                MusicPlaylistFile.WriteEntry(sb, music.Music);
-            }
-            return sb.ToString();
+            var paths = new string[files.Count];
+            for (int i = 0; i < paths.Length; i++)
+                paths[i] = files[i].Path;
+            return paths;
         }
 
         public static string GetCleanFontName(string fontSource)
@@ -1339,24 +1279,39 @@ namespace WinUIMusicPlayer.Utils
             return [.. candidates];
         }
 
-        public static async Task ExportPlayList(PlayList playList)
+        public static async Task ExportPlayListAsync(PlayList playList, MusicDatabaseService database, CancellationToken token)
         {
+            var picker = new Microsoft.Windows.Storage.Pickers.FileSavePicker(App.MainWindow.AppWindow.Id)
+            {
+                SuggestedFileName = SanitizeFileName(playList.Name, Path.GetInvalidFileNameChars()),
+                DefaultFileExtension = ".m3u8"
+            };
+            picker.FileTypeChoices.Add(GetString("M3u8FileType"), [".m3u8"]);
+            var file = await picker.PickSaveFileAsync().AsTask(token);
+            if (file is null) return;
+
+            var items = database.GetMusicByPlayListIdFromMem(playList.Id);
+            var content = new StringBuilder();
+            content.AppendLine("#EXTM3U");
+            content.AppendLine("# Playlist: " + playList.Name.Replace('\r', ' ').Replace('\n', ' '));
+            content.AppendLine($"# Created: {DateTime.Now:yyyy-MM-dd HH:mm:ss}");
+            foreach (var item in items)
+            {
+                if (!item.IsUnavailable || item.M3u8Path is { Length: > 0 })
+                    MusicPlaylistFile.WriteEntry(content, item);
+            }
+
+            string temporary = Path.Combine(Path.GetDirectoryName(file.Path)!, $".{Guid.NewGuid():N}.part");
             try
             {
-                var fileSavePicker = new Microsoft.Windows.Storage.Pickers.FileSavePicker(App.MainWindow.AppWindow.Id);
-                fileSavePicker.FileTypeChoices.Add("M3U8 播放列表", new List<string>() { ".m3u8" });
-                fileSavePicker.SuggestedFileName = playList.Name;
-                var file = await fileSavePicker.PickSaveFileAsync();
-                if (file is not null)
-                {
-                    IEnumerable<PlayListMusicItem> musics = App.Services.GetRequiredService<MusicDatabaseService>().GetMusicByPlayListIdFromMem(playList.Id);
-                    var m3u8Content = ToolUtils.GenerateM3U8Content(System.Linq.Enumerable.Where(musics, static item => !item.IsUnavailable), playList.Name);
-                    await System.IO.File.WriteAllTextAsync(file.Path, m3u8Content);
-                }
+                await File.WriteAllTextAsync(temporary, content.ToString(), token).ConfigureAwait(false);
+                token.ThrowIfCancellationRequested();
+                File.Move(temporary, file.Path, overwrite: true);
             }
-            catch (Exception ex)
+            finally
             {
-                _logger.LogError(ex, $"ExportPlayList 导出播放列表失败: {ex.Message}");
+                try { File.Delete(temporary); }
+                catch (Exception ex) { _logger.LogWarning(ex, "清理 M3U8 导出临时文件失败"); }
             }
         }
 

@@ -8,7 +8,9 @@ public enum PcmResampleMode : byte
     /// <summary>使用指定目标采样率。</summary>
     Fixed,
     /// <summary>选择不超过目标的源采样率整数倍，目标低于源率时保持源率。</summary>
-    IntegerMultiple
+    IntegerMultiple,
+    /// <summary>源采样率超过上限时降至上限，否则保持源采样率。</summary>
+    DownsampleAboveLimit
 }
 
 /// <summary>校验并计算受支持的 PCM 输出速率，不打开设备。</summary>
@@ -22,6 +24,7 @@ public static class PcmResampling
         {
             PcmResampleMode.Fixed => targetRate,
             PcmResampleMode.IntegerMultiple => Math.Max(1, targetRate / sourceRate) * sourceRate,
+            PcmResampleMode.DownsampleAboveLimit => Math.Min(sourceRate, targetRate),
             _ => sourceRate
         };
     }

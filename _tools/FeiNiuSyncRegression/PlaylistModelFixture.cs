@@ -2,7 +2,7 @@ using SQLite;
 
 namespace WinUIMusicPlayer.Model;
 
-public enum PlaylistCreationOrigin { Local, FeiNiu, Jellyfin, Navidrome }
+public enum PlaylistCreationOrigin { Local, FeiNiu, Jellyfin, Navidrome, M3u8 }
 
 public sealed class PlayList
 {

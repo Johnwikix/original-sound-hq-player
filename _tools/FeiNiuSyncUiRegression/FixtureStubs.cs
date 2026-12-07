@@ -14,7 +14,7 @@ namespace WinUIMusicPlayer
 namespace WinUIMusicPlayer.Model
 {
     public enum RemoteSourceKind { WebDav, Jellyfin, Navidrome, FeiNiu }
-    public enum PlaylistCreationOrigin { Local, FeiNiu, Jellyfin, Navidrome }
+    public enum PlaylistCreationOrigin { Local, FeiNiu, Jellyfin, Navidrome, M3u8 }
     public sealed record WebDavSource(int Id, string Name, bool Enabled = true, RemoteSourceKind Kind = RemoteSourceKind.FeiNiu);
 }
 

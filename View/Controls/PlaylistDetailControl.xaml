@@ -131,6 +131,7 @@
                         Grid.Column="0"
                         Margin="10,0,10,0"
                         Command="{x:Bind ViewModel.PlayAllCommand, Mode=OneWay}"
+                        IsEnabled="{x:Bind tools:BindUtils.IsPlayButtonEnabled(ViewModel.AppViewModel.IsPlaybackEngineReady, ViewModel.CoverSource), Mode=OneWay}"
                         Style="{StaticResource FluentAccentButtonStyle}">
                         <Button.Content>
                             <StackPanel Orientation="Horizontal">
@@ -194,8 +195,24 @@
                             MinHeight="60" Margin="15,0" ColumnDefinitions="Auto,*" ColumnSpacing="10" VerticalAlignment="Center"
                             Visibility="{x:Bind tools:BindUtils.BoolToVisibilityConverter(IsUnavailable), Mode=OneWay}">
                             <FontIcon Glyph="&#xE753;" AutomationProperties.AccessibilityView="Raw" FontSize="18" />
-                            <TextBlock Grid.Column="1" Text="{x:Bind tools:ToolUtils.GetString('RemoteSyncUnavailableTrack')}"
-                                FontSize="14" Foreground="{ThemeResource TextFillColorSecondaryBrush}" VerticalAlignment="Center" TextWrapping="Wrap" />
+                            <StackPanel
+                                Grid.Column="1"
+                                VerticalAlignment="Center"
+                                Spacing="2"
+                                ToolTipService.ToolTip="{x:Bind M3u8Path, Mode=OneWay}">
+                                <TextBlock
+                                    FontSize="14"
+                                    Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                                    Text="{x:Bind tools:PlaylistPresentation.UnavailableTrackText(M3u8Path, Music.Title), Mode=OneWay}"
+                                    TextWrapping="Wrap" />
+                                <TextBlock
+                                    FontSize="12"
+                                    Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                                    MaxLines="1"
+                                    Text="{x:Bind M3u8Path, Mode=OneWay}"
+                                    TextTrimming="CharacterEllipsis"
+                                    Visibility="{x:Bind tools:PlaylistPresentation.ImportedPathVisibility(M3u8Path), Mode=OneWay}" />
+                            </StackPanel>
                         </Grid>
                     </Grid>
                 </DataTemplate>

@@ -16,5 +16,10 @@ namespace WinUIMusicPlayer.Model
         public string? RemoteTrackGuid { get; set; }
         public int? RemoteSourceId { get; set; }
         public string? RemoteAccountKey { get; set; }
+        public string? M3u8Path { get; set; }
+        public string? M3u8ExtInfo { get; set; }
+        public string? M3u8Cue { get; set; }
+        public string? M3u8CueStart { get; set; }
+        public string? M3u8CueStop { get; set; }
     }
 }

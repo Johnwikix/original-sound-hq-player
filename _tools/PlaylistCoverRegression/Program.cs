@@ -63,8 +63,10 @@ public sealed partial class App : Application
             var playlists = page.ViewModel.AppViewModel.AllPlayList;
             var playlist = new PlayList { Id = 1, Name = "Existing playlist", SongCount = 2 };
             var empty = new PlayList { Id = 2, Name = "Empty playlist" };
+            var imported = new PlayList { Id = 4, Name = "Offline M3U8", CreationOrigin = PlaylistCreationOrigin.M3u8 };
             playlists.Add(playlist);
             playlists.Add(empty);
+            playlists.Add(imported);
             LegacyCoverLookup = id => playlists.FirstOrDefault(p => p.Id == id)?.CoverMusic;
             var host = new Grid();
             host.Children.Add(page);
@@ -112,6 +114,32 @@ public sealed partial class App : Application
             mappings.Add(new() { PlayListId = 3, MusicId = 2, Order = 1 });
             PlaylistSummaryProjection.Refresh(playlists, mappings, queries);
             await Until(() => ReferenceEquals(CoverImage(page.TestGrid, newlyAdded)?.Source, second.Cover), "new playlist gets cover");
+            var offline = new PlayListMusic { PlayListId = imported.Id, M3u8Path = "offline.wav", Order = 1 };
+            mappings.Add(offline);
+            PlaylistSummaryProjection.Refresh(playlists, mappings, queries);
+            Grid? ImportedCard() => (page.TestGrid.ContainerFromItem(imported) as GridViewItem)?.ContentTemplateRoot as Grid;
+            bool PlayEnabled() => ImportedCard()?.FindName("PlayBtn") is Button { IsEnabled: true };
+            await Until(() => ImportedCard()?.FindName("PlayBtn") is Button { IsEnabled: false } &&
+                imported.SongCount == 1 && imported.CoverMusic is null, "offline-only imported playlist keeps its count and disables the card's play button");
+            Check(Microsoft.UI.Xaml.Automation.AutomationProperties.GetName(ImportedCard()!).Contains("Imported from an M3U8 file"),
+                "M3U8 source is visible to assistive technology");
+
+            offline.RequestedMusicId = second.Id;
+            second.Path = offline.M3u8Path;
+            PlaylistSummaryProjection.Refresh(playlists, mappings, queries);
+            await Until(() => PlayEnabled() && imported.SongCount == 1,
+                "recovered media re-enables the card's play button without changing occurrence count");
+
+            page.ViewModel.PlaylistNoticeTitle = "M3U8 import results";
+            page.ViewModel.PlaylistNoticeMessage = "2 imported";
+            page.ViewModel.IsPlaylistNoticeOpen = true;
+            var pageGrid = (Grid)page.Content;
+            var notice = pageGrid.Children.OfType<InfoBar>().Single();
+            await Until(() => notice.IsOpen && notice.Message == "2 imported", "import results reach the actual page InfoBar");
+            notice.IsOpen = false;
+            await Until(() => !page.ViewModel.IsPlaylistNoticeOpen, "closing results resets the ViewModel notification state");
+            File.AppendAllText(_resultPath, "PASS: M3U8 card plays only after recovery, source accessibility and the import results InfoBar.\n");
+
             mappings.Clear();
             PlaylistSummaryProjection.Refresh(playlists, mappings, queries);
             await Until(() => CoverImage(page.TestGrid, playlist)?.Source == null && playlist.SongCount == 0, "removing all members clears cover");

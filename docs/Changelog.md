@@ -1,3 +1,18 @@
+## 2026-12-07 M3U8 支持直接引用 CUE 文件
+
+- `MusicPlaylistFile`、`MusicDatabaseService` 按 CUE 的曲目顺序展开 `.cue` 条目，保留清单位置、重复引用、各轨的音频源和精确样本范围。
+- `M3u8ImportStore` 在同一清单重导时恢复缺失的 CUE 条目，保留其他曲目及已做的手工编辑。曲库扫描保留直接导入时已有的整轨版本，并在音源重新联机后恢复。
+
+## 2026-12-07 按文件版本导入和导出 M3U8 歌单
+
+- `MusicPlaylistFile`、`MusicDatabaseService` 按原文件或 CUE 分轨导入，保留条目顺序、重复项和不可用文件路径，导出时可完整还原这些条目。
+- `PlayListPage`、`PlaylistDetailControl` 支持批量导入结果、按来源文件确认更新，并显示缺失文件路径。
+
+## 2026-12-07 DSP 增加 PCM 采样率上限模式
+
+- `PcmResampling` 仅在普通 PCM 的源采样率超过上限时降采样，沿用原模式和默认值。
+- `DspSettingsControl`、`DspSettingsViewModel.Pcm` 和多语言资源增加采样率上限选项。
+
 ## 2026-12-06 文件夹歌曲详情固定到所选文件
 
 - `MusicGroupDetailControl`、`MusicGroupDetailViewModel`、`MusicDetailsWindow` 将文件夹里的详情和独立属性窗口打开到所选文件。

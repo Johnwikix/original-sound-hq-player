@@ -1,4 +1,5 @@
 using System.Diagnostics.CodeAnalysis;
+using System.Linq;
 using System.Threading.Tasks;
 using SQLite;
 
@@ -20,9 +21,11 @@ internal static class CueLibrarySchema
             CREATE TABLE IF NOT EXISTS CueSource (
                 CueSheetId INTEGER NOT NULL, Path TEXT NOT NULL COLLATE NOCASE,
                 Length INTEGER NOT NULL, LastWriteUtcTicks INTEGER NOT NULL,
-                SampleRate INTEGER NOT NULL, TotalSamples INTEGER NOT NULL,
+                SampleRate INTEGER NOT NULL, TotalSamples INTEGER NOT NULL, PreserveWholeVersion INTEGER NOT NULL DEFAULT 0,
                 PRIMARY KEY (CueSheetId,Path)) WITHOUT ROWID
             """);
+        if (!db.GetTableInfo("CueSource").Any(column => column.Name == nameof(CueSourceRecord.PreserveWholeVersion)))
+            db.Execute("ALTER TABLE CueSource ADD COLUMN PreserveWholeVersion INTEGER NOT NULL DEFAULT 0");
         db.Execute("CREATE INDEX IF NOT EXISTS IX_CueSource_Path ON CueSource(Path)");
         db.Execute("CREATE INDEX IF NOT EXISTS IX_Music_LocalFolder ON Music(FolderPath COLLATE NOCASE) WHERE SourceId=0");
         db.Execute("CREATE INDEX IF NOT EXISTS IX_Music_CueSheet ON Music(CueSheetId)");
@@ -46,4 +49,5 @@ internal sealed class CueSourceRecord
     public long LastWriteUtcTicks { get; set; }
     public int SampleRate { get; set; }
     public long TotalSamples { get; set; }
+    public bool PreserveWholeVersion { get; set; }
 }

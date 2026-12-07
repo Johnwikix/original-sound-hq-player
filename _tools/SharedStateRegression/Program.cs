@@ -676,13 +676,23 @@ static async Task RunAsync()
     AppData.AllPlayListMusics.Insert(originalLinkIndex, originalLink);
     await groupedProjection.RefreshPlayListSongMapping(projectedPlaylist);
     Check(projectedPlaylist.Select(item => item.EntryId).SequenceEqual([81, 82, 83]), "Restoring a distinct occurrence updates the list.");
-    var unavailableLink = new PlaylistLink(0, 25, 0) { Id = 84, RemoteTrackGuid = "uncataloged", RemoteSourceId = 9 };
+    var unavailableLink = new PlayListMusic(0, 25, 0) { Id = 84, RemoteTrackGuid = "uncataloged", RemoteSourceId = 9 };
     AppData.AllPlayListMusics.Add(unavailableLink);
     var unavailable = groupedProjection.GetPlaylistItems(25, null, 9).Single(item => item.EntryId == 84);
     Check(unavailable.IsUnavailable && unavailable.Music.Id == 0 && unavailable.Music.IsMissing,
         "remote placeholder retains occurrence and source scope without a playable identity");
     Check(groupedProjection.GetPlaylistItems(25, null, 0).All(item => item.EntryId != 84), "unrelated source excludes remote placeholder");
     AppData.AllPlayListMusics.Remove(unavailableLink);
+    var unavailableFile = new PlayListMusic(0, 25, 7) { Id = 85, M3u8Path = @"C:\Offline\another.flac", M3u8ExtInfo = "180,Playlist track" };
+    AppData.AllPlayListMusics.Add(unavailableFile);
+    var imported = groupedProjection.GetPlaylistItems(25, "another", 0).Single(item => item.EntryId == 85);
+    Check(imported.IsUnavailable && imported.Music.Title == "Playlist track" && imported.M3u8Path == unavailableFile.M3u8Path,
+        "An offline M3U8 occurrence is searchable by its path and carries its original title.");
+    Check(groupedProjection.GetPlaylistItems(25, null, 9).All(item => item.EntryId != 85), "A local offline file does not leak into a remote source filter.");
+    var summary = new PlayList { Id = 25 };
+    PlaylistSummaryProjection.Refresh([summary], AppData.AllPlayListMusics, groupedQueries);
+    Check(summary.SongCount == 4 && summary.CoverMusic?.Id == 701, "M3U8 offline files count but cannot become a playlist cover.");
+    AppData.AllPlayListMusics.Remove(unavailableFile);
     var originalMusic = projectedPlaylist[0].Music;
     int modelChanges = 0;
     originalMusic.PropertyChanged += (_, _) => modelChanges++;

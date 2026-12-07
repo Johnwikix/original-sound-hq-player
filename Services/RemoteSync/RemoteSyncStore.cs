@@ -332,7 +332,7 @@ internal static class RemoteSyncStore
     internal static void RecordPlaylistInsert(SQLiteConnection db, PlayList playlist)
     {
         AdvanceRevision(db);
-        if (playlist.CreationOrigin != PlaylistCreationOrigin.Local) return;
+        if (playlist.CreationOrigin is not (PlaylistCreationOrigin.Local or PlaylistCreationOrigin.M3u8)) return;
         db.Execute("""
             INSERT OR IGNORE INTO RemoteSyncPlaylistCreateIntent(SourceId,LocalId,AccountKey)
             SELECT c.SourceId,?,c.AccountKey FROM RemoteSyncSource c JOIN WebDavSource s ON s.Id=c.SourceId

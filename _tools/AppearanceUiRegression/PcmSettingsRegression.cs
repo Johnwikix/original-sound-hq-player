@@ -1,4 +1,6 @@
 using AppearanceUiRegression;
+using BassPlayerIpc.Shared;
+using CommunityToolkit.WinUI.Controls;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using WinUIMusicPlayer.ViewModel.Controls;
@@ -27,8 +29,20 @@ internal static class PcmSettingsRegression
             target.SelectedIndex = 3;
             mode.SelectedIndex = 2;
             Check(target.IsEnabled && vm.ResampleTargetLabel == "Integer-multiple rate limit", "Integer mode label did not update");
+            int limitMode = (int)PcmResampleMode.DownsampleAboveLimit;
+            mode.SelectedIndex = limitMode;
+            var targetCard = (SettingsCard)view.FindName("ResampleTargetCard");
+            Check(mode.Items.Count == 4 && ((ComboBoxItem)mode.SelectedItem).Content as string == "Downsample above limit"
+                && vm.ResampleModeIndex == limitMode && target.IsEnabled && target.SelectedIndex == 3
+                && targetCard.Header as string == "Sample rate limit", "Downsample mode selection or limit binding failed");
+            vm.ResampleModeIndex = -1;
+            vm.ResampleModeIndex = 4;
+            Check(mode.SelectedIndex == limitMode, "Invalid mode changed the selection");
             mode.SelectedIndex = 0;
             Check(!target.IsEnabled && target.SelectedIndex == 3, "Source mode lost the stored target");
+            vm.ResampleModeIndex = limitMode;
+            Check(mode.SelectedIndex == limitMode && target.IsEnabled && target.SelectedIndex == 3,
+                "ViewModel mode did not restore the selection and limit");
             Check(!ceiling.IsEnabled, "All three peak consumers off must disable ceiling");
             vm.NormalizeLoudness = true;
             Check(ceiling.IsEnabled, "Normalization alone must enable shared ceiling");

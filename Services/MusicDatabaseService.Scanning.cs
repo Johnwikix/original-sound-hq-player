@@ -75,56 +75,19 @@ public partial class MusicDatabaseService
             var embedded = new Dictionary<Music, LyricsDocument>();
             foreach (var entry in batch)
             {
-                if (entry.Music is null || string.IsNullOrWhiteSpace(entry.Lyrics)) continue;
-                try { embedded[entry.Music] = parser.Import(entry.Lyrics); }
-                catch (Exception ex) when (ex is FormatException or OverflowException or System.Xml.XmlException or System.Text.RegularExpressions.RegexMatchTimeoutException) { _logger.LogWarning(ex, "Embedded lyrics could not be imported: {Path}", entry.Music.Path); }
+                if (entry.Music is not null && ParseScanLyrics(parser, entry.Music, entry.Lyrics) is { } document)
+                    embedded[entry.Music] = document;
             }
             var added = new List<Music>(batch.Count);
             int updated = 0;
             await _dbConnection.RunInTransactionAsync(db =>
             {
-                foreach (var (music, lyrics) in batch)
+                foreach (var (music, _) in batch)
                 {
                     if (music is null) continue;
-                    var existing = music.Id == 0
-                        ? db.FindWithQuery<Music>("SELECT Id,IsDetached,IsMissing FROM Music WHERE Path=? COLLATE NOCASE AND COALESCE(CueTrackNo,0)=0 ORDER BY IsDetached,Id LIMIT 1", music.Path)
-                        : db.FindWithQuery<Music>("SELECT Id,IsDetached,IsMissing FROM Music WHERE Id=?", music.Id);
-                    if (music.Id == 0 && !replaceExistingPath && existing is { IsDetached: false, IsMissing: false }) continue;
-                    if (db.ExecuteScalar<int>(ActiveCueSourceSql, music.Path) != 0) continue;
-                    if (existing is not null) music.Id = existing.Id;
-                    // 延迟写入时保留数据库标签，重新纳入的文件仍可恢复可见性。
-                    if (db.ExecuteScalar<int>("SELECT COUNT(*) FROM PendingMetadataWrite WHERE Path=? COLLATE NOCASE", music.Path) != 0)
-                    {
-                        if (existing is { IsDetached: true } or { IsMissing: true })
-                        {
-                            db.Execute("UPDATE Music SET IsDetached=0,IsMissing=0 WHERE Id=?", music.Id);
-                            if (existing.IsDetached) added.Add(db.Get<Music>(music.Id));
-                            else updated++;
-                        }
-                        continue;
-                    }
-                    if (music.Id == 0)
-                    {
-                        db.Insert(music);
-                        MusicMetadataStorage.AttachSong(db, music);
-                        added.Add(music);
-                    }
-                    else
-                    {
-                        // Update only metadata; favorite/order/play count/lyrics offsets may change during a scan.
-                        int changed = db.Execute("UPDATE Music SET Title=?, TitleFromFileName=?, Author=?, Album=?, Duration=?, FolderPath=?, LastLevelFolderPath=?, " +
-                            "Path=?, Extension=?, BitDepth=?, BitRate=?, SampleRate=?, Channel=?, TrackNumber=?, DiskNumber=?, Year=?, " +
-                            "CreateTime=?, UpdateTime=?,CodecId=?,EncodingKind=?,IsDetached=0,IsMissing=0,MetadataRevision=MetadataRevision+1 WHERE Id=?",
-                            music.Title, music.TitleFromFileName, music.Author, music.Album, music.Duration, music.FolderPath, music.LastLevelFolderPath,
-                            music.Path, music.Extension, music.BitDepth, music.BitRate, music.SampleRate, music.Channel,
-                            music.TrackNumber, music.DiskNumber, music.Year, music.CreateTime, music.UpdateTime, music.CodecId, music.EncodingKind, music.Id);
-                        if (music.AdditionalMetadataRead)
-                            MusicMetadataStorage.Save(db, music.Id, AdditionalMusicMetadata.From(music));
-                        if (existing?.IsDetached == true) added.Add(db.Get<Music>(music.Id));
-                        else updated += changed;
-                    }
-                    if (embedded.TryGetValue(music, out var document))
-                        WinUIMusicPlayer.Services.Lyrics.LyricsRepository.AddEmbeddedInTransaction(db, music.Id, document);
+                    var write = CommitScanMusic(db, music, embedded.GetValueOrDefault(music), replaceExistingPath);
+                    if (write.Added is not null) added.Add(write.Added);
+                    updated += write.Updated;
                 }
             });
             if (added.Count > 0 || updated > 0) onCommitted?.Invoke();
@@ -135,6 +98,63 @@ public partial class MusicDatabaseService
             }
             if (added.Count > 0 && onBatchInserted is not null)
                 await onBatchInserted(added);
+            return (added, updated);
+        }
+
+        private LyricsDocument? ParseScanLyrics(Lyrics.LyricsParser parser, Music music, string lyrics)
+        {
+            if (string.IsNullOrWhiteSpace(lyrics)) return null;
+            try { return parser.Import(lyrics); }
+            catch (Exception ex) when (ex is FormatException or OverflowException or System.Xml.XmlException or System.Text.RegularExpressions.RegexMatchTimeoutException)
+            {
+                _logger.LogWarning(ex, "Embedded lyrics could not be imported: {Path}", music.Path);
+                return null;
+            }
+        }
+
+        private static (Music? Added, int Updated) CommitScanMusic(SQLite.SQLiteConnection db, Music music, LyricsDocument? document,
+            bool replaceExistingPath = false)
+        {
+            var existing = music.Id == 0
+                ? db.FindWithQuery<Music>("SELECT Id,IsDetached,IsMissing FROM Music WHERE Path=? COLLATE NOCASE AND COALESCE(CueTrackNo,0)=0 ORDER BY IsDetached,Id LIMIT 1", music.Path)
+                : db.FindWithQuery<Music>("SELECT Id,IsDetached,IsMissing FROM Music WHERE Id=?", music.Id);
+            if (music.Id == 0 && !replaceExistingPath && existing is { IsDetached: false, IsMissing: false }) return (null, 0);
+            if (db.ExecuteScalar<int>(CueSuppressesWholeVersionSql, music.Path) != 0) return (null, 0);
+            if (existing is not null) music.Id = existing.Id;
+            // 延迟写入时保留数据库标签，重新纳入的文件仍可恢复可见性。
+            if (db.ExecuteScalar<int>("SELECT COUNT(*) FROM PendingMetadataWrite WHERE Path=? COLLATE NOCASE", music.Path) != 0)
+            {
+                if (existing is { IsDetached: true } or { IsMissing: true })
+                {
+                    db.Execute("UPDATE Music SET IsDetached=0,IsMissing=0 WHERE Id=?", music.Id);
+                    return existing.IsDetached ? (db.Get<Music>(music.Id), 0) : (null, 1);
+                }
+                return (null, 0);
+            }
+            Music? added = null;
+            int updated = 0;
+            if (music.Id == 0)
+            {
+                db.Insert(music);
+                MusicMetadataStorage.AttachSong(db, music);
+                added = music;
+            }
+            else
+            {
+                // Update only metadata; favorite/order/play count/lyrics offsets may change during a scan.
+                int changed = db.Execute("UPDATE Music SET Title=?, TitleFromFileName=?, Author=?, Album=?, Duration=?, FolderPath=?, LastLevelFolderPath=?, " +
+                    "Path=?, Extension=?, BitDepth=?, BitRate=?, SampleRate=?, Channel=?, TrackNumber=?, DiskNumber=?, Year=?, " +
+                    "CreateTime=?, UpdateTime=?,CodecId=?,EncodingKind=?,IsDetached=0,IsMissing=0,MetadataRevision=MetadataRevision+1 WHERE Id=?",
+                    music.Title, music.TitleFromFileName, music.Author, music.Album, music.Duration, music.FolderPath, music.LastLevelFolderPath,
+                    music.Path, music.Extension, music.BitDepth, music.BitRate, music.SampleRate, music.Channel,
+                    music.TrackNumber, music.DiskNumber, music.Year, music.CreateTime, music.UpdateTime, music.CodecId, music.EncodingKind, music.Id);
+                if (music.AdditionalMetadataRead)
+                    MusicMetadataStorage.Save(db, music.Id, AdditionalMusicMetadata.From(music));
+                if (existing?.IsDetached == true) added = db.Get<Music>(music.Id);
+                else updated = changed;
+            }
+            if (document is not null)
+                WinUIMusicPlayer.Services.Lyrics.LyricsRepository.AddEmbeddedInTransaction(db, music.Id, document);
             return (added, updated);
         }
 

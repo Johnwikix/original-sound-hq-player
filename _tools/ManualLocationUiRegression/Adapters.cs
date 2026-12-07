@@ -69,7 +69,7 @@ namespace WinUIMusicPlayer.Model
         public bool IsUnavailable { get; set; }
         public Music Music { get; set; } = null!;
     }
-    public enum PlaylistCreationOrigin { Local, FeiNiu, Jellyfin, Navidrome }
+    public enum PlaylistCreationOrigin { Local, FeiNiu, Jellyfin, Navidrome, M3u8 }
     public sealed class PlayList
     {
         public int Id { get; set; }

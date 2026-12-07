@@ -12,8 +12,13 @@ public partial class DspSettingsViewModel
     /// <summary>获取可重建当前位置的 PCM 配置可用状态。</summary>
     public bool PcmConfigurationEditable => EffectsActive && (_lastState?.CanChangePlaybackRate ?? false);
 
-    public bool ResampleTargetEditable => PcmConfigurationEditable && ResampleModeIndex != 0;
-    public string ResampleTargetLabel => ToolUtils.GetString(ResampleModeIndex == 2 ? "DspPcmIntegerLimit" : "DspPcmTargetRate");
+    public bool ResampleTargetEditable => PcmConfigurationEditable && ResampleModeIndex != (int)PcmResampleMode.Source;
+    public string ResampleTargetLabel => ToolUtils.GetString((PcmResampleMode)ResampleModeIndex switch
+    {
+        PcmResampleMode.IntegerMultiple => "DspPcmIntegerLimit",
+        PcmResampleMode.DownsampleAboveLimit => "DspPcmSampleRateLimit",
+        _ => "DspPcmTargetRate"
+    });
     public bool PeakCeilingEditable => EffectsActive && (CompressorEnabled || TruePeakLimiterEnabled || NormalizeEditable && NormalizeLoudness);
     public bool CrossfeedControlsEditable => CrossfeedEditable && StereoSupported;
     public bool CrossfeedCutoffEditable => CrossfeedControlsEditable && CrossfeedAmount > 0;
@@ -54,7 +59,7 @@ public partial class DspSettingsViewModel
         get => field;
         set
         {
-            if ((uint)value > 2 || !SetProperty(ref field, value)) return;
+            if ((uint)value > (uint)PcmResampleMode.DownsampleAboveLimit || !SetProperty(ref field, value)) return;
             OnPropertyChanged(nameof(ResampleTargetEditable));
             OnPropertyChanged(nameof(ResampleTargetLabel));
             SettingChanged(LicenseFeature.None);

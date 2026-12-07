@@ -157,7 +157,8 @@ try
         Dsp = new()
         {
             GaplessPlayback = false, TransitionStyle = TrackTransitionStyle.Smart, CrossfadeMilliseconds = 1300,
-            PlaybackRate = 1.25, CompressorEnabled = true, CompressorThresholdDb = -22,
+            PlaybackRate = 1.25, ResampleMode = PcmResampleMode.DownsampleAboveLimit, ResampleTargetRate = 176400,
+            CompressorEnabled = true, CompressorThresholdDb = -22,
             CompressorRatio = 3.5, CompressorMakeupDb = 8
         }
     };
@@ -169,6 +170,8 @@ try
         var dsp = saved.RootElement.GetProperty("Preferences").GetProperty("Dsp");
         Check(dsp.GetProperty("CrossfadeMilliseconds").GetInt32() == 1300 && !dsp.TryGetProperty("CrossfadeSeconds", out _),
             "New settings must write the millisecond duration once.");
+        Check(dsp.GetProperty("ResampleMode").GetInt32() == 3 && dsp.GetProperty("ResampleTargetRate").GetInt32() == 176400,
+            "The PCM limit mode and target were not saved with the expected values.");
     }
     Check(legacy.Dsp is { GaplessPlayback: true, TransitionStyle: TrackTransitionStyle.Gapless, CrossfadeMilliseconds: 1000,
         PlaybackRate: 1, CompressorEnabled: false }, "Old settings changed the automatic transition or playback effects.");
@@ -307,7 +310,8 @@ static void TestTransitionProtocol(DspSettings settings)
     Check(DspProtocol.ReadSettings(settingsPayload.AsSpan(0, legacyDspSize)) == legacySettings,
         "v7 must preserve the old toggle and DSP settings with legacy transition defaults.");
     settingsPayload[0] = 6;
-    Check(DspProtocol.ReadSettings(settingsPayload.AsSpan(0, 1630)) == legacySettings,
+    Check(DspProtocol.ReadSettings(settingsPayload.AsSpan(0, 1630)) == (legacySettings with
+        { ResampleMode = PcmResampleMode.Source, ResampleTargetRate = 192000 }),
         "v6 must preserve the old toggle and DSP settings with legacy transition defaults.");
     settingsPayload[0] = 5;
     Check(DspProtocol.ReadSettings(settingsPayload.AsSpan(0, 1596)) is

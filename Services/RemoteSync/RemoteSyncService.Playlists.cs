@@ -11,7 +11,7 @@ namespace WinUIMusicPlayer.Services;
 public sealed partial class RemoteSyncService
 {
     private const string UnboundLocalPlaylistsSql = """
-        SELECT p.* FROM PlayList p WHERE p.Id>0 AND COALESCE(p.CreationOrigin,0)=0
+        SELECT p.* FROM PlayList p WHERE p.Id>0 AND COALESCE(p.CreationOrigin,0) IN (0,4)
             AND NOT EXISTS(SELECT 1 FROM RemoteSyncPlaylistBinding b WHERE b.AccountKey=?1 AND b.LocalId=p.Id)
             AND NOT EXISTS(SELECT 1 FROM RemoteSyncPlaylistNameOrigin o WHERE o.PlaylistId=p.Id AND o.AccountKey<>?1)
             AND NOT EXISTS(SELECT 1 FROM RemoteSyncPlaylistCreateIntent i WHERE i.SourceId=?2 AND i.LocalId=p.Id
@@ -35,7 +35,7 @@ public sealed partial class RemoteSyncService
                 """, run.Source.Id, run.Scope);
             var queued = db.Query<PlayList>("""
                 SELECT p.* FROM RemoteSyncPlaylistCreateIntent i JOIN PlayList p ON p.Id=i.LocalId
-                WHERE i.SourceId=? AND (i.AccountKey='' OR i.AccountKey=?) AND COALESCE(p.CreationOrigin,0)=0
+                WHERE i.SourceId=? AND (i.AccountKey='' OR i.AccountKey=?) AND COALESCE(p.CreationOrigin,0) IN (0,4)
                     AND NOT EXISTS(SELECT 1 FROM PlayList other WHERE other.Id<>p.Id AND other.Name=p.Name COLLATE BINARY)
                 """, run.Source.Id, run.Settings.AccountKey);
             foreach (var local in queued)

@@ -5,6 +5,7 @@
             <ComboBoxItem Content="{x:Bind tool:ToolUtils.GetString('DspPcmSourceRate')}" />
             <ComboBoxItem Content="{x:Bind tool:ToolUtils.GetString('DspPcmFixedRate')}" />
             <ComboBoxItem Content="{x:Bind tool:ToolUtils.GetString('DspPcmIntegerRate')}" />
+            <ComboBoxItem Content="{x:Bind tool:ToolUtils.GetString('DspPcmDownsampleAboveLimit')}" />
         </ComboBox>
     </controls:SettingsCard>
     <controls:SettingsCard Header="{x:Bind ViewModel.ResampleTargetLabel, Mode=OneWay}" IsEnabled="{x:Bind ViewModel.ResampleTargetEditable, Mode=OneWay}" x:Name="ResampleTargetCard">

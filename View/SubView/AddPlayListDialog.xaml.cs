@@ -1,24 +1,24 @@
-using System;
+using CommunityToolkit.WinUI;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
-using System.Collections.Generic;
+using System;
+using System.Threading;
 using System.Threading.Tasks;
 using WinUIMusicPlayer.Helper;
 using WinUIMusicPlayer.Model;
 using WinUIMusicPlayer.Utils;
-using WinUIMusicPlayer.ViewModel;
 
 namespace WinUIMusicPlayer.View.SubView
 {
     public sealed partial class AddPlayListDialog : ContentDialog
     {
-        private readonly AppViewModel _appViewModel;
+        private bool _showing;
         private bool _confirmed;
+        private bool _importRequested;
 
-        public AddPlayListDialog(AppViewModel appViewModel)
+        public AddPlayListDialog()
         {
             InitializeComponent();
-            _appViewModel = appViewModel;
             Title = ToolUtils.GetString("FlyoutAddToPlaylist");
             NameTextBox.PlaceholderText = ToolUtils.GetString("EnterPlaylistName");
             ImportButtonText.Text = ToolUtils.GetString("ImportM3u8");
@@ -26,14 +26,24 @@ namespace WinUIMusicPlayer.View.SubView
             CancelButton.Content = ToolUtils.GetString("CloseButton");
         }
 
-        public async Task<string?> ShowAndGetNameAsync(XamlRoot xamlRoot)
+        public async Task<(string? Name, bool ImportRequested)> ShowForActionAsync(XamlRoot xamlRoot)
         {
-            NameTextBox.Text = string.Empty;
-            _confirmed = false;
-            await this.ShowThemedAsync(xamlRoot);
-            if (_confirmed && !string.IsNullOrEmpty(NameTextBox.Text))
-                return NameTextBox.Text;
-            return null;
+            if (_showing) return default;
+
+            _showing = true;
+            try
+            {
+                NameTextBox.Text = string.Empty;
+                _confirmed = false;
+                _importRequested = false;
+                await this.ShowThemedAsync(xamlRoot);
+                string? name = _confirmed && !string.IsNullOrEmpty(NameTextBox.Text) ? NameTextBox.Text : null;
+                return (name, _importRequested);
+            }
+            finally
+            {
+                _showing = false;
+            }
         }
 
         private void ConfirmButton_Click(object sender, RoutedEventArgs e)
@@ -42,32 +52,56 @@ namespace WinUIMusicPlayer.View.SubView
             Hide();
         }
 
-        private void CancelButton_Click(object sender, RoutedEventArgs e)
+        private void CancelButton_Click(object sender, RoutedEventArgs e) => Hide();
+
+        private void ImportM3u8Button_Click(object sender, RoutedEventArgs e)
         {
+            _importRequested = true;
             Hide();
         }
 
-        private async void ImportM3u8Button_Click(object sender, RoutedEventArgs e)
+        internal static Task<bool> ConfirmM3u8UpdateAsync(XamlRoot root, M3u8ImportConflict conflict, CancellationToken token)
         {
-            List<PlayList> newPlaylists = await ToolUtils.OpenM3u8File();
-            if (newPlaylists is not null && newPlaylists.Count > 0)
+            var dispatcher = App.MainWindow.DispatcherQueue;
+            return dispatcher.EnqueueAsync(async () =>
             {
-                for (int i = newPlaylists.Count - 1; i >= 0; i--)
+                token.ThrowIfCancellationRequested();
+                var content = new StackPanel { Spacing = 12 };
+                content.Children.Add(new TextBlock
                 {
-                    int id = newPlaylists[i].Id;
-                    for (int j = 0; j < _appViewModel.AllPlayList.Count; j++)
+                    Text = string.Format(ToolUtils.GetString("M3u8UpdateDescription"), conflict.PlaylistName),
+                    TextWrapping = TextWrapping.Wrap
+                });
+                var path = new TextBlock
+                {
+                    Text = conflict.SourcePath,
+                    IsTextSelectionEnabled = true,
+                    MaxLines = 4,
+                    TextTrimming = TextTrimming.CharacterEllipsis,
+                    TextWrapping = TextWrapping.Wrap
+                };
+                ToolTipService.SetToolTip(path, conflict.SourcePath);
+                content.Children.Add(path);
+                if (conflict.HasLocalChanges)
+                {
+                    content.Children.Add(new TextBlock
                     {
-                        if (_appViewModel.AllPlayList[j].Id == id)
-                        {
-                            newPlaylists.RemoveAt(i);
-                            break;
-                        }
-                    }
+                        Text = ToolUtils.GetString("M3u8UpdateLocalChanges"),
+                        TextWrapping = TextWrapping.Wrap
+                    });
                 }
-                if (newPlaylists.Count > 0)
-                    await _appViewModel.AllPlayList.AddRangeAsync(newPlaylists);
-            }
-            Hide();
+                var dialog = new ContentDialog
+                {
+                    Title = ToolUtils.GetString("M3u8UpdateTitle"),
+                    Content = content,
+                    PrimaryButtonText = ToolUtils.GetString("M3u8UpdateButton"),
+                    CloseButtonText = ToolUtils.GetString("M3u8KeepPlaylist"),
+                    DefaultButton = ContentDialogButton.Close
+                };
+                var result = dialog.ShowThemedAsync(root);
+                using var cancellation = token.Register(() => dispatcher.TryEnqueue(dialog.Hide));
+                return await result == ContentDialogResult.Primary;
+            });
         }
     }
 }

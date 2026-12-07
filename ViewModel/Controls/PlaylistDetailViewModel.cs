@@ -30,6 +30,7 @@ namespace WinUIMusicPlayer.ViewModel.Controls
         public MusicBrowseViewModel MusicBrowseViewModel { get; }
         private MusicDatabaseService _db;
         private readonly ApplicationTasks _tasks;
+        private readonly PlayListViewModel _playLists;
         private readonly ILogger<PlaylistDetailViewModel> _logger;
 
         private bool _active;
@@ -51,7 +52,7 @@ namespace WinUIMusicPlayer.ViewModel.Controls
         public List<PlayListMusicItem> SelectedMusics { get; } = [];
 
         public IAsyncRelayCommand PlayAllCommand { get; }
-        public IRelayCommand ExportCommand { get; }
+        public IAsyncRelayCommand ExportCommand { get; }
         public IRelayCommand EditNameCommand { get; }
         public IAsyncRelayCommand PlayCommand { get; }
         public IRelayCommand AddMusicToCurrentPlayListCommand { get; }
@@ -69,18 +70,19 @@ namespace WinUIMusicPlayer.ViewModel.Controls
             MusicBrowseViewModel musicBrowseViewModel,
             AppViewModel appViewModel,
             MusicDatabaseService db,
-            ILogger<PlaylistDetailViewModel> logger, ApplicationTasks tasks)
+            ILogger<PlaylistDetailViewModel> logger, ApplicationTasks tasks, PlayListViewModel playLists)
         {
             MusicBrowseViewModel = musicBrowseViewModel;
             AppViewModel = appViewModel;
             _db = db;
             _logger = logger;
             _tasks = tasks;
+            _playLists = playLists;
 
 
 
             PlayAllCommand = new AsyncRelayCommand(() => ObserveCommandAsync(OnPlayAllAsync));
-            ExportCommand = new RelayCommand(OnExport);
+            ExportCommand = new AsyncRelayCommand(OnExportAsync);
             EditNameCommand = new RelayCommand(OnEditName);
             PlayCommand = new AsyncRelayCommand(() => ObserveCommandAsync(OnPlayFromSelectionAsync));
             AddMusicToCurrentPlayListCommand = new RelayCommand(OnAddMusicToCurrentPlayListFromSelection);
@@ -155,13 +157,6 @@ namespace WinUIMusicPlayer.ViewModel.Controls
             {
                 var musics = _db.GetMusicByPlayListIdFromMem(pl.Id, AppViewModel.SearchText, AppViewModel.State.Browse.SourceFilterId);
                 _ = AppViewModel.PlayListSongs.ReplaceAllIfChangedAsync(musics, LibraryProjectionService.SamePlaylistRows);
-                Music? cover = null;
-                foreach (var item in musics)
-                {
-                    cover = item.Music;
-                    break;
-                }
-                CoverSource = cover;
                 RefreshTitlesOnly();
             }
             else
@@ -260,11 +255,9 @@ namespace WinUIMusicPlayer.ViewModel.Controls
             if (first is not null) await MusicCommands.PlayPlaylistEntryAsync(first);
         }
 
-        private void OnExport()
-        {
-            if (AppViewModel.CurrentPlayList is null) return;
-            _ = ToolUtils.ExportPlayList(AppViewModel.CurrentPlayList);
-        }
+        private Task OnExportAsync() => AppViewModel.CurrentPlayList is { } playlist
+            ? _playLists.ExportPlayList(playlist)
+            : Task.CompletedTask;
 
         private static BulkObservableCollection<Music> ToMusicCollection(BulkObservableCollection<PlayListMusicItem> src)
         {

@@ -1054,6 +1054,19 @@
   <data name="ImportM3u8" xml:space="preserve">
     <value>Импорт списка воспроизведения из m3u8</value>
   </data>
+  <data name="M3u8ImportInProgress" xml:space="preserve"><value>Импорт списков воспроизведения M3U8…</value></data>
+  <data name="M3u8ImportResult" xml:space="preserve"><value>Результаты импорта M3U8</value></data>
+  <data name="M3u8ImportResultCounts" xml:space="preserve"><value>Импортировано: {0} · Обновлено: {1} · Без изменений: {2} · Пропущено: {3} · Конфликты: {4} · Ошибки: {5}</value></data>
+  <data name="M3u8ImportUnavailableCount" xml:space="preserve"><value>Недоступные треки сохранены в списках воспроизведения: {0}.</value></data>
+  <data name="M3u8ImportFailed" xml:space="preserve"><value>Не удалось завершить импорт M3U8. Подробности в журнале приложения.</value></data>
+  <data name="M3u8UpdateTitle" xml:space="preserve"><value>Обновить импортированный список?</value></data>
+  <data name="M3u8UpdateDescription" xml:space="preserve"><value>Исходный файл изменился. Заменить треки в списке «{0}» содержимым этого файла?</value></data>
+  <data name="M3u8UpdateLocalChanges" xml:space="preserve"><value>Изменения в списке треков, сделанные в приложении, также будут перезаписаны.</value></data>
+  <data name="M3u8UpdateButton" xml:space="preserve"><value>Обновить список</value></data>
+  <data name="M3u8KeepPlaylist" xml:space="preserve"><value>Сохранить текущий список</value></data>
+  <data name="M3u8UnavailableTrack" xml:space="preserve"><value>Файл недоступен</value></data>
+  <data name="M3u8FileType" xml:space="preserve"><value>Списки воспроизведения M3U8</value></data>
+  <data name="M3u8ExportFailed" xml:space="preserve"><value>Не удалось сохранить список M3U8. Подробности в журнале приложения.</value></data>
   <data name="ExportM3u8.Content" xml:space="preserve">
     <value>Экспорт в M3U8</value>
   </data>
@@ -2591,7 +2604,9 @@ SHA-256: {5}
   <data name="DspPcmSourceRate" xml:space="preserve"><value>Исходная частота</value></data>
   <data name="DspPcmFixedRate" xml:space="preserve"><value>Заданная частота</value></data>
   <data name="DspPcmIntegerRate" xml:space="preserve"><value>Целое кратное исходной</value></data>
+  <data name="DspPcmDownsampleAboveLimit" xml:space="preserve"><value>Понижать только выше предела</value></data>
   <data name="DspPcmTargetRate" xml:space="preserve"><value>Целевая частота дискретизации</value></data>
+  <data name="DspPcmSampleRateLimit" xml:space="preserve"><value>Предел частоты дискретизации</value></data>
   <data name="DspTruePeakLimiter" xml:space="preserve"><value>Защита True Peak</value></data>
   <data name="DspTruePeakHelp" xml:space="preserve"><value>Интерполяция 4× и упреждение 5 мс для итогового PCM; микшер ОС и обработка устройства не учитываются.</value></data>
   <data name="DspTruePeakCeiling" xml:space="preserve"><value>Общий потолок пика (dB)</value></data>
@@ -3147,6 +3162,7 @@ SHA-256: {5}
   <data name="DspEditCorrectionCurve" xml:space="preserve">
     <value>Изменить кривую коррекции</value>
   </data>
+  <data name="PlaylistOriginM3u8" xml:space="preserve"><value>Импортировано из файла M3U8</value></data>
   <data name="PlaylistOriginLabelLocal" xml:space="preserve">
     <value>Локальный</value>
   </data>

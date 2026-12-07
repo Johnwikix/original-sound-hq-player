@@ -1054,6 +1054,19 @@
   <data name="ImportM3u8" xml:space="preserve">
     <value>Importar lista de reproducción de m3u8</value>
   </data>
+  <data name="M3u8ImportInProgress" xml:space="preserve"><value>Importando listas M3U8…</value></data>
+  <data name="M3u8ImportResult" xml:space="preserve"><value>Resultados de la importación M3U8</value></data>
+  <data name="M3u8ImportResultCounts" xml:space="preserve"><value>Importadas: {0} · Actualizadas: {1} · Sin cambios: {2} · Omitidas: {3} · Conflictos: {4} · Errores: {5}</value></data>
+  <data name="M3u8ImportUnavailableCount" xml:space="preserve"><value>Pistas no disponibles conservadas: {0}.</value></data>
+  <data name="M3u8ImportFailed" xml:space="preserve"><value>No se pudo completar la importación M3U8. Consulta el registro de la aplicación para obtener detalles.</value></data>
+  <data name="M3u8UpdateTitle" xml:space="preserve"><value>¿Actualizar la lista importada?</value></data>
+  <data name="M3u8UpdateDescription" xml:space="preserve"><value>El archivo de origen ha cambiado. ¿Quieres sustituir las pistas de «{0}» por el contenido de este archivo?</value></data>
+  <data name="M3u8UpdateLocalChanges" xml:space="preserve"><value>También se sobrescribirán los cambios hechos en la aplicación en la lista de pistas.</value></data>
+  <data name="M3u8UpdateButton" xml:space="preserve"><value>Actualizar lista</value></data>
+  <data name="M3u8KeepPlaylist" xml:space="preserve"><value>Conservar la lista actual</value></data>
+  <data name="M3u8UnavailableTrack" xml:space="preserve"><value>Archivo no disponible</value></data>
+  <data name="M3u8FileType" xml:space="preserve"><value>Listas de reproducción M3U8</value></data>
+  <data name="M3u8ExportFailed" xml:space="preserve"><value>No se pudo guardar la lista M3U8. Consulta el registro de la aplicación para obtener detalles.</value></data>
   <data name="ExportM3u8.Content" xml:space="preserve">
     <value>Exportar a m3u8</value>
   </data>
@@ -2591,7 +2604,9 @@ SHA-256: {5}
   <data name="DspPcmSourceRate" xml:space="preserve"><value>Frecuencia original</value></data>
   <data name="DspPcmFixedRate" xml:space="preserve"><value>Frecuencia fija</value></data>
   <data name="DspPcmIntegerRate" xml:space="preserve"><value>Múltiplo entero del origen</value></data>
+  <data name="DspPcmDownsampleAboveLimit" xml:space="preserve"><value>Reducir si supera el límite</value></data>
   <data name="DspPcmTargetRate" xml:space="preserve"><value>Frecuencia de muestreo objetivo</value></data>
+  <data name="DspPcmSampleRateLimit" xml:space="preserve"><value>Frecuencia de muestreo máxima</value></data>
   <data name="DspTruePeakLimiter" xml:space="preserve"><value>Protección True Peak</value></data>
   <data name="DspTruePeakHelp" xml:space="preserve"><value>Interpolación 4× y anticipación de 5 ms para PCM final; no cubre la mezcla del sistema ni el dispositivo.</value></data>
   <data name="DspTruePeakCeiling" xml:space="preserve"><value>Techo de pico compartido (dB)</value></data>
@@ -3147,6 +3162,7 @@ Consulta el registro para ver todos los detalles.</value></data>
   <data name="DspEditCorrectionCurve" xml:space="preserve">
     <value>Editar curva de corrección</value>
   </data>
+  <data name="PlaylistOriginM3u8" xml:space="preserve"><value>Importada de un archivo M3U8</value></data>
   <data name="PlaylistOriginLabelLocal" xml:space="preserve">
     <value>Local</value>
   </data>

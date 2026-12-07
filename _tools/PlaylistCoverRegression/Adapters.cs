@@ -17,6 +17,8 @@ namespace WinUIMusicPlayer.Model
         public int SongId { get; set; }
         public int? SongPreferredMusicId { get; set; }
         public bool IsCueContainer { get; set; }
+        public bool IsCueTrack { get; set; }
+        public bool CueMappingActive { get; set; }
         public bool IsMissing { get; set; }
         public bool IsDetached { get; set; }
         public bool IsRemoteCached { get; set; }
@@ -49,10 +51,15 @@ namespace WinUIMusicPlayer.ViewModel
         public PlayList? CurrentPlayList { get; set; }
         public int CurrentPlayListId { get; set; }
     }
-    public sealed class PlayListViewModel
+    public sealed class PlayListViewModel : CommunityToolkit.Mvvm.ComponentModel.ObservableObject
     {
         public AppViewModel AppViewModel { get; } = new();
         public bool IsInDetailMode => false;
+        public bool CanAddPlayList => true;
+        public bool IsPlaylistNoticeOpen { get; set => SetProperty(ref field, value); }
+        public string PlaylistNoticeTitle { get; set => SetProperty(ref field, value); } = "";
+        public string PlaylistNoticeMessage { get; set => SetProperty(ref field, value); } = "";
+        public InfoBarSeverity PlaylistNoticeSeverity => InfoBarSeverity.Informational;
         public bool HasPlayLists => AppViewModel.AllPlayList.Count != 0;
         public bool CanReorderPlayLists => false;
         public bool IsEditMode => false;
@@ -68,6 +75,7 @@ namespace WinUIMusicPlayer.Utils
         {
             "PlaylistOriginLocal" => "Created locally",
             "PlaylistOriginFeiNiu" => "Created in FeiNiu Music",
+            "PlaylistOriginM3u8" => "Imported from an M3U8 file",
             "PlaylistAccessibleName" => "{0} ({1})",
             "FlyoutPlayItem" => "Play",
             "WebDavMoreAction" => "More actions",

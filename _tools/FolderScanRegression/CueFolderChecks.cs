@@ -297,7 +297,7 @@ internal static class CueFolderChecks
         void WriteInt16(short value) => writer.Write(BinaryPrimitives.ReverseEndianness(value));
     }
 
-    private static void WriteSheet(string path, string source, string first, string second, string secondStart) => File.WriteAllText(path, $"""
+    internal static void WriteSheet(string path, string source, string first, string second, string secondStart) => File.WriteAllText(path, $"""
         REM DATE 2011
         REM GENRE "J-Pop / Utaite / Doujin"
         TITLE "Sample"
@@ -312,7 +312,7 @@ internal static class CueFolderChecks
                 INDEX 01 {secondStart}
         """);
 
-    private static void WriteWave(string path, int samples, ushort bits = 16, ushort validBits = 0)
+    internal static void WriteWave(string path, int samples, ushort bits = 16, ushort validBits = 0)
     {
         using var writer = new BinaryWriter(File.Create(path));
         int blockAlign = bits / 8;

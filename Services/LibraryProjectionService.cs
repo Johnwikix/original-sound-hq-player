@@ -525,14 +525,31 @@ public sealed class LibraryProjectionService(AppState state, LibraryQueries quer
             if (relation.PlayListId != playlistId) continue;
             var music = relation.RequestedMusicId is int requested ? queries.FindById(requested)
                 : relation.SongId > 0 ? queries.FindDisplayVersion(relation.SongId, scope) : queries.FindById(relation.MusicId);
-            bool unavailable = music is null && relation.RemoteTrackGuid is { Length: > 0 } &&
-                relation.RequestedMusicId is null && (scope is -1 or -2 || scope == relation.RemoteSourceId) && !hasSearch;
-            if (unavailable) music = s_unavailablePlaylistTrack;
-            else if (music is null || !LibraryQueries.MatchesSource(music, scope) || hasSearch && !MusicMatchesSearch(music, search!)) continue;
+            bool unavailable;
+            if (relation.M3u8Path is { } importedPath)
+            {
+                unavailable = PlaylistSummaryProjection.IsImportedTrackMissing(music);
+                bool matchesScope = music is null ? MusicPlaylistFile.MatchesScope(importedPath, scope) : LibraryQueries.MatchesSource(music, scope);
+                if (!matchesScope) continue;
+                if (unavailable)
+                {
+                    var entry = MusicPlaylistFile.Entry.From(relation);
+                    music = new Music { Path = importedPath, Title = MusicPlaylistFile.DisplayTitle(entry), IsMissing = true };
+                }
+                if (hasSearch && !MusicMatchesSearch(music!, search!)) continue;
+            }
+            else
+            {
+                unavailable = music is null && relation.RemoteTrackGuid is { Length: > 0 } &&
+                    relation.RequestedMusicId is null && (scope is -1 or -2 || scope == relation.RemoteSourceId) && !hasSearch;
+                if (unavailable) music = s_unavailablePlaylistTrack;
+                else if (music is null || !LibraryQueries.MatchesSource(music, scope) || hasSearch && !MusicMatchesSearch(music, search!)) continue;
+            }
             items.Add(new PlayListMusicItem
             {
                 EntryId = relation.Id, RequestedMusicId = relation.RequestedMusicId,
-                Music = music, PlayListOrder = relation.Order, IsUnavailable = unavailable
+                Music = music!, PlayListOrder = relation.Order, IsUnavailable = unavailable,
+                M3u8Relation = relation.M3u8Path is null ? null : relation
             });
         }
         items.Sort(_byPlayListOrderDesc);
@@ -540,7 +557,8 @@ public sealed class LibraryProjectionService(AppState state, LibraryQueries quer
     }
 
     private static bool SamePlaylistOccurrence(PlayListMusicItem current, PlayListMusicItem desired) =>
-        current.EntryId == desired.EntryId && ReferenceEquals(current.Music, desired.Music) &&
+        current.EntryId == desired.EntryId && (ReferenceEquals(current.Music, desired.Music) ||
+            current.IsUnavailable && desired.IsUnavailable && current.M3u8Path is not null && current.M3u8Path == desired.M3u8Path) &&
         current.RequestedMusicId == desired.RequestedMusicId && current.PlayListOrder == desired.PlayListOrder &&
         current.IsUnavailable == desired.IsUnavailable;
 

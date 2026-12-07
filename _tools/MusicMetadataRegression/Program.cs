@@ -20,13 +20,15 @@ Directory.CreateDirectory(root);
 try
 {
     var playlist = new StringBuilder().AppendLine("#EXTM3U");
-    var segments = Enumerable.Range(1, 2).Select(i => new Music { Id = i, Path = @"D:\Music\whole.flac", CuePath = @"D:\Music\whole.cue", CueMappingActive = true,
+    var segments = Enumerable.Range(1, 2).Select(i => new Music { Id = i, Path = Path.Combine(root, "whole.flac"), CuePath = Path.Combine(root, "whole.cue"), CueMappingActive = true,
         CueTrackNo = i, StartSample = (i - 1) * 44100, EndSample = i * 44100, SampleRate = 44100 }).ToList();
     var whole = new Music { Id = 3, Path = segments[0].Path };
     foreach (var item in segments) MusicPlaylistFile.WriteEntry(playlist, item);
     MusicPlaylistFile.WriteEntry(playlist, whole);
     segments.Add(whole);
-    Check(MusicPlaylistFile.Resolve(playlist.ToString(), segments).SequenceEqual(segments), "M3U8 preserves two different CUE ranges and the whole image in order");
+    var playlistIndex = new MusicPlaylistFile.LibraryIndex(segments);
+    var entries = MusicPlaylistFile.Parse(playlist.ToString(), Path.Combine(root, "cue.m3u8"));
+    Check(entries.Select(playlistIndex.Find).SequenceEqual(segments), "M3U8 preserves two different CUE ranges and the whole image in order");
     var source = new Music { Id = 1, Path = "test.flac", Title = "original", Author = "artist", PlayCount = 7, IsFavorite = true };
     var editor = new MusicMetadataEditorViewModel(source);
     Check(AdditionalMusicMetadata.From(editor.Draft).IsEmpty, "Missing metadata is empty with no invented labels");

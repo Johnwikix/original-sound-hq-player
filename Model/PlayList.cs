@@ -7,7 +7,7 @@ using WinUIMusicPlayer.ViewModel;
 
 namespace WinUIMusicPlayer.Model
 {
-    public enum PlaylistCreationOrigin { Local = 0, FeiNiu = 1, Jellyfin = 2, Navidrome = 3 }
+    public enum PlaylistCreationOrigin { Local = 0, FeiNiu = 1, Jellyfin = 2, Navidrome = 3, M3u8 = 4 }
 
     public partial class PlayList : ObservableObject
     {

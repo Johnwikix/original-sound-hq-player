@@ -50,7 +50,9 @@ public partial class MusicDatabaseService
 
     /// <summary>在同一事务内查找并创建虚拟文件夹，避免并发导入各自查空后插入重复行。
     /// Name 存稳定代码值，显示名由界面层注入资源文案。</summary>
-    private Task EnsureExternalFolderAsync() => _dbConnection.RunInTransactionAsync(db =>
+    private Task EnsureExternalFolderAsync() => _dbConnection.RunInTransactionAsync(EnsureExternalFolder);
+
+    private static void EnsureExternalFolder(SQLite.SQLiteConnection db)
     {
         int existing = db.ExecuteScalar<int>(
             "SELECT COUNT(*) FROM Folder WHERE Type = ? AND Path = ?",
@@ -62,6 +64,6 @@ public partial class MusicDatabaseService
             Path = Folder.ExternalPath,
             Type = Folder.TypeExternal
         });
-    });
+    }
 
 }

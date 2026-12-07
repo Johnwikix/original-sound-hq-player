@@ -27,7 +27,12 @@ namespace WinUIMusicPlayer.State
 namespace WinUIMusicPlayer.Model
 {
     public sealed class SortOption { public object Tag { get; set; } = "DefaultOrder"; }
-    public sealed class PlayList { }
+    public sealed class PlayList
+    {
+        public int Id { get; set; }
+        public int SongCount { get; set; }
+        public Music? CoverMusic { get; set; }
+    }
     public sealed class PlayListMusicItem
     {
         public int EntryId { get; set; }
@@ -35,16 +40,23 @@ namespace WinUIMusicPlayer.Model
         public Music Music { get; set; } = new(1, "");
         public int PlayListOrder { get; set; }
         public bool IsUnavailable { get; set; }
+        public string? M3u8Path => M3u8Relation?.M3u8Path;
+        internal PlayListMusic? M3u8Relation { get; set; }
     }
-    public sealed record PlaylistLink(int MusicId, int PlayListId, int Order)
+    public sealed record PlayListMusic(int MusicId, int PlayListId, int Order)
     {
         public int Id { get; init; }
         public int SongId { get; init; }
         public int? RequestedMusicId { get; init; }
         public string? RemoteTrackGuid { get; init; }
         public int? RemoteSourceId { get; init; }
+        public string? M3u8Path { get; init; }
+        public string? M3u8ExtInfo { get; init; }
+        public string? M3u8Cue { get; init; }
+        public string? M3u8CueStart { get; init; }
+        public string? M3u8CueStop { get; init; }
     }
-    public static partial class AppData { public static List<PlaylistLink> AllPlayListMusics { get; } = []; }
+    public static partial class AppData { public static List<PlayListMusic> AllPlayListMusics { get; } = []; }
 }
 namespace WinUIMusicPlayer.Utils
 {

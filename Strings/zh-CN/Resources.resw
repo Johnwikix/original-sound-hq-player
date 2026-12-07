@@ -1053,6 +1053,19 @@
   <data name="ImportM3u8" xml:space="preserve">
     <value>从m3u8导入播放列表</value>
   </data>
+  <data name="M3u8ImportInProgress" xml:space="preserve"><value>正在导入 M3U8 歌单…</value></data>
+  <data name="M3u8ImportResult" xml:space="preserve"><value>M3U8 导入结果</value></data>
+  <data name="M3u8ImportResultCounts" xml:space="preserve"><value>已导入 {0} 个 · 已更新 {1} 个 · 无变化 {2} 个 · 已跳过 {3} 个 · 冲突 {4} 个 · 失败 {5} 个</value></data>
+  <data name="M3u8ImportUnavailableCount" xml:space="preserve"><value>已在歌单中保留 {0} 首不可用曲目。</value></data>
+  <data name="M3u8ImportFailed" xml:space="preserve"><value>M3U8 导入未能完成，详见应用日志。</value></data>
+  <data name="M3u8UpdateTitle" xml:space="preserve"><value>更新已导入的歌单？</value></data>
+  <data name="M3u8UpdateDescription" xml:space="preserve"><value>源文件已更改。是否用此文件的曲目替换「{0}」中的曲目？</value></data>
+  <data name="M3u8UpdateLocalChanges" xml:space="preserve"><value>此操作也会覆盖在应用中对曲目列表所做的修改。</value></data>
+  <data name="M3u8UpdateButton" xml:space="preserve"><value>更新歌单</value></data>
+  <data name="M3u8KeepPlaylist" xml:space="preserve"><value>保留当前歌单</value></data>
+  <data name="M3u8UnavailableTrack" xml:space="preserve"><value>文件不可用</value></data>
+  <data name="M3u8FileType" xml:space="preserve"><value>M3U8 歌单</value></data>
+  <data name="M3u8ExportFailed" xml:space="preserve"><value>无法保存 M3U8 歌单，详见应用日志。</value></data>
   <data name="ExportM3u8.Content" xml:space="preserve">
     <value>导出为m3u8</value>
   </data>
@@ -2590,7 +2603,9 @@ SHA-256：{5}
   <data name="DspPcmSourceRate" xml:space="preserve"><value>保持源采样率</value></data>
   <data name="DspPcmFixedRate" xml:space="preserve"><value>指定采样率</value></data>
   <data name="DspPcmIntegerRate" xml:space="preserve"><value>源采样率整数倍</value></data>
+  <data name="DspPcmDownsampleAboveLimit" xml:space="preserve"><value>仅在超过上限时降采样</value></data>
   <data name="DspPcmTargetRate" xml:space="preserve"><value>目标采样率</value></data>
+  <data name="DspPcmSampleRateLimit" xml:space="preserve"><value>采样率上限</value></data>
   <data name="DspTruePeakLimiter" xml:space="preserve"><value>True Peak 保护限幅</value></data>
   <data name="DspTruePeakHelp" xml:space="preserve"><value>四倍插值检测与 5 ms 前瞻；作用于最终 PCM，不能约束系统混音或设备内部处理。</value></data>
   <data name="DspTruePeakCeiling" xml:space="preserve"><value>共用峰值上限（dB）</value></data>
@@ -3146,6 +3161,7 @@ SHA-256：{5}
   <data name="DspEditCorrectionCurve" xml:space="preserve">
     <value>编辑校正曲线</value>
   </data>
+  <data name="PlaylistOriginM3u8" xml:space="preserve"><value>从 M3U8 文件导入</value></data>
   <data name="PlaylistOriginLabelLocal" xml:space="preserve">
     <value>本地</value>
   </data>

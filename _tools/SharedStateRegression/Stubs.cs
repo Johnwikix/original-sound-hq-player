@@ -9,6 +9,10 @@ namespace WinUIMusicPlayer.Model
         public bool IsCueContainer { get; set; }
         public string CuePath { get; set; } = "";
         public int CueTrackNo { get; set; }
+        public bool CueMappingActive { get; set; }
+        public long StartSample { get; set; }
+        public long EndSample { get; set; }
+        public TimeSpan Duration { get; set; }
         public int SongId { get; init; }
         public int? SongPreferredMusicId { get; init; }
         public bool IsMissing { get; set; }

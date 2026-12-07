@@ -45,7 +45,7 @@ public sealed partial class SongVersionStore(SQLiteAsyncConnection database)
                 "SELECT Title,Author,Album,IsFavorite,[Order],1,Id FROM Music WHERE SongId=0 OR SongId IS NULL ORDER BY Id");
             db.Execute("UPDATE Music SET SongId=(SELECT Id FROM Song WHERE LyricsSourceMusicId=Music.Id AND MergedIntoSongId IS NULL ORDER BY Id DESC LIMIT 1) " +
                 "WHERE SongId=0 OR SongId IS NULL");
-            db.Execute("UPDATE PlayListMusic SET SongId=(SELECT SongId FROM Music WHERE Id=PlayListMusic.MusicId) WHERE SongId IS NULL OR SongId=0");
+            db.Execute("UPDATE PlayListMusic SET SongId=(SELECT SongId FROM Music WHERE Id=PlayListMusic.MusicId) WHERE (SongId IS NULL OR SongId=0) AND MusicId>0");
             db.Execute("CREATE INDEX IF NOT EXISTS IX_Music_SongId ON Music(SongId)");
             db.Execute("CREATE INDEX IF NOT EXISTS IX_Playlist_EntryOrder ON PlayListMusic(PlayListId,[Order],Id)");
             db.Execute("CREATE INDEX IF NOT EXISTS IX_Playlist_SongId ON PlayListMusic(SongId)");

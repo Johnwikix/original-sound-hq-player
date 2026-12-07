@@ -7,7 +7,14 @@ namespace Microsoft.UI.Xaml
     public enum Visibility { Visible, Collapsed }
 }
 namespace Microsoft.UI { public readonly record struct WindowId(ulong Value); }
-namespace WinUIMusicPlayer.Model { public static class AppData { public static IntPtr HWnd => new(1); } }
+namespace WinUIMusicPlayer.Model
+{
+    public static class AppData
+    {
+        public static IntPtr HWnd => new(1);
+        public static List<PlayListMusic> AllPlayListMusics { get; set; } = [];
+    }
+}
 namespace WinUIMusicPlayer.Model { public sealed class FolderBrowserNode { public bool IsExpanded { get; set; } } }
 namespace WinRT.Interop
 {
@@ -95,7 +102,7 @@ namespace WinUIMusicPlayer.ViewModel
         public void CollapseFolder(FolderBrowserNode node) => node.IsExpanded = false;
         public void ExpandFolder(FolderBrowserNode node) => node.IsExpanded = true;
     }
-    public class AppViewModel : System.ComponentModel.INotifyPropertyChanged
+    public partial class AppViewModel : System.ComponentModel.INotifyPropertyChanged
     {
         public event System.ComponentModel.PropertyChangedEventHandler? PropertyChanged;
         public bool IsFolderWatchEnabled
@@ -167,7 +174,7 @@ namespace WinUIMusicPlayer.Services
             "SELECT * FROM Music WHERE IsDetached=0 AND COALESCE(CueTrackNo,0)=0 AND Path = ? COLLATE NOCASE LIMIT 1", path)!;
         public Lyrics.LyricsRepository Lyrics { get; }
         public SongVersionStore Versions { get; set; } = null!;
-        private ViewModel.AppViewModel? AppViewModel => null;
+        private ViewModel.AppViewModel AppViewModel { get; set; } = null!;
         public MusicDatabaseService(string path)
         {
             _dbConnection = new(path);

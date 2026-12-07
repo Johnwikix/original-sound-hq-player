@@ -6,6 +6,10 @@ namespace WinUIMusicPlayer.Services;
 /// <summary>在 UI 线程按同一份库/成员快照更新歌单卡片；封面与详情默认排序一致。</summary>
 internal static class PlaylistSummaryProjection
 {
+    internal static bool IsImportedTrackMissing(Music? music) =>
+        music is null || music.IsCueContainer || music.IsCueTrack && !music.CueMappingActive ||
+        music.IsMissing && !music.IsRemoteCached;
+
     public static void Refresh(IReadOnlyList<PlayList> playlists, IReadOnlyList<PlayListMusic> mappings, LibraryQueries queries)
     {
         if (playlists.Count == 0) return;
@@ -20,7 +24,8 @@ internal static class PlaylistSummaryProjection
             if (!summaries.TryGetValue(mapping.PlayListId, out var summary)) continue;
             var music = mapping.RequestedMusicId is int fixedId ? queries.FindById(fixedId)
                 : mapping.SongId > 0 ? queries.FindDisplayVersion(mapping.SongId) : queries.FindById(mapping.MusicId);
-            if (music is null && mapping.RemoteTrackGuid is not { Length: > 0 }) continue;
+            if (mapping.M3u8Path is not null && IsImportedTrackMissing(music)) music = null;
+            if (music is null && mapping.M3u8Path is null && mapping.RemoteTrackGuid is not { Length: > 0 }) continue;
             summary.Count++;
             if (music is not null && (summary.Cover is null || mapping.Order > summary.Order))
             {

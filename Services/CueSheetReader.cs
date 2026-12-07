@@ -67,49 +67,127 @@ internal sealed record CueSheetReader(string Path, CueFileRevision Revision, str
         return new CueText(path, revision, Convert.ToHexString(SHA256.HashData(bytes)), bytes);
     }
 
-    public static async Task<CueSheetReader> ReadAsync(CueText input, Dictionary<string, CueInput> sourceCache,
-        CancellationToken token)
-    {
-        string path = input.Path;
-        (string text, string encoding) = Decode(input.Bytes);
-        if (text.Contains('\0')) throw Invalid("CUE contains a NUL character");
+    internal sealed record PlaylistTrack(string Path, int Number, string Title, long StartFrame, long? EndFrame,
+        CueSheetReader? SourceGroup, Music? Music);
 
-        string directory = System.IO.Path.GetDirectoryName(path)!;
-        var tracks = Parse(text, directory, token, out var album);
+    public static async Task<CueSheetReader> ReadAsync(CueText input, Dictionary<string, CueInput> sourceCache,
+        CancellationToken token, string? onlySource = null)
+    {
+        var tracks = ReadTrackDefinitions(input, token, out var album, out string encoding);
         var sources = new List<CueInput>();
         var music = new List<Music>(tracks.Count);
         for (int first = 0; first < tracks.Count;)
         {
             token.ThrowIfCancellationRequested();
-            var track = tracks[first];
-            if (!sourceCache.TryGetValue(track.Path, out var source))
+            string path = tracks[first].Path;
+            int last = EndOfSource(tracks, first);
+            if (onlySource is null || string.Equals(onlySource, path, StringComparison.OrdinalIgnoreCase))
             {
-                if (AudioFileWriteGate.IsBeingWritten(track.Path)) throw Invalid("CUE source is being written");
-                if ((File.GetAttributes(track.Path) & (FileAttributes.ReparsePoint | FileAttributes.Directory)) != 0)
-                    throw Invalid("CUE source must be a regular file in the CUE directory");
-                var sourceRevision = CueFileRevision.Read(track.Path);
-                var (rate, samples, bitDepth, codecId) = ReadPcmLength(track.Path, token);
-                var (metadata, _) = await AddFolderService.ReadMusicAsync(track.Path, token).ConfigureAwait(false);
-                if (metadata is null || metadata.SampleRate > 0 && metadata.SampleRate != rate)
-                    throw Invalid("CUE source metadata is unavailable or inconsistent");
-                sourceCache.Add(track.Path, source = new(track.Path, sourceRevision, rate, samples, bitDepth, codecId, metadata));
-            }
-            sources.Add(source);
-            int last = first + 1;
-            while (last < tracks.Count && string.Equals(tracks[last].Path, track.Path, StringComparison.OrdinalIgnoreCase)) last++;
-            for (int i = first; i < last; i++)
-            {
-                var entry = tracks[i];
-                long start = ToSample(entry.Index01, source.SampleRate);
-                long end = i + 1 == last ? source.TotalSamples : ToSample(tracks[i + 1].Index01, source.SampleRate);
-                if (start >= end || end > source.TotalSamples) throw Invalid($"TRACK {entry.Number:D2} exceeds the source or has no samples");
-                music.Add(CreateTrack(path, album, entry, source, start, end));
+                var source = await ReadSourceAsync(input.Path, path, sourceCache, token).ConfigureAwait(false);
+                sources.Add(source);
+                music.AddRange(CreateSourceTracks(input.Path, album, tracks, first, last, source));
             }
             first = last;
         }
-        var sheet = new CueSheetReader(path, input.Revision, input.Fingerprint, encoding, sources, music);
+        var sheet = new CueSheetReader(input.Path, input.Revision, input.Fingerprint, encoding, sources, music);
         if (!sheet.IsCurrent()) throw Invalid("CUE or audio changed during read");
         return sheet;
+    }
+
+    internal static async Task<List<PlaylistTrack>> ReadPlaylistAsync(CueText input, Dictionary<string, CueInput> sourceCache,
+        Action<string, Exception> reportUnavailable, CancellationToken token)
+    {
+        var tracks = ReadTrackDefinitions(input, token, out var album, out string encoding);
+        List<PlaylistTrack> result = new(tracks.Count);
+        for (int first = 0; first < tracks.Count;)
+        {
+            token.ThrowIfCancellationRequested();
+            string path = tracks[first].Path;
+            int last = EndOfSource(tracks, first);
+            CueSheetReader? group = null;
+            try
+            {
+                var source = await ReadSourceAsync(input.Path, path, sourceCache, token).ConfigureAwait(false);
+                var music = CreateSourceTracks(input.Path, album, tracks, first, last, source);
+                group = new(input.Path, input.Revision, input.Fingerprint, encoding, [source], music);
+                if (!group.IsCurrent()) throw Invalid("CUE or audio changed during read");
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException or
+                ArgumentException or NotSupportedException or OverflowException)
+            {
+                group = null;
+                reportUnavailable(path, ex);
+            }
+            for (int i = first; i < last; i++)
+            {
+                var track = tracks[i];
+                string title = First(track.Tags.Title, $"Track {track.Number:D2}");
+                result.Add(new(path, track.Number, title, track.Index01, i + 1 < last ? tracks[i + 1].Index01 : null,
+                    group, group?.Tracks[i - first]));
+            }
+            first = last;
+        }
+
+        if (!input.Revision.Matches(input.Path)) throw Invalid("CUE changed during read");
+        return result;
+    }
+
+    private static List<CueTrack> ReadTrackDefinitions(CueText input, CancellationToken token, out Tags album, out string encoding)
+    {
+        (string text, encoding) = Decode(input.Bytes);
+        if (text.Contains('\0')) throw Invalid("CUE contains a NUL character");
+        return Parse(text, System.IO.Path.GetDirectoryName(input.Path)!, token, out album);
+    }
+
+    private static int EndOfSource(List<CueTrack> tracks, int first)
+    {
+        int last = first + 1;
+        while (last < tracks.Count && string.Equals(tracks[last].Path, tracks[first].Path, StringComparison.OrdinalIgnoreCase)) last++;
+        return last;
+    }
+
+    private static async Task<CueInput> ReadSourceAsync(string cuePath, string sourcePath,
+        Dictionary<string, CueInput> sourceCache, CancellationToken token)
+    {
+        string root = System.IO.Path.GetDirectoryName(cuePath)!;
+        for (string? directory = System.IO.Path.GetDirectoryName(sourcePath);
+            directory is not null && !directory.Equals(root, StringComparison.OrdinalIgnoreCase);
+            directory = System.IO.Path.GetDirectoryName(directory))
+        {
+            if ((File.GetAttributes(directory) & FileAttributes.ReparsePoint) != 0)
+                throw Invalid("CUE source directory must not be a reparse point");
+        }
+        if (AudioFileWriteGate.IsBeingWritten(sourcePath)) throw Invalid("CUE source is being written");
+        if ((File.GetAttributes(sourcePath) & (FileAttributes.ReparsePoint | FileAttributes.Directory)) != 0)
+            throw Invalid("CUE source must be a regular file");
+        var revision = CueFileRevision.Read(sourcePath);
+        if (sourceCache.TryGetValue(sourcePath, out var source))
+        {
+            if (source.Revision == revision) return source;
+            sourceCache.Remove(sourcePath);
+        }
+        var (rate, samples, bitDepth, codecId) = ReadPcmLength(sourcePath, token);
+        var (metadata, _) = await AddFolderService.ReadMusicAsync(sourcePath, token).ConfigureAwait(false);
+        if (metadata is null || metadata.SampleRate > 0 && metadata.SampleRate != rate)
+            throw Invalid("CUE source metadata is unavailable or inconsistent");
+        source = new(sourcePath, revision, rate, samples, bitDepth, codecId, metadata);
+        sourceCache.Add(sourcePath, source);
+        return source;
+    }
+
+    private static List<Music> CreateSourceTracks(string cuePath, Tags album, List<CueTrack> tracks, int first, int last,
+        CueInput source)
+    {
+        List<Music> music = new(last - first);
+        for (int i = first; i < last; i++)
+        {
+            var entry = tracks[i];
+            long start = ToSample(entry.Index01, source.SampleRate);
+            long end = i + 1 == last ? source.TotalSamples : ToSample(tracks[i + 1].Index01, source.SampleRate);
+            if (start >= end || end > source.TotalSamples) throw Invalid($"TRACK {entry.Number:D2} exceeds the source or has no samples");
+            music.Add(CreateTrack(cuePath, album, entry, source, start, end));
+        }
+        return music;
     }
 
     private static long ToSample(long frames, int rate) => checked(frames / 75 * rate + frames % 75 * rate / 75);
@@ -181,9 +259,11 @@ internal sealed record CueSheetReader(string Path, CueFileRevision Revision, str
             {
                 if (source is not null && !hasTrackForSource) throw Invalid("FILE has no tracks");
                 string file = NextFileName(line);
-                if (file.Length == 0 || file.IndexOfAny(['/', '\\', ':']) >= 0 || file is "." or "..")
-                    throw Invalid("FILE must reference an audio file in the CUE directory");
-                source = System.IO.Path.Combine(directory, file);
+                if (file.Length == 0 || file.Contains(':') || System.IO.Path.IsPathRooted(file))
+                    throw Invalid("FILE must be relative to the CUE directory");
+                source = System.IO.Path.GetFullPath(file, directory);
+                if (source.Equals(directory, StringComparison.OrdinalIgnoreCase) || !LibraryPath.IsWithin(source, directory))
+                    throw Invalid("FILE must stay within the CUE directory");
                 if (!usedSources.Add(source)) throw Invalid("CUE repeats a FILE declaration");
                 track = null;
                 hasTrackForSource = false;

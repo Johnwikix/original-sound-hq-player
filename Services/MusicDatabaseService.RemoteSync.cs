@@ -34,9 +34,6 @@ public partial class MusicDatabaseService
         connection.Execute("CREATE INDEX IF NOT EXISTS IX_PlayListMusic_RemotePlaceholder ON PlayListMusic(RemoteSourceId,RemoteAccountKey,RemoteTrackGuid) WHERE MusicId=0");
     });
 
-    public Task<PlayList> GetLocalPlayListByName(string name) =>
-        _dbConnection.FindWithQueryAsync<PlayList>("SELECT * FROM PlayList WHERE Name=? AND COALESCE(CreationOrigin,0)=0 ORDER BY Id", name);
-
     internal async Task PublishRemoteSyncChangesAsync(CancellationToken token)
     {
         if (App.MainWindow is null || AppViewModel is null) return;

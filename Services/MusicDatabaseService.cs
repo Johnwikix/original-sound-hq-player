@@ -129,6 +129,7 @@ namespace WinUIMusicPlayer.Services
             await db.CreateTableAsync<PlayList>();
             await EnsurePlayListSortOrderAsync(db);
             await db.CreateTableAsync<PlayListMusic>();
+            await M3u8ImportStore.InitializeAsync(db);
             await EnsureRemoteSyncPlaylistColumnsAsync(db);
             await RemoteSyncStore.InitializeAsync(db, upgrading);
             Versions = new SongVersionStore(db);

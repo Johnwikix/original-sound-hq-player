@@ -14,8 +14,14 @@
     xmlns:model="using:WinUIMusicPlayer.Model"
     xmlns:tool="using:WinUIMusicPlayer.Utils"
     mc:Ignorable="d">
-    <Grid>
-        <ContentControl x:Name="MusicDetailsSource" HorizontalContentAlignment="Stretch" VerticalContentAlignment="Stretch" IsTabStop="False">
+    <Grid RowDefinitions="Auto,*">
+        <InfoBar
+            Margin="16,8,16,0"
+            IsOpen="{x:Bind ViewModel.IsPlaylistNoticeOpen, Mode=TwoWay}"
+            Message="{x:Bind ViewModel.PlaylistNoticeMessage, Mode=OneWay}"
+            Severity="{x:Bind ViewModel.PlaylistNoticeSeverity, Mode=OneWay}"
+            Title="{x:Bind ViewModel.PlaylistNoticeTitle, Mode=OneWay}" />
+        <ContentControl x:Name="MusicDetailsSource" Grid.Row="1" HorizontalContentAlignment="Stretch" VerticalContentAlignment="Stretch" IsTabStop="False">
 <Grid>
         <Grid
             x:Name="EmptyGrid"
@@ -55,6 +61,7 @@
                     Margin="0,32,0,0"
                     HorizontalAlignment="Center"
                     Click="AddPlayList_Click"
+                    IsEnabled="{x:Bind ViewModel.CanAddPlayList, Mode=OneWay}"
                     Style="{StaticResource FluentAccentButtonStyle}">
                     <StackPanel Orientation="Horizontal">
                         <FontIcon Glyph="&#xE710;" />
@@ -144,6 +151,7 @@
                         Height="36"
                         MinHeight="36"
                         Style="{StaticResource FluentAccentButtonStyle}"
+                        IsEnabled="{x:Bind ViewModel.CanAddPlayList, Mode=OneWay}"
                         Click="AddPlayList_Click">
                         <StackPanel Orientation="Horizontal">
                             <FontIcon
@@ -255,6 +263,7 @@
                                         AutomationProperties.AccessibilityView="Raw"
                                         AutomationProperties.Name="{x:Bind tools:ToolUtils.GetString('FlyoutPlayItem')}"
                                         Click="PlayPlayList_Click"
+                                        IsEnabled="{x:Bind tools:PlaylistPresentation.HasPlayableTrack(CoverMusic), Mode=OneWay}"
                                         IsTabStop="False"
                                         Style="{StaticResource CircularButtonStyle}"
                                         Tag="{x:Bind}">
@@ -351,7 +360,7 @@
             PlaySourceTag="PlayListSongsView" />
     </Grid>
         </ContentControl>
-        <ContentControl x:Name="MusicDetailsOverlay" HorizontalContentAlignment="Stretch" VerticalContentAlignment="Stretch"
+        <ContentControl x:Name="MusicDetailsOverlay" Grid.Row="1" HorizontalContentAlignment="Stretch" VerticalContentAlignment="Stretch"
             Visibility="Collapsed" IsTabStop="False" TabFocusNavigation="Cycle" />
     </Grid>
 </Page>

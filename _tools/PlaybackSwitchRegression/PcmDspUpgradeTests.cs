@@ -23,7 +23,7 @@ internal static unsafe partial class Program
             using var timeout = new CancellationTokenSource(15000);
             using (var client = PipeCommandClient.ConnectAsync("OriginalSound_Audio_Control_v2_" + scope, timeout.Token).GetAwaiter().GetResult())
             {
-                byte[] response = new byte[512];
+                byte[] response = new byte[IpcConstants.MaxResponseSize];
                 string cacheRoot = Path.Combine(AppContext.BaseDirectory, "ipc-cache", string.Join(Path.DirectorySeparatorChar,
                     Enumerable.Repeat(new string('音', 64), 12)));
                 byte[] settings = new byte[BinarySerializer.IpcSettingSize + 4 + System.Text.Encoding.UTF8.GetByteCount(cacheRoot)];
@@ -31,17 +31,19 @@ internal static unsafe partial class Program
                 Require(settingSize > IpcConstants.MaxRequestSize && client.RequestAsync(CommandId.UpdateSettings, settings.AsSpan(0, settingSize), response).GetAwaiter().GetResult().Type == MessageTypeId.Success,
                     "NativeAOT player rejected long Unicode cache location");
                 byte[] payload = new byte[DspProtocol.SettingsSize];
-                DspProtocol.WriteSettings(payload, new() { ResampleMode = PcmResampleMode.IntegerMultiple,
+                DspProtocol.WriteSettings(payload, new() { ResampleMode = PcmResampleMode.DownsampleAboveLimit,
                     ResampleTargetRate = 192000, TruePeakLimiterEnabled = true, DitherEnabled = true, CrossfeedCutoffHz = 1200,
                     TransitionStyle = TrackTransitionStyle.Crossfade, CrossfadeMilliseconds = 1300, ConcertHallEnabled = true });
                 Require(client.RequestAsync(CommandId.UpdateDsp, payload, response).GetAwaiter().GetResult().Type == MessageTypeId.Success,
                     "NativeAOT player rejected DSP v10");
                 var v9Payload = payload[..^1];
                 v9Payload[0] = 9;
+                v9Payload[1630] = (byte)PcmResampleMode.IntegerMultiple;
                 Require(client.RequestAsync(CommandId.UpdateDsp, v9Payload, response).GetAwaiter().GetResult().Type == MessageTypeId.Success,
                     "NativeAOT player rejected DSP v9");
                 var legacyPayload = payload[..^2];
                 legacyPayload[0] = 8;
+                legacyPayload[1630] = (byte)PcmResampleMode.IntegerMultiple;
                 legacyPayload[^1] = 2;
                 Require(client.RequestAsync(CommandId.UpdateDsp, legacyPayload, response).GetAwaiter().GetResult().Type == MessageTypeId.Success,
                     "NativeAOT player rejected DSP v8");
@@ -104,10 +106,15 @@ internal static unsafe partial class Program
         });
         Run("DSP v7: fields, legacy v6 defaults and malformed flags", () =>
         {
-            var settings = new DspSettings { ResampleMode = PcmResampleMode.Fixed, ResampleTargetRate = 96000,
+            var settings = new DspSettings { ResampleMode = PcmResampleMode.DownsampleAboveLimit, ResampleTargetRate = 96000,
                 TruePeakLimiterEnabled = true, TruePeakCeilingDb = -2, DitherEnabled = true, CrossfeedCutoffHz = 1400 };
             byte[] bytes = new byte[DspProtocol.SettingsSize]; DspProtocol.WriteSettings(bytes, settings);
-            Require(DspProtocol.ReadSettings(bytes) == settings, "New DSP fields lost");
+            Require(bytes[1630] == 3 && DspProtocol.ReadSettings(bytes) == settings, "New DSP fields lost");
+            bytes[1630] = 255;
+            bool rejectedMode = false;
+            try { DspProtocol.ReadSettings(bytes); } catch (ArgumentException) { rejectedMode = true; }
+            Require(rejectedMode, "Invalid resampling mode accepted");
+            bytes[1630] = 3;
             byte[] old = bytes[..1630]; old[0] = 6;
             var legacy = DspProtocol.ReadSettings(old);
             Require(legacy.ResampleMode == PcmResampleMode.Source && !legacy.TruePeakLimiterEnabled
@@ -119,6 +126,7 @@ internal static unsafe partial class Program
                 is { CrossfeedCutoffHz: 700, TruePeakCeilingDb: -1 }, "Invalid settings not normalized");
         });
         Run("Resampling: source/fixed/integer policies and real decode/EOF/seek", CheckPcmResampling);
+        Run("Resampling: downsample above limit, forced mix rate, and spectral enhancement", CheckPcmRateLimit);
         Run("Convolution: long multichannel sparse reference across all FFT tiers", CheckLongConvolution);
         Run("Convolution: explicit channel matching and duration/total-tap budgets", () =>
         {
@@ -337,6 +345,49 @@ internal static unsafe partial class Program
             while ((count = decoder.Read(buffer)) > 0) frames += count;
             Require(Math.Abs(frames * 1000.0 / expected - decoder.TotalMs) < 2, "Resampler tail or duration lost");
             decoder.SeekToMs(0); Require(decoder.Read(buffer) > 0, "EOF seek did not reset resampler");
+        }
+    }
+
+    private static void CheckPcmRateLimit()
+    {
+        Require((byte)PcmResampleMode.Source == 0 && (byte)PcmResampleMode.Fixed == 1
+            && (byte)PcmResampleMode.IntegerMultiple == 2, "Existing PCM mode values changed");
+
+        const int limit = 192000;
+        const PcmResampleMode mode = PcmResampleMode.DownsampleAboveLimit;
+        string directory = Directory.CreateTempSubdirectory("pcm-rate-limit-").FullName;
+        try
+        {
+            foreach (var (source, expected) in new[] { (44100, 44100), (48000, 48000), (192000, 192000), (352800, 192000) })
+            {
+                string path = Path.Combine(directory, $"{source}.wav");
+                WriteTransitionWave(path, source, source / 4);
+
+                using var decoder = new PcmDecoder();
+                Require(decoder.Open(path, 88200, 0, resampleMode: mode, resampleTargetRate: limit)
+                    && decoder.SampleRate == expected, $"Wrong capped output rate for {source} Hz");
+                double[] buffer = new double[1024 * decoder.Channels];
+                int frames = 0, count;
+                while ((count = decoder.Read(buffer)) > 0) frames += count;
+                Require(frames == expected / 4, "Capped PCM did not drain all frames");
+                decoder.SeekToMs(0);
+                Require(decoder.Read(buffer) > 0, "EOF seek did not reset capped PCM");
+            }
+
+            using var forced = new PcmDecoder();
+            Require(forced.Open(Path.Combine(directory, "352800.wav"), 88200, 0,
+                forceRate: 48000, resampleMode: mode, resampleTargetRate: limit)
+                && forced.SampleRate == 48000, "Device mix format did not override the PCM rate limit");
+
+            using var enhanced = new PcmDecoder();
+            Require(enhanced.Open(Path.Combine(directory, "44100.wav"), 88200, 0,
+                enhancement: SpectralEnhancementMode.LossyAndLowRateLossless, resampleMode: mode, resampleTargetRate: limit)
+                && enhanced.SampleRate == 44100 && enhanced.EnhancementActive,
+                "Spectral enhancement overrode the explicit PCM rate policy");
+        }
+        finally
+        {
+            Directory.Delete(directory, recursive: true);
         }
     }
 

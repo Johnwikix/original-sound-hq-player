@@ -159,7 +159,7 @@ internal static class MigrationBackupChecks
             var backups = new List<string>();
             var database = await LibraryDatabaseMigration.OpenAsync(null, directory, (db, upgrading) =>
             {
-                check(upgrading == (version == 15), $"v{version} requests the expected migration");
+                check(upgrading == (version < LibraryDatabaseMigration.CurrentVersion), $"v{version} requests the expected migration");
                 return db.CreateTableAsync<Music>();
             }, backups.Add);
             try
@@ -167,8 +167,8 @@ internal static class MigrationBackupChecks
                 var song = await database.FindAsync<Music>(1);
                 check(song.Title == "Original track" &&
                     (await database.FindAsync<MusicLyrics>(1)).Lyrics == "[00:01.000]Original lyrics" &&
-                    await database.ExecuteScalarAsync<int>("PRAGMA main.user_version") == 16,
-                    $"v{version} opens at v16 and preserves existing tracks and lyrics");
+                    await database.ExecuteScalarAsync<int>("PRAGMA main.user_version") == LibraryDatabaseMigration.CurrentVersion,
+                    $"v{version} opens at the current generation and preserves existing tracks and lyrics");
                 song.Title = "Updated track";
                 await database.UpdateAsync(song);
                 check(version == 16
@@ -178,15 +178,15 @@ internal static class MigrationBackupChecks
             }
             finally { await database.CloseAsync(); }
 
-            if (version == 15)
+            if (version < LibraryDatabaseMigration.CurrentVersion)
             {
                 using var snapshot = new SQLiteConnection(backups.Single(), SQLiteOpenFlags.ReadOnly);
                 check(snapshot.ExecuteScalar<int>("PRAGMA main.user_version") == version &&
                     snapshot.ExecuteScalar<string>("PRAGMA quick_check") == "ok" &&
                     snapshot.Find<Music>(1).Title == "Original track",
-                    "v15 backup independently restores pre-upgrade data");
+                    $"v{version} backup independently restores pre-upgrade data");
             }
-            else check(backups.Count == 0, "existing v16 does not create a backup");
+            else check(backups.Count == 0, "the current generation does not create a backup");
 
             var reopened = await LibraryDatabaseMigration.OpenAsync(null, directory, (db, upgrading) =>
             {

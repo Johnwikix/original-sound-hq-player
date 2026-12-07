@@ -38,7 +38,7 @@ namespace WinUIMusicPlayer.View
         // 首次打开时才创建并缓存，某个对话框加载失败时也可在下次打开时重试。
         public EqualizerDialog EqualizerDialog { get => field ??= CreateEqualizerDialog(); set; }
         public SettingsDialog SettingsDialog { get => field ??= new SettingsDialog(ViewModel.AppViewModel); set; }
-        public AddPlayListDialog AddPlayListDialog { get => field ??= new AddPlayListDialog(ViewModel.AppViewModel); set; }
+        public AddPlayListDialog AddPlayListDialog { get => field ??= new AddPlayListDialog(); set; }
         /// <summary>系统文本缩放绑定根：ActualHeight 无变更通知，经此 INPC 服务随系统设置联动。</summary>
         public TextScaleService TextScale => TextScaleService.Instance;
         private readonly INavigationService _playingNavigation;
