@@ -185,6 +185,16 @@ internal static class MusicPlaylistFile
     internal static bool Matches(Entry entry, Music music, bool includeUnavailable = false) =>
         TrackKey.From(entry) is { } key && TrackKey.From(music, includeUnavailable) == key;
 
+    internal static bool MatchesCueRange(Entry entry, Music music) =>
+        MatchesCueRange(entry.CueStart, entry.CueStop, music.StartSample, music.EndSample, music.SampleRate);
+
+    internal static bool MatchesCueRange(string? start, string? stop, long startSample, long endSample, int rate) =>
+        MatchesSampleTime(start, startSample, rate) && MatchesSampleTime(stop, endSample, rate);
+
+    private static bool MatchesSampleTime(string? time, long sample, int rate) =>
+        time is null || rate > 0 && double.TryParse(time, NumberStyles.Float, CultureInfo.InvariantCulture, out var seconds) &&
+        Math.Abs(seconds * rate - sample) <= 0.51;
+
     internal sealed class LibraryIndex
     {
         private readonly Dictionary<TrackKey, Music> _tracks = [];

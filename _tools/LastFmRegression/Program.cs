@@ -7,6 +7,12 @@ using SQLite;
 using BassPlayerIpc.Shared;
 using WinUIMusicPlayer.Services.LastFm;
 
+if (args is ["--favorite-order", var orderRoot])
+{
+    await FavoriteOrderScale.RunAsync(orderRoot);
+    return;
+}
+
 int checks = 0;
 void Check(bool value, string message) { checks++; if (!value) throw new Exception(message); }
 static long Stamp(int milliseconds) => (long)(milliseconds / 1000.0 * Stopwatch.Frequency);

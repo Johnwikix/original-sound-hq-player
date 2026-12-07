@@ -143,10 +143,10 @@ public partial class MusicDatabaseService
             {
                 // Update only metadata; favorite/order/play count/lyrics offsets may change during a scan.
                 int changed = db.Execute("UPDATE Music SET Title=?, TitleFromFileName=?, Author=?, Album=?, Duration=?, FolderPath=?, LastLevelFolderPath=?, " +
-                    "Path=?, Extension=?, BitDepth=?, BitRate=?, SampleRate=?, Channel=?, TrackNumber=?, DiskNumber=?, Year=?, " +
+                    "Path=?, LocalLocatorKey=?, Extension=?, BitDepth=?, BitRate=?, SampleRate=?, Channel=?, TrackNumber=?, DiskNumber=?, Year=?, " +
                     "CreateTime=?, UpdateTime=?,CodecId=?,EncodingKind=?,IsDetached=0,IsMissing=0,MetadataRevision=MetadataRevision+1 WHERE Id=?",
                     music.Title, music.TitleFromFileName, music.Author, music.Album, music.Duration, music.FolderPath, music.LastLevelFolderPath,
-                    music.Path, music.Extension, music.BitDepth, music.BitRate, music.SampleRate, music.Channel,
+                    music.Path, music.LocalLocatorKey, music.Extension, music.BitDepth, music.BitRate, music.SampleRate, music.Channel,
                     music.TrackNumber, music.DiskNumber, music.Year, music.CreateTime, music.UpdateTime, music.CodecId, music.EncodingKind, music.Id);
                 if (music.AdditionalMetadataRead)
                     MusicMetadataStorage.Save(db, music.Id, AdditionalMusicMetadata.From(music));

@@ -80,7 +80,8 @@ namespace WinUIMusicPlayer.Services
                 new("Same song", @"C:\music\known.flac", FavoriteM3u8ItemStatus.AlreadyFavorite),
                 new("New song", @"C:\music\new.flac", FavoriteM3u8ItemStatus.New),
                 new("Moved track", @"D:\old\artist\moved.flac", MatchMoved("D:")),
-                new("Another moved track", @"F:\archive\moved.flac", MatchMoved("F:"))
+                new("Another moved track", @"F:\archive\moved.flac", MatchMoved("F:")),
+                new("Unverified track", "https://fixture.invalid/unverified", FavoriteM3u8ItemStatus.UnverifiedRemote)
             ], []));
         }
 
@@ -88,8 +89,9 @@ namespace WinUIMusicPlayer.Services
         {
             token.ThrowIfCancellationRequested();
             ApplyCalls++;
-            FavoriteCount += preview.NewCount;
-            return Task.FromResult(new FavoriteM3u8ImportResult(preview.NewCount, preview.AlreadyFavoriteCount, 0));
+            FavoriteCount += preview.NewCount - 1;
+            return Task.FromResult(new FavoriteM3u8ImportResult(preview.NewCount - 1, preview.AlreadyFavoriteCount,
+                (FavoriteM3u8Rejection[])[new("New song", @"C:\music\new.flac", FavoriteM3u8RejectionReason.VersionChanged)]));
         }
 
         public Task<FavoriteM3u8ExportPreview> PreviewFavoritesM3u8ExportAsync(CancellationToken token = default) =>

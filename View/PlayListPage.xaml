@@ -171,6 +171,7 @@
                     CanDragItems="{x:Bind ViewModel.CanReorderPlayLists, Mode=OneWay}"
                     CanReorderItems="{x:Bind ViewModel.CanReorderPlayLists, Mode=OneWay}"
                     DragItemsCompleted="PlayListGridView_DragItemsCompleted"
+                    DragItemsStarting="PlayListGridView_DragItemsStarting"
                     Margin="6,6,0,0"
                     IsItemClickEnabled="{x:Bind tool:BindUtils.BoolToBoolReConverter(ViewModel.IsEditMode), Mode=OneWay}"
                     ItemClick="PlayListGridView_ItemClick"

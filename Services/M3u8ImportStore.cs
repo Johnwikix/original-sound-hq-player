@@ -45,13 +45,14 @@ internal static class M3u8ImportStore
     internal static async Task<Change> ApplyAsync(SQLiteAsyncConnection database, string pathKey, string name,
         string fileHash, Snapshot? expected, IReadOnlyList<MusicPlaylistFile.Entry> entries,
         IReadOnlyDictionary<string, List<MusicPlaylistFile.Entry>> cueExpansions,
-        Func<SQLiteConnection, MusicPlaylistFile.Entry, int?, Music?> resolve, CancellationToken token)
+        Func<SQLiteConnection, MusicPlaylistFile.Entry, int?, Music?> resolve, CancellationToken token,
+        Func<SQLiteConnection, int, bool>? isRemoteCached = null)
     {
         Change result = default;
         await database.RunInTransactionAsync(db =>
         {
             token.ThrowIfCancellationRequested();
-            var current = Read(db, pathKey);
+            var current = Read(db, pathKey, isRemoteCached);
             if (current?.Version.FileHash == fileHash)
             {
                 // A second caller may already have applied the same file. Healing only modifies retained unavailable rows.
@@ -218,7 +219,8 @@ internal static class M3u8ImportStore
     };
 
     [DynamicDependency(DynamicallyAccessedMemberTypes.All, typeof(SourceRow))]
-    private static Snapshot? Read(SQLiteConnection db, string pathKey)
+    [DynamicDependency(DynamicallyAccessedMemberTypes.All, typeof(ImportedMember))]
+    private static Snapshot? Read(SQLiteConnection db, string pathKey, Func<SQLiteConnection, int, bool>? isRemoteCached = null)
     {
         var source = db.FindWithQuery<SourceRow>("""
             SELECT p.Id AS PlaylistId,p.Name,i.FileHash,i.ImportedMembers
@@ -227,12 +229,24 @@ internal static class M3u8ImportStore
         if (source is null) return null;
         int id = source.PlaylistId;
         var members = ReadMembers(db, id);
-        var unavailable = db.Query<PlayListMusic>("""
-            SELECT p.* FROM PlayListMusic p LEFT JOIN Music m ON m.Id=p.RequestedMusicId
+        List<PlayListMusic> unavailable = [];
+        foreach (var row in db.Query<ImportedMember>("""
+            SELECT p.*,m.IsMissing AS VersionMissing,m.SourceId AS VersionSourceId,
+                m.StartSample,m.EndSample,m.SampleRate,
+                (m.Id IS NULL OR m.IsDetached=1 OR m.IsCueContainer=1 OR (m.CueTrackNo>0 AND m.CueMappingActive=0)) AS InvalidVersion
+            FROM PlayListMusic p LEFT JOIN Music m ON m.Id=p.RequestedMusicId
             WHERE p.PlayListId=? AND p.M3u8Path IS NOT NULL
-                AND (m.Id IS NULL OR m.IsMissing=1 OR m.IsDetached=1 OR m.IsCueContainer=1 OR (m.CueTrackNo>0 AND m.CueMappingActive=0))
+                AND (m.Id IS NULL OR m.IsMissing=1 OR m.IsDetached=1 OR m.IsCueContainer=1 OR (m.CueTrackNo>0 AND m.CueMappingActive=0)
+                    OR (p.M3u8Cue IS NOT NULL AND (p.M3u8CueStart IS NOT NULL OR p.M3u8CueStop IS NOT NULL)))
             ORDER BY p.[Order] DESC,p.Id
-            """, id);
+            """, id))
+        {
+            if (row.InvalidVersion ||
+                row.VersionMissing && (row.VersionSourceId == 0 || isRemoteCached?.Invoke(db, row.RequestedMusicId!.Value) != true) ||
+                row.M3u8Cue is not null && !MusicPlaylistFile.MatchesCueRange(row.M3u8CueStart, row.M3u8CueStop,
+                    row.StartSample, row.EndSample, row.SampleRate))
+                unavailable.Add(row);
+        }
         string bindings = db.ExecuteScalar<string?>("""
             SELECT group_concat(binding,'|') FROM (
                 SELECT hex(AccountKey)||':'||hex(RemoteGuid) AS binding
@@ -284,6 +298,16 @@ internal static class M3u8ImportStore
             hash.AppendData(buffer);
         }
         return Convert.ToHexString(hash.GetHashAndReset());
+    }
+
+    private sealed class ImportedMember : PlayListMusic
+    {
+        public bool InvalidVersion { get; set; }
+        public bool VersionMissing { get; set; }
+        public int VersionSourceId { get; set; }
+        public long StartSample { get; set; }
+        public long EndSample { get; set; }
+        public int SampleRate { get; set; }
     }
 
     private sealed class SourceRow

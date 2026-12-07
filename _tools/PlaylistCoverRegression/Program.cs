@@ -147,6 +147,7 @@ public sealed partial class App : Application
             var table = new SQLite.TableMapping(typeof(PlayList));
             Check(table.Columns.All(c => c.Name != nameof(PlayList.CoverMusic)), "cover projection is not a database column");
             await CheckHoverLifecycleAsync(host, page, playlist);
+            await PlaylistOrderChecks.RunAsync(page, _resultPath);
             File.AppendAllText(_resultPath, "PASS: real card XAML, image behavior, late data, reorder, library removal, new/empty playlists, notifications and SQLite Ignore.\n");
             File.AppendAllText(_resultPath, "PASS: hover survives rapid reentry and resets on actual unload and container recycle.\n");
         }

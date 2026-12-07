@@ -98,6 +98,9 @@ namespace WinUIMusicPlayer.Model
         [SQLite.Ignore] public string? EmbeddedLyrics { get; set; }
         [SQLite.PrimaryKey, SQLite.AutoIncrement] public int Id { get; set; }
         public string Path { get; set; } = "";
+        public string? LocalLocatorKey { get => SourceId == 0 ? GetLocalLocatorKey(Path) : null; set { } }
+        public string? CueLocatorKey { get => SourceId == 0 ? GetLocalLocatorKey(CuePath, System.IO.Path.GetDirectoryName(Path)) : null; set { } }
+        internal static string? GetLocalLocatorKey(string? path, string? directory = null) => LocalMusicLocator.GetKey(path, directory);
         public string Title { get; set; } = "";
         public string Author { get; set; } = "";
         public string Album { get; set; } = "";

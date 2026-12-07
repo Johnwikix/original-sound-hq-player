@@ -5,6 +5,12 @@ using WinUIMusicPlayer.Services;
 using WinUIMusicPlayer.Services.RemoteSync;
 using WinUIMusicPlayer.Services.RemoteSources;
 
+if (args is ["--favorite-m3u8-scale", var scaleOutput])
+{
+    await FavoriteM3u8Regression.RunScaleAsync(scaleOutput);
+    return;
+}
+
 if (args is ["--favorite-m3u8"] or ["--favorite-m3u8", _])
 {
     await FavoriteM3u8Regression.RunAsync(args.Length == 2 ? args[1] : Path.GetTempPath());

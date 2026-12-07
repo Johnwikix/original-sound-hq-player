@@ -1,14 +1,16 @@
 using System.Collections.Generic;
 using WinUIMusicPlayer.Model;
+using WinUIMusicPlayer.Utils;
 
 namespace WinUIMusicPlayer.Services;
 
 /// <summary>在 UI 线程按同一份库/成员快照更新歌单卡片；封面与详情默认排序一致。</summary>
 internal static class PlaylistSummaryProjection
 {
-    internal static bool IsImportedTrackMissing(Music? music) =>
-        music is null || music.IsCueContainer || music.IsCueTrack && !music.CueMappingActive ||
-        music.IsMissing && !music.IsRemoteCached;
+    internal static bool IsImportedTrackMissing(Music? music, PlayListMusic relation) =>
+        music is null || music.IsDetached || music.IsCueContainer || music.IsCueTrack && !music.CueMappingActive ||
+        music.IsMissing && !music.IsRemoteCached ||
+        relation.M3u8Cue is not null && !MusicPlaylistFile.MatchesCueRange(MusicPlaylistFile.Entry.From(relation), music);
 
     public static void Refresh(IReadOnlyList<PlayList> playlists, IReadOnlyList<PlayListMusic> mappings, LibraryQueries queries)
     {
@@ -24,7 +26,7 @@ internal static class PlaylistSummaryProjection
             if (!summaries.TryGetValue(mapping.PlayListId, out var summary)) continue;
             var music = mapping.RequestedMusicId is int fixedId ? queries.FindById(fixedId)
                 : mapping.SongId > 0 ? queries.FindDisplayVersion(mapping.SongId) : queries.FindById(mapping.MusicId);
-            if (mapping.M3u8Path is not null && IsImportedTrackMissing(music)) music = null;
+            if (mapping.M3u8Path is not null && IsImportedTrackMissing(music, mapping)) music = null;
             if (music is null && mapping.M3u8Path is null && mapping.RemoteTrackGuid is not { Length: > 0 }) continue;
             summary.Count++;
             if (music is not null && (summary.Cover is null || mapping.Order > summary.Order))

@@ -78,6 +78,12 @@ namespace WinUIMusicPlayer.ViewModel
         public int SnapshotPublications { get; private set; }
         public int IncrementalSnapshotPublications { get; private set; }
         public bool CanPublishState => true;
+        public void RefreshPlayListSummaries() => PublishedOffUiThread |= !_dispatcher.HasThreadAccess;
+        public Task RefreshPlayListSongMapping()
+        {
+            PublishedOffUiThread |= !_dispatcher.HasThreadAccess;
+            return Task.CompletedTask;
+        }
 
         public Music? FindById(int id) => SongsSource.Find(music => music.Id == id);
 

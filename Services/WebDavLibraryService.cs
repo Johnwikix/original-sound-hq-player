@@ -108,18 +108,27 @@ public sealed partial class WebDavLibraryService(MusicDatabaseService database, 
                 if (_stop.IsCancellationRequested) return;
                 if (_cacheStatusDirty || _library is null) continue;
                 // 所有绑定对象都在 UI 线程发布，队列可包含不同于曲库的 Music 实例。
-                foreach (var music in _library.SongsSource) RefreshRuntimeAvailability(music, cachedIds);
+                bool playlistAvailabilityChanged = false;
+                foreach (var music in _library.SongsSource) playlistAvailabilityChanged |= RefreshRuntimeAvailability(music, cachedIds);
                 foreach (var music in _library.CurrentPlayingList) RefreshRuntimeAvailability(music, cachedIds);
                 if (_library.CurrentPlayingMusic is { } current) RefreshRuntimeAvailability(current, cachedIds);
+                if (playlistAvailabilityChanged)
+                {
+                    _library.RefreshPlayListSummaries();
+                    await _library.RefreshPlayListSongMapping();
+                }
             }
             catch (OperationCanceledException) when (_stop.IsCancellationRequested) { return; }
             catch (Exception ex) { logger.LogWarning(ex, "刷新 WebDAV 音频缓存状态失败"); }
         }
     }
-    private void RefreshRuntimeAvailability(Music music, HashSet<int> cachedIds)
+    private bool RefreshRuntimeAvailability(Music music, HashSet<int> cachedIds)
     {
-        music.IsRemoteCached = music.IsRemote && cachedIds.Contains(music.Id);
+        bool cached = music.IsRemote && cachedIds.Contains(music.Id);
+        bool playlistAvailabilityChanged = music.IsMissing && music.IsRemoteCached != cached;
+        music.IsRemoteCached = cached;
         music.IsRemoteOffline = music.IsRemote && IsSourceOffline(music.SourceId);
+        return playlistAvailabilityChanged;
     }
     public async Task StartConfiguredScansAsync()
     {
@@ -293,9 +302,7 @@ public sealed partial class WebDavLibraryService(MusicDatabaseService database, 
         }
         return new(new(source.Id, phase, found, tagged, error), changed);
     }
-    public static WebDavEntry ToEntry(RemoteTrack track) => new(track.Href,
-        string.IsNullOrEmpty(track.ResourcePath) ? Uri.UnescapeDataString(Path.GetFileName(track.Href)) : track.Href, false,
-        track.Length, track.ETag, DateTimeOffset.TryParse(track.Modified, out var date) ? date : null);
+    public static WebDavEntry ToEntry(RemoteTrack track) => RemoteTrackResource.Entry(track);
 
     private Task PublishBatchAsync(IReadOnlyList<Music> batch) => database.PublishRemoteScanBatchAsync(() =>
     {

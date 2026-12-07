@@ -14,7 +14,13 @@
                         <controls:SettingsCard ContentAlignment="Left" HorizontalContentAlignment="Stretch">
                             <StackPanel Spacing="8" HorizontalAlignment="Stretch" >
                                 <TextBlock Text="{x:Bind tool:ToolUtils.GetString('AnalysisScope')}" TextWrapping="Wrap" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
-                                <TextBlock x:Name="AnalysisStatus" Text="{x:Bind ViewModel.StatusText, Mode=OneWay}" TextWrapping="Wrap" />
+                                <controls:WrapPanel Orientation="Horizontal" HorizontalSpacing="12" VerticalSpacing="8">
+                                    <TextBlock x:Name="AnalysisStatus" Text="{x:Bind ViewModel.StatusText, Mode=OneWay}" TextWrapping="Wrap" HorizontalAlignment="Left" VerticalAlignment="Center" />
+                                    <Button x:Name="AnalysisRetryFailed" AutomationProperties.AutomationId="AudioAnalysisRetryFailed"
+                                        Command="{x:Bind ViewModel.RetryFailedCommand}">
+                                        <TextBlock Text="{x:Bind tool:ToolUtils.GetString('AnalysisRetryFailed')}" TextWrapping="Wrap" />
+                                    </Button>
+                                </controls:WrapPanel>
                                 <ProgressBar x:Name="AnalysisProgress" Minimum="0" Maximum="{x:Bind ViewModel.Total, Mode=OneWay}"
                                     Value="{x:Bind ViewModel.Completed, Mode=OneWay}" AutomationProperties.AutomationId="AudioAnalysisProgress" />
                                 <TextBlock x:Name="AnalysisCurrent" Text="{x:Bind ViewModel.CurrentText, Mode=OneWay}" TextWrapping="Wrap" />

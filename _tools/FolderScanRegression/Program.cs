@@ -8,6 +8,12 @@ if (args is ["--cue-sample", var cuePath])
     return;
 }
 
+if (args is ["--m3u8-performance"])
+{
+    await M3u8Regression.RunPerformanceAsync();
+    return;
+}
+
 if (args is ["--m3u8"])
 {
     await M3u8Regression.RunAsync();

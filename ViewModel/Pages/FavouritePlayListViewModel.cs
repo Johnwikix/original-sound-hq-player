@@ -9,6 +9,7 @@ using System.Threading.Tasks;
 using WinUIMusicPlayer.Model;
 using WinUIMusicPlayer.Helper;
 using WinUIMusicPlayer.Services;
+using WinUIMusicPlayer.Services.LastFm;
 using WinUIMusicPlayer.Utils;
 using WinUIMusicPlayer.View;
 using WinUIMusicPlayer.View.SubView;
@@ -25,6 +26,7 @@ namespace WinUIMusicPlayer.ViewModel
         public AppViewModel AppViewModel { get; }
         public WinUIMusicPlayer.State.AppState State => AppViewModel.State;
         private MusicDatabaseService _musicDatabaseService { get; }
+        private Task? _favoriteOrderWrite;
         public FavouritePlayListViewModel(MusicBrowseViewModel browseViewModel, AppViewModel appViewModel, MusicDatabaseService musicDatabaseService)
         {
             BrowseViewModel = browseViewModel;
@@ -88,16 +90,32 @@ namespace WinUIMusicPlayer.ViewModel
             AppViewModel.IsBackBtnEnable = false;
         }
 
-        public async Task DragItems()
+        public Task DragItems()
         {
-            if (AppViewModel.SelectedSortOption.Tag == "DefaultOrder")
+            if (AppViewModel.SelectedSortOption.Tag != "DefaultOrder") return Task.CompletedTask;
+            var favorites = AppViewModel.FavoriteSongs;
+            if (favorites.Count == 0) return Task.CompletedTask;
+
+            // Reuse the visible rows' existing order slots so filters do not move hidden favorites.
+            var slots = new int[favorites.Count];
+            for (int i = 0; i < slots.Length; i++) slots[i] = favorites[i].Order;
+            Array.Sort(slots);
+            bool unique = true;
+            for (int i = 1; unique && i < slots.Length; i++) unique = slots[i] != slots[i - 1];
+
+            // If a prior optimistic edit is still in flight or failed, include the whole displayed order.
+            bool includeUnchanged = _favoriteOrderWrite is { IsCompletedSuccessfully: false };
+            var orders = new List<LastFmFavoriteOrder>();
+            for (int i = 0; i < favorites.Count; i++)
             {
-                for (int i = 0; i < AppViewModel.FavoriteSongs.Count; i++)
-                {
-                    AppViewModel.FavoriteSongs[i].Order = AppViewModel.FavoriteSongs.Count - i;
-                }
-                await _musicDatabaseService.SaveFavoriteOrderAsync(AppViewModel.FavoriteSongs);
+                var music = favorites[i];
+                int order = unique ? slots[slots.Length - i - 1] : slots.Length - i;
+                if (music.Order != order) AppViewModel.ApplyManualFavoriteOrder(music, order);
+                else if (!includeUnchanged) continue;
+                orders.Add(new(music.Id, order));
             }
+            if (orders.Count == 0) return Task.CompletedTask;
+            return _favoriteOrderWrite = _musicDatabaseService.SaveFavoriteOrderAsync(orders);
         }
 
         public async Task<bool> IsDeleteFromDisk()

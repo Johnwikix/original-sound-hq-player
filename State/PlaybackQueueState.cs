@@ -12,7 +12,10 @@ namespace WinUIMusicPlayer.State;
 /// <summary>规范队列与当前遍历顺序的唯一所有者。修改只通过队列操作，在 UI 线程发布。</summary>
 public sealed class PlaybackQueueState : ObservableObject
 {
-    private readonly record struct Entry(long Id, Music Music);
+    private readonly record struct Entry(long Id, Music Music, int MusicId)
+    {
+        public Entry(long id, Music music) : this(id, music, music.Id) { }
+    }
     private List<Entry> _entries = [];
     private List<Entry> _order = [];
     private long _nextId;
@@ -31,11 +34,14 @@ public sealed class PlaybackQueueState : ObservableObject
     public bool IsReordering => _reorderPlaying is not null;
     /// <summary>Published after a complete order mutation, once per bulk operation.</summary>
     public long Version { get; private set; }
+    internal long PersistenceVersion { get; private set; }
 
-    private void CommitOrderChange()
+    private void CommitOrderChange(bool persisted = true)
     {
         Version++;
+        if (persisted) PersistenceVersion++;
         OnPropertyChanged(nameof(Version));
+        if (persisted) OnPropertyChanged(nameof(PersistenceVersion));
     }
     public PlaybackQueueState()
     {
@@ -61,7 +67,7 @@ public sealed class PlaybackQueueState : ObservableObject
     // Snapshots are cold save-path allocations; playback navigation only scans the existing entry array.
     public long[] CaptureEntryIds() => _entries.Select(e => e.Id).ToArray();
     public long[] CaptureOrderIds() => _order.Select(e => e.Id).ToArray();
-    public int[] CaptureMusicIds() => _entries.Select(e => e.Music.Id).ToArray();
+    public int[] CaptureMusicIds() => _entries.Select(e => e.MusicId).ToArray();
     /// <summary>保存每个出现项的精确版本意图。</summary>
     public int[] CaptureRequestedVersions() => _entries.Select(e => _requestedVersions.GetValueOrDefault(e.Id)).ToArray();
     /// <summary>保存来源范围。</summary>
@@ -78,6 +84,7 @@ public sealed class PlaybackQueueState : ObservableObject
     public void SetRequestedVersion(long entryId, int versionId)
     {
         if (entryId <= 0 || !_entries.Exists(entry => entry.Id == entryId)) return;
+        if (RequestedVersion(entryId) == Math.Max(0, versionId)) return;
         if (versionId > 0) _requestedVersions[entryId] = versionId;
         else _requestedVersions.Remove(entryId);
         CommitOrderChange();
@@ -85,25 +92,47 @@ public sealed class PlaybackQueueState : ObservableObject
     /// <summary>为来源页面建立的队列保存范围，文件夹可固定全部文件。</summary>
     public void ConfigureSource(int sourceId, bool exactFiles = false)
     {
+        bool changed = false;
         foreach (var entry in _entries)
         {
-            _sourceScopes[entry.Id] = sourceId;
-            if (exactFiles) _requestedVersions[entry.Id] = entry.Music.Id;
+            if (SourceScope(entry.Id) != sourceId)
+            {
+                _sourceScopes[entry.Id] = sourceId;
+                changed = true;
+            }
+            if (exactFiles && RequestedVersion(entry.Id) != entry.MusicId)
+            {
+                _requestedVersions[entry.Id] = entry.MusicId;
+                changed = true;
+            }
         }
-        CommitOrderChange();
+        if (changed) CommitOrderChange();
     }
     /// <summary>配置歌单出现项的固定版本，保留重复位置。</summary>
     public void ConfigurePlaylist(int[] playlistEntries, int[] requestedVersions, int sourceScope)
     {
         if (playlistEntries.Length != _entries.Count || requestedVersions.Length != _entries.Count) return;
+        bool changed = false;
         for (int i = 0; i < _entries.Count; i++)
         {
             long id = _entries[i].Id;
-            _playlistEntries[id] = playlistEntries[i];
-            _sourceScopes[id] = sourceScope;
-            if (requestedVersions[i] > 0) _requestedVersions[id] = requestedVersions[i];
+            if (PlaylistEntry(id) != playlistEntries[i])
+            {
+                _playlistEntries[id] = playlistEntries[i];
+                changed = true;
+            }
+            if (SourceScope(id) != sourceScope)
+            {
+                _sourceScopes[id] = sourceScope;
+                changed = true;
+            }
+            if (requestedVersions[i] > 0 && RequestedVersion(id) != requestedVersions[i])
+            {
+                _requestedVersions[id] = requestedVersions[i];
+                changed = true;
+            }
         }
-        CommitOrderChange();
+        if (changed) CommitOrderChange();
     }
     public void RestoreEntries(long[]? ids, long[]? order, int[]? musicIds, long currentId,
         int[]? requestedVersions = null, int[]? sourceScopes = null, bool legacyExact = false, int[]? playlistEntries = null,
@@ -133,7 +162,7 @@ public sealed class PlaybackQueueState : ObservableObject
         _currentEntryId = seen.Contains(currentId) ? currentId : 0;
         if (Mode == PlayMode.RandomLoop && !restoreRandomOrder)
         {
-            RebuildOrder();
+            RebuildOrder(entriesChanged: true);
             return;
         }
         _order = Mode == PlayMode.RandomLoop ? order.Select(id => byId[id]).ToList() : new(_entries);
@@ -269,7 +298,9 @@ public sealed class PlaybackQueueState : ObservableObject
     /// <summary>库刷新按条目批量替换引用，保留顺序和游标；避免每首更新都重建整条队列。</summary>
     public void ReconcileLibrary(IReadOnlyDictionary<int, Music> songs, Music? current, Func<int, int, Music?>? findDisplayVersion = null)
     {
-        var updated = new Dictionary<long, Entry>(_entries.Count);
+        Dictionary<long, Entry?>? changes = null;
+        bool persisted = false;
+        bool referencesChanged = false;
         int written = 0;
         for (int i = 0; i < _entries.Count; i++)
         {
@@ -279,23 +310,49 @@ public sealed class PlaybackQueueState : ObservableObject
             var music = currentFile || entry.Music.Id == 0 ? entry.Music : refreshed;
             if ((refreshed is null || refreshed.IsMissing) && entry.Music.SongId > 0 && RequestedVersion(entry.Id) == 0)
                 music = findDisplayVersion?.Invoke(refreshed?.SongId ?? entry.Music.SongId, SourceScope(entry.Id)) ?? music;
-            if (music is null) continue;
-            entry = entry with { Music = music };
+            if (music is null)
+            {
+                (changes ??= []).Add(entry.Id, null);
+                persisted = true;
+                referencesChanged = true;
+                continue;
+            }
+            if (!ReferenceEquals(entry.Music, music) || entry.MusicId != music.Id)
+            {
+                persisted |= entry.MusicId != music.Id;
+                referencesChanged |= !ReferenceEquals(entry.Music, music);
+                entry = new(entry.Id, music);
+                (changes ??= []).Add(entry.Id, entry);
+            }
             _entries[written++] = entry;
-            updated.Add(entry.Id, entry);
+        }
+        if (changes is null)
+        {
+            // A file's availability can change in place. Playback observers still need to recheck it.
+            CommitOrderChange(persisted: false);
+            return;
         }
         bool removed = written != _entries.Count;
         _entries.RemoveRange(written, _entries.Count - written);
         if (removed) PruneEntryOptions();
         written = 0;
         for (int i = 0; i < _order.Count; i++)
-            if (updated.TryGetValue(_order[i].Id, out var entry)) _order[written++] = entry;
+        {
+            var entry = _order[i];
+            if (!changes.TryGetValue(entry.Id, out var replacement)) _order[written++] = entry;
+            else if (replacement is { } retained) _order[written++] = retained;
+        }
         _order.RemoveRange(written, _order.Count - written);
+        if (!referencesChanged)
+        {
+            CommitOrderChange(persisted);
+            return;
+        }
         Sequential.CollectionChanged -= SequentialChanged;
         Sequential = new(_entries.Select(entry => entry.Music));
         Sequential.CollectionChanged += SequentialChanged;
         OnPropertyChanged(nameof(Sequential));
-        PublishOrder();
+        PublishOrder(persisted);
     }
     private void SequentialChanged(object? sender, NotifyCollectionChangedEventArgs e)
     {
@@ -325,13 +382,13 @@ public sealed class PlaybackQueueState : ObservableObject
             CommitOrderChange();
         }
     }
-    private void PublishOrder()
+    private void PublishOrder(bool persisted = true)
     {
         var previous = Playing;
         Playing = Mode == PlayMode.RandomLoop ? new(_order.Select(entry => entry.Music)) : Sequential;
         if (!ReferenceEquals(previous, Playing)) EndReorder();
         OnPropertyChanged(nameof(Playing));
-        CommitOrderChange();
+        CommitOrderChange(persisted);
     }
 
     private void PruneEntryOptions()
@@ -361,6 +418,7 @@ public sealed class PlaybackQueueState : ObservableObject
         int[]? playlistEntries = null, int[]? requestedVersions = null)
     {
         if (ReferenceEquals(Sequential, songs)) return;
+        bool entriesChanged = _entries.Count != 0 || songs?.Count > 0;
         Sequential.CollectionChanged -= SequentialChanged;
         Sequential = songs ?? [];
         Sequential.CollectionChanged += SequentialChanged;
@@ -380,11 +438,12 @@ public sealed class PlaybackQueueState : ObservableObject
         }
         _currentEntryId = 0;
         OnPropertyChanged(nameof(Sequential));
-        RebuildOrder();
+        RebuildOrder(entriesChanged);
     }
 
-    private void RebuildOrder()
+    private void RebuildOrder(bool entriesChanged = false)
     {
+        var oldOrder = _order;
         _order = new(_entries);
         if (Mode == PlayMode.RandomLoop)
             for (int i = _order.Count - 1; i > 0; i--)
@@ -392,7 +451,10 @@ public sealed class PlaybackQueueState : ObservableObject
                 int j = Random.Shared.Next(i + 1);
                 (_order[i], _order[j]) = (_order[j], _order[i]);
             }
-        PublishOrder();
+        bool persisted = entriesChanged || oldOrder.Count != _order.Count;
+        for (int i = 0; !persisted && i < _order.Count; i++)
+            persisted = oldOrder[i].Id != _order[i].Id;
+        PublishOrder(persisted);
     }
 
     /// <summary>优先对象身份；库外 Id=0 必须比较路径，不能把任意外部文件视为同一曲。</summary>

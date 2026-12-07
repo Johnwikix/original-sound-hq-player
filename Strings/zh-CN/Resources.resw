@@ -2746,11 +2746,13 @@ SHA-256：{5}
   <data name="LocateCurrentTrackButton.[using:Microsoft.UI.Xaml.Controls]ToolTipService.ToolTip" xml:space="preserve"><value>定位当前播放歌曲</value></data>
   <data name="AnalysisTitle" xml:space="preserve"><value>后台音乐分析</value></data>
   <data name="AnalysisDescription" xml:space="preserve"><value>分析音乐的音色、节奏等特征，帮助发现风格相近的歌曲，改善首页推荐。</value></data>
+  <data name="AnalysisRetryFailed" xml:space="preserve"><value>重试失败项</value></data>
   <data name="AnalysisProgress" xml:space="preserve"><value>已完成 {0} / 已发现 {1} · 排队 {2} · 失败 {3}</value></data>
   <data name="AnalysisIdle" xml:space="preserve"><value>等待新增曲目</value></data>
   <data name="AnalysisDisabled" xml:space="preserve"><value>分析已关闭</value></data>
   <data name="AnalysisScanning" xml:space="preserve"><value>正在检查可分析文件</value></data>
   <data name="AnalysisRunning" xml:space="preserve"><value>正在分析</value></data>
+  <data name="AnalysisRetrying" xml:space="preserve"><value>正在重试失败项</value></data>
   <data name="AnalysisError" xml:space="preserve"><value>分析中断，稍后重试</value></data>
   <data name="HomeReasonAudio" xml:space="preserve"><value>音乐风格相似</value></data>
   <data name="HomeReasonCommunity" xml:space="preserve"><value>Last.fm 相似推荐</value></data>
@@ -3585,6 +3587,8 @@ SHA-256：{5}
   <data name="FavoriteM3u8Writing" xml:space="preserve"><value>正在写入 M3U8…</value></data>
   <data name="FavoriteM3u8ImportResultCounts" xml:space="preserve"><value>新增 {0} 首 · 已在最爱 {1} 首 · 跳过 {2} 项 · 合并重复 {3} 项</value></data>
   <data name="FavoriteM3u8Changed" xml:space="preserve"><value>部分歌曲在预览后已变化。重新导入可查看当前结果。</value></data>
+  <data name="FavoriteM3u8ReviewVersionChanged" xml:space="preserve"><value>歌曲或文件版本在预览后有变化。</value></data>
+  <data name="FavoriteM3u8ReviewFavoriteChanged" xml:space="preserve"><value>收藏状态或歌曲记录在预览后有变化。</value></data>
   <data name="FavoriteM3u8ImportDone" xml:space="preserve"><value>最爱导入完成</value></data>
   <data name="FavoriteM3u8ExportDone" xml:space="preserve"><value>最爱导出完成</value></data>
   <data name="FavoriteM3u8ExportNotificationBody" xml:space="preserve"><value>已将 {1} 首最爱保存到 {0}。</value></data>

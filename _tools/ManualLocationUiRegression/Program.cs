@@ -50,11 +50,23 @@ internal sealed partial class RegressionApp : Application, IXamlMetadataProvider
     public IXamlType GetXamlType(Type type) => _local.GetXamlType(type) ?? _native.GetXamlType(type);
     public IXamlType GetXamlType(string name) => _local.GetXamlType(name) ?? _native.GetXamlType(name);
     public XmlnsDefinition[] GetXmlnsDefinitions() => [];
-    protected override void OnLaunched(LaunchActivatedEventArgs args)
+    protected override async void OnLaunched(LaunchActivatedEventArgs args)
     {
         Resources.MergedDictionaries.Add(new XamlControlsResources());
         Resources.MergedDictionaries.Add(new ResourceDictionary { Source = new Uri("ms-appx:///Style/FloatingCommandStyle.xaml") });
         UnhandledException += (_, error) => File.WriteAllText(Path.Combine(Program.Output, "unhandled.txt"), error.Exception.ToString());
+        if (Environment.GetCommandLineArgs().Contains("--library-header"))
+        {
+            string result = Path.Combine(Program.Output, "library-header.txt");
+            try { await LibraryHeaderChecks.RunAsync(result); }
+            catch (Exception error)
+            {
+                File.AppendAllText(result, "FAIL " + error + Environment.NewLine);
+                Environment.ExitCode = 1;
+            }
+            finally { Exit(); }
+            return;
+        }
         new TestWindow().ShowInBackground();
     }
 }
@@ -131,6 +143,12 @@ internal sealed partial class TestWindow : Window
             _songPage = ActiveTab as SongListPage;
             Check(_songPage is not null, "initial browser defaults to the actual songs page");
             Check(Selector.SelectedItem?.Tag?.ToString() == "song", "selector visually selects initial string tag");
+            if (Environment.GetEnvironmentVariable("FAVORITE_ORDER_CHECK") == "1")
+            {
+                await CheckFavoriteOrderDropAsync();
+                DispatcherQueue.TryEnqueue(Close);
+                return;
+            }
             if (Environment.GetEnvironmentVariable("LIBRARY_PRESENTER_CHECK") == "1")
             {
                 await CheckTabPresenter();

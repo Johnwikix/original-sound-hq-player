@@ -63,8 +63,8 @@ public sealed class PlaybackStatePersistence(MusicDatabaseService db, AppViewMod
         };
 
         var queueCheckpoint = _lastCaptured is null
-            ? db.GetRestoredQueueCheckpoint(queue.Version)
-            : _queueVersion == queue.Version ? _lastCaptured : null;
+            ? db.GetRestoredQueueCheckpoint(queue.PersistenceVersion)
+            : _queueVersion == queue.PersistenceVersion ? _lastCaptured : null;
         if (queueCheckpoint is not null)
         {
             snapshot.QueueCheckpointId = queueCheckpoint.QueueCheckpointId;
@@ -82,13 +82,13 @@ public sealed class PlaybackStatePersistence(MusicDatabaseService db, AppViewMod
         }
         if (entryId > 0)
         {
-            if (_lastCaptured is not null && _queueVersion == queue.Version && entryId == _lastRawQueueEntryId)
+            if (_lastCaptured is not null && _queueVersion == queue.PersistenceVersion && entryId == _lastRawQueueEntryId)
                 snapshot.CurrentQueueEntryId = _lastCaptured.CurrentQueueEntryId;
             else if (snapshot.QueueEntryIds is { } ids && Array.IndexOf(ids, entryId) >= 0)
                 snapshot.CurrentQueueEntryId = entryId;
         }
         _lastRawQueueEntryId = entryId;
-        _queueVersion = queue.Version;
+        _queueVersion = queue.PersistenceVersion;
 
         CaptureWindow(window, last, snapshot);
         _lastCaptured = snapshot;

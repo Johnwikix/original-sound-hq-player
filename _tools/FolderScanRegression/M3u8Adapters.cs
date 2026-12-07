@@ -30,9 +30,16 @@ namespace WinUIMusicPlayer.Services
         private readonly SemaphoreSlim _libraryPublishGate = new(1, 1);
         public event Action? RemoteSyncDataChanged;
         public ViewModel.AppViewModel PlaylistPublication => AppViewModel;
+        public WebDav.RemoteAudioCache PlaylistAudioCache => _playlistAudioCache;
         public void EnablePlaylistPublication() => AppViewModel = new();
         private void PublishRecommendationPreferencesChanged() { }
         private static void LocalizeUnknownTags(List<Music> songs) { }
+    }
+
+    internal sealed class LibraryQueries
+    {
+        public Music? FindById(int id) => throw new NotSupportedException();
+        public Music? FindDisplayVersion(int id) => throw new NotSupportedException();
     }
 
     internal enum RemoteSyncPlaylistAddPermission { Unverified, UserApproved, Attempted, Confirmed, Denied }

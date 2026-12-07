@@ -2747,11 +2747,13 @@ SHA-256: {5}
   <data name="LocateCurrentTrackButton.[using:Microsoft.UI.Xaml.Controls]ToolTipService.ToolTip" xml:space="preserve"><value>Çalan parçayı bul</value></data>
   <data name="AnalysisTitle" xml:space="preserve"><value>Arka planda müzik analizi</value></data>
   <data name="AnalysisDescription" xml:space="preserve"><value>Benzer tarzdaki şarkıları keşfetmek ve ana sayfa önerilerini iyileştirmek için tını, ritim ve diğer müzik özelliklerini analiz eder.</value></data>
+  <data name="AnalysisRetryFailed" xml:space="preserve"><value>Başarısız öğeleri yeniden dene</value></data>
   <data name="AnalysisProgress" xml:space="preserve"><value>Tamamlanan {0} / bulunan {1} · sırada {2} · başarısız {3}</value></data>
   <data name="AnalysisIdle" xml:space="preserve"><value>Yeni müzik bekleniyor</value></data>
   <data name="AnalysisDisabled" xml:space="preserve"><value>Analiz kapalı</value></data>
   <data name="AnalysisScanning" xml:space="preserve"><value>Uygun dosyalar denetleniyor</value></data>
   <data name="AnalysisRunning" xml:space="preserve"><value>Analiz ediliyor</value></data>
+  <data name="AnalysisRetrying" xml:space="preserve"><value>Başarısız öğeler yeniden deneniyor</value></data>
   <data name="AnalysisError" xml:space="preserve"><value>Analiz kesildi; yeniden denenecek</value></data>
   <data name="HomeReasonAudio" xml:space="preserve"><value>Benzer müzik tarzı</value></data>
   <data name="HomeReasonCommunity" xml:space="preserve"><value>Last.fm benzer önerileri</value></data>
@@ -3586,6 +3588,8 @@ Sunucu: {1}</value>
   <data name="FavoriteM3u8Writing" xml:space="preserve"><value>M3U8 yazılıyor…</value></data>
   <data name="FavoriteM3u8ImportResultCounts" xml:space="preserve"><value>Eklenen: {0} · Zaten favorilerde: {1} · Atlanan: {2} · Birleştirilen tekrar: {3}</value></data>
   <data name="FavoriteM3u8Changed" xml:space="preserve"><value>Önizlemeden sonra bazı şarkılar değişti. Güncel sonuçları görmek için yeniden içe aktarın.</value></data>
+  <data name="FavoriteM3u8ReviewVersionChanged" xml:space="preserve"><value>Önizlemeden sonra şarkı veya dosya sürümü değişti.</value></data>
+  <data name="FavoriteM3u8ReviewFavoriteChanged" xml:space="preserve"><value>Önizlemeden sonra favori durumu veya şarkı kaydı değişti.</value></data>
   <data name="FavoriteM3u8ImportDone" xml:space="preserve"><value>Favoriler içe aktarıldı</value></data>
   <data name="FavoriteM3u8ExportDone" xml:space="preserve"><value>Favoriler dışa aktarıldı</value></data>
   <data name="FavoriteM3u8ExportNotificationBody" xml:space="preserve"><value>{1} favori {0} dosyasına kaydedildi.</value></data>

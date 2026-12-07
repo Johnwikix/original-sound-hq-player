@@ -83,6 +83,7 @@ namespace WinUIMusicPlayer.View
 
         private void DetachViewHandlers()
         {
+            ViewModel.AppViewModel.EndPlayListReorder();
             CancelDetailHeaderWait();
             _coverAnimation.Cancel();
             DetailView.ViewModel.IsClosingForTransition = false;
@@ -387,8 +388,14 @@ namespace WinUIMusicPlayer.View
             }
         }
 
+        private void PlayListGridView_DragItemsStarting(object sender, DragItemsStartingEventArgs args)
+        {
+            if (ViewModel.CanReorderPlayLists) ViewModel.AppViewModel.BeginPlayListReorder();
+        }
+
         private async void PlayListGridView_DragItemsCompleted(ListViewBase sender, DragItemsCompletedEventArgs args)
         {
+            ViewModel.AppViewModel.EndPlayListReorder();
             if (!ViewModel.IsEditMode) return;
             try
             {

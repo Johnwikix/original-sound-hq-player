@@ -43,7 +43,7 @@ public partial class MusicDatabaseService
         CancellationToken token = default)
     {
         token.ThrowIfCancellationRequested();
-        if (preview.Candidates.Count == 0) return new(0, 0, 0);
+        if (preview.Candidates.Count == 0) return new(0, 0, Array.Empty<FavoriteM3u8Rejection>());
         await WhenInitialized.WaitAsync(token).ConfigureAwait(false);
 
         long editVersion;

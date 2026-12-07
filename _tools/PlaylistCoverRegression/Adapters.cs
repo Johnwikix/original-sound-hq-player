@@ -29,6 +29,11 @@ namespace WinUIMusicPlayer.Model
         public string Path { get; set; } = "";
         public bool? TitleFromFileName { get; set; }
         public int EncodingKind { get; set; }
+        public string CuePath { get; set; } = "";
+        public int CueTrackNo { get; set; }
+        public long StartSample { get; set; }
+        public long EndSample { get; set; }
+        public TimeSpan Duration { get; set; }
         public int SampleRate { get; set; }
         public int Channel { get; set; }
         public int BitRate { get; set; }
@@ -42,6 +47,14 @@ namespace WinUIMusicPlayer.Model
     }
     public static class AppData { public static Type? CurrentPage { get; set; } }
 }
+namespace WinUIMusicPlayer.Services
+{
+    internal static class MusicCommands
+    {
+        public static System.Windows.Input.ICommand PlayPlaylistEntryCommand => throw new NotSupportedException();
+    }
+}
+
 namespace WinUIMusicPlayer.ViewModel
 {
     public sealed class AppViewModel
@@ -122,6 +135,7 @@ namespace WinUIMusicPlayer.View
         private void SelectAllPlayListsButton_Click(object sender, RoutedEventArgs e) { }
         private void DeleteSelectedPlayListsButton_Click(object sender, RoutedEventArgs e) { }
         private void PlayListGridView_DragItemsCompleted(ListViewBase sender, DragItemsCompletedEventArgs args) { }
+        private void PlayListGridView_DragItemsStarting(object sender, DragItemsStartingEventArgs args) { }
         private void AddPlayList_Click(object sender, RoutedEventArgs e) { }
         private void PlayListGridView_ItemClick(object sender, ItemClickEventArgs e) { }
         private void PlayListGridView_RightTapped(object sender, RightTappedRoutedEventArgs e) { }

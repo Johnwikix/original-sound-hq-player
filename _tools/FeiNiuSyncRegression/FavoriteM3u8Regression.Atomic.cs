@@ -57,8 +57,9 @@ internal static partial class FavoriteM3u8Regression
             var addedAfterPreview = await AddSongAsync(db, WriteWave(Path.Combine(media, "not-reviewed.wav")), "Absent from review");
             WriteM3u8(root, "atomic", [addedAfterPreview.Path]);
             var staleResult = await ApplyAsync(db, preview);
-            Check(staleResult.Changed > 0 && !(await db.GetAsync<SongRecord>(second.SongId)).IsFavorite,
-                "apply revalidates preview locators and cannot favorite a row whose prior path changed");
+            Check(staleResult.Rejected is [{ Title: "two.wav", Reason: FavoriteM3u8RejectionReason.Unmatched } missing] &&
+                missing.Path == second.Path && !(await db.GetAsync<SongRecord>(second.SongId)).IsFavorite,
+                "apply reports the originally reviewed title and path of a locator that disappeared");
             Check(!(await db.GetAsync<SongRecord>(addedAfterPreview.SongId)).IsFavorite,
                 "editing the source file after review does not add an unreviewed locator");
             WriteM3u8(root, "atomic", [first.Path, alternate.Path, already.Path, second.Path]);
@@ -88,9 +89,23 @@ internal static partial class FavoriteM3u8Regression
             var readBeforeRemoval = await PreviewAsync(db, path);
             await store.SaveLocalAsync(new(first.Id, new(first.Title, first.Author, "", 0), false, 0), ApiKey, AccountName);
             var lateRemoval = await ApplyAsync(db, readBeforeRemoval);
-            Check(lateRemoval.Changed > 0 && !(await db.GetAsync<SongRecord>(first.SongId)).IsFavorite &&
+            Check(lateRemoval.Rejected is [{ Reason: FavoriteM3u8RejectionReason.FavoriteChanged } removed] &&
+                removed.Path == first.Path && !(await db.GetAsync<SongRecord>(first.SongId)).IsFavorite &&
                 await store.PeekAsync(ApiKey, AccountName) is { Loved: false },
                 "a favorite removed manually after preview stays removed and retains its pending Last.fm change");
+
+            string ambiguity = Path.Combine(media, "new-ambiguity.wav");
+            string revision = Path.Combine(media, "changed-version.wav");
+            var original = await AddSongAsync(db, ambiguity, "Initially unique");
+            var edited = await AddSongAsync(db, revision, "Unchanged path");
+            var rechecked = await PreviewAsync(db, WriteM3u8(root, "recheck", [ambiguity, revision]));
+            await AddSongAsync(db, ambiguity, "Competing match");
+            await db.ExecuteAsync("UPDATE Music SET MetadataRevision=MetadataRevision+1 WHERE Id=?", edited.Id);
+            var rejected = await ApplyAsync(db, rechecked);
+            Check(rejected.Added == 0 && rejected.Rejected.Select(issue => (issue.Path, issue.Reason)).SequenceEqual([
+                (ambiguity, FavoriteM3u8RejectionReason.Ambiguous), (revision, FavoriteM3u8RejectionReason.VersionChanged)]) &&
+                !(await db.GetAsync<SongRecord>(original.SongId)).IsFavorite,
+                "commit identifies new ambiguity and version changes with their respective reviewed paths");
 
             var safePreview = await FavoriteM3u8Transfer.PreviewExportAsync(db, CancellationToken.None);
             string destination = Path.Combine(root, "existing.m3u8");

@@ -373,7 +373,7 @@ public partial class MusicDatabaseService
     }
 
     private static void RestoreWholeVersions(SQLiteConnection db, int id) => db.Execute("""
-        UPDATE Music SET CueSheetId=NULL,CueTrackNo=0,CuePath='',CueSourceTitle='',StartSample=0,EndSample=0,
+        UPDATE Music SET CueSheetId=NULL,CueTrackNo=0,CuePath='',CueLocatorKey=NULL,CueSourceTitle='',StartSample=0,EndSample=0,
             CueMappingActive=0,CueReusedWhole=0,UpdateTime=0,MetadataRevision=MetadataRevision+1
         WHERE CueSheetId=? AND CueMappingActive=1 AND CueReusedWhole=1
         """, id);
@@ -536,13 +536,13 @@ public partial class MusicDatabaseService
                 track.CueReusedWhole = reuse || old.CueReusedWhole;
                 CueMetadataOverrides.Apply(db, track);
                 db.Execute("""
-                    UPDATE Music SET Title=?,TitleFromFileName=?,Author=?,Album=?,Duration=?,FolderPath=?,LastLevelFolderPath=?,Path=?,
+                    UPDATE Music SET Title=?,TitleFromFileName=?,Author=?,Album=?,Duration=?,FolderPath=?,LastLevelFolderPath=?,Path=?,LocalLocatorKey=?,
                         Extension=?,BitDepth=?,BitRate=?,SampleRate=?,Channel=?,TrackNumber=?,DiskNumber=?,Year=?,CreateTime=?,UpdateTime=?,
-                        CodecId=?,EncodingKind=?,CueSheetId=?,CuePath=?,CueTrackNo=?,CueSourceTitle=?,StartSample=?,EndSample=?,CueReusedWhole=?,
+                        CodecId=?,EncodingKind=?,CueSheetId=?,CuePath=?,CueLocatorKey=?,CueTrackNo=?,CueSourceTitle=?,StartSample=?,EndSample=?,CueReusedWhole=?,
                         CueMappingActive=1,IsDetached=0,IsMissing=0,IsCueContainer=0,MetadataRevision=MetadataRevision+1 WHERE Id=?
-                    """, track.Title, track.TitleFromFileName, track.Author, track.Album, track.Duration, track.FolderPath, track.LastLevelFolderPath, track.Path,
+                    """, track.Title, track.TitleFromFileName, track.Author, track.Album, track.Duration, track.FolderPath, track.LastLevelFolderPath, track.Path, track.LocalLocatorKey,
                     track.Extension, track.BitDepth, track.BitRate, track.SampleRate, track.Channel, track.TrackNumber, track.DiskNumber, track.Year,
-                    track.CreateTime, track.UpdateTime, track.CodecId, track.EncodingKind, track.CueSheetId, track.CuePath, track.CueTrackNo,
+                    track.CreateTime, track.UpdateTime, track.CodecId, track.EncodingKind, track.CueSheetId, track.CuePath, track.CueLocatorKey, track.CueTrackNo,
                     track.CueSourceTitle, track.StartSample, track.EndSample, track.CueReusedWhole, track.Id);
                 MusicMetadataStorage.Save(db, track.Id, AdditionalMusicMetadata.From(track));
                 if (old.IsMissing || old.IsDetached) added.Add(db.Get<Music>(track.Id));

@@ -15,6 +15,7 @@ internal static partial class FavoriteM3u8Regression
         var root = Directory.CreateDirectory(Path.Combine(parent, "favorite-m3u8-regression-" + Guid.NewGuid().ToString("N")));
         try
         {
+            await CheckLocatorMigrationAsync(NewDirectory(root.FullName, "v18"));
             await CheckMatchingAsync(NewDirectory(root.FullName, "matching"));
             await CheckTransferAsync(NewDirectory(root.FullName, "transfer"));
             await CheckExportRepresentativesAsync(NewDirectory(root.FullName, "representatives"));
@@ -319,6 +320,7 @@ internal static partial class FavoriteM3u8Regression
             await db.CreateTableAsync<PlayList>();
             await db.CreateTableAsync<PlayListMusic>();
             await RemoteSyncStore.InitializeAsync(db, upgrading);
+            await FavoriteLocatorSchema.InitializeAsync(db);
         }, _ => throw new InvalidOperationException("A new fixture must not contain a previous database."));
 
     private static async Task<Music> AddSongAsync(SQLiteAsyncConnection db, string path, string title, int favoriteOrder = 0,

@@ -528,7 +528,7 @@ public sealed class LibraryProjectionService(AppState state, LibraryQueries quer
             bool unavailable;
             if (relation.M3u8Path is { } importedPath)
             {
-                unavailable = PlaylistSummaryProjection.IsImportedTrackMissing(music);
+                unavailable = PlaylistSummaryProjection.IsImportedTrackMissing(music, relation);
                 bool matchesScope = music is null ? MusicPlaylistFile.MatchesScope(importedPath, scope) : LibraryQueries.MatchesSource(music, scope);
                 if (!matchesScope) continue;
                 if (unavailable)

@@ -171,6 +171,25 @@ public sealed partial class App : Application
         Check(db.ApplyCalls == 1 && notice.IsOpen && notice.Title == ToolUtils.GetString("FavoriteM3u8ImportDone"),
             "the mapped import applies once and the shell notice survives leaving the playing-detail layout");
 
+        string expectedCounts = string.Format(ToolUtils.GetString("FavoriteM3u8ImportResultCounts"), 2, 1, 2, 0);
+        Check(vm.HasNoticeDetails && notice.Severity == InfoBarSeverity.Warning && notice.Message.StartsWith(expectedCounts),
+            "the shell notice counts both preview issues and a rejected confirmation");
+
+        var details = vm.ShowResultDetailsAsync(dialogs);
+        await WaitUntil(() => Find<Button>(page, "CloseButton") is { IsLoaded: true });
+        string versionChanged = ToolUtils.GetString("FavoriteM3u8ReviewVersionChanged");
+        Check(versionChanged != "FavoriteM3u8ReviewVersionChanged" && dialogs.LastDetails is { Issues.Count: 2 } review &&
+            review.Issues[0].Path == "https://fixture.invalid/unverified" &&
+            review.Issues[1] is { Path: @"C:\music\new.flac" } rejected && rejected.Reason == versionChanged,
+            "result details contain both paths and the localized confirmation rejection reason");
+        notice.IsOpen = false;
+        await WaitUntil(() => !vm.IsNoticeOpen && !vm.HasNoticeDetails);
+        Check(dialogs.LastDetails?.Issues.Count == 2, "an already open details dialog owns its snapshot");
+        Invoke(Find<Button>(page, "CloseButton")!);
+        await details;
+        vm.IsNoticeOpen = true;
+        await WaitUntil(() => notice.IsOpen);
+        Check(!vm.HasNoticeDetails && !vm.CanShowDetails, "reopening the same result cannot restore released details");
         notice.IsOpen = false;
         await vm.RefreshMenuAsync();
         var exporting = vm.ExportAsync(dialogs);
@@ -309,6 +328,11 @@ public sealed partial class App : Application
         public Task<string?> PickExportFileAsync(CancellationToken token) => Task.FromResult<string?>(@"C:\fixture\output.m3u8");
         public Task<bool> ReviewAsync(FavoriteM3u8ReviewViewModel review, CancellationToken token) =>
             native.ReviewAsync(review, _ => Task.FromResult<string?>(@"E:\new"), token);
-        public Task ShowDetailsAsync(FavoriteM3u8ReviewViewModel review, CancellationToken token) => native.ShowDetailsAsync(review, token);
+        public FavoriteM3u8ReviewViewModel? LastDetails { get; private set; }
+        public Task ShowDetailsAsync(FavoriteM3u8ReviewViewModel review, CancellationToken token)
+        {
+            LastDetails = review;
+            return native.ShowDetailsAsync(review, token);
+        }
     }
 }

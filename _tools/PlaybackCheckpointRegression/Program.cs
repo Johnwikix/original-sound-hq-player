@@ -15,6 +15,13 @@ internal static partial class PlaybackCheckpointRegression
 
     private static async Task<int> Main(string[] args)
     {
+#if !LEGACY_PLAYBACK
+        if (args is ["--queue-reconcile", var benchRoot])
+        {
+            await CheckQueueReconcileAsync(benchRoot);
+            return 0;
+        }
+#endif
         if (args is ["--native", var player, var libraries, var nativeOutput, var nativeCase])
             return RunNative(player, libraries, nativeOutput, nativeCase);
         if (args is ["--child", var root, var nonce, var scenario])

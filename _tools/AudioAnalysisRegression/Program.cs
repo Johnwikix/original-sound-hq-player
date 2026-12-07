@@ -13,6 +13,7 @@ using WinUIMusicPlayer.ViewModel;
 if (args.Length > 0 && args[0] == "--taste-only") { await AudioTasteRegression.RunAsync(); return; }
 if (args.Length > 0 && args[0] == "--scale") { await ScaleRegression.RunAsync(); return; }
 if (args.Length > 0 && args[0] == "--cache-only") { await CacheLocationRegression.RunAsync(); return; }
+if (args is ["--retry"]) { await RetryRegression.RunAsync(); return; }
 int checks = 0;
 void Check(bool condition,string message) { if (!condition) throw new Exception(message); checks++; Console.WriteLine("PASS " + message); }
 async Task Wait(Func<bool> done,int milliseconds=15000)

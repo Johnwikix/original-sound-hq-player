@@ -110,6 +110,7 @@ internal static class SameNameChecks
         Check(api.Playlists.ContainsKey("staged-peer") && await database.ExecuteScalarAsync<bool>(
             "SELECT Detached FROM RemoteSyncPlaylistBinding WHERE LocalId=?", staged.Id),
             "unlinking a confirmed pair detaches locally and preserves the remote playlist");
+        await CheckImportedPlaylistsAsync(database, service, api);
         Console.WriteLine("PASS FeiNiu same-name playlists: precise names, ACL, ambiguity, immediate union and verified add-only fallback");
 
         async Task RejectDetachAsync(string remoteGuid, string accountKey, RemoteSyncFailure failure)
@@ -120,6 +121,62 @@ internal static class SameNameChecks
         }
 
         void Add(string guid, string title) => api.Playlists.Add(guid, new RemotePlaylistSnapshot(new(guid, title, true, true), []));
+    }
+
+    private static async Task CheckImportedPlaylistsAsync(SQLiteAsyncConnection db, RemoteSyncService service, RemoteFixture api)
+    {
+        var unique = await AddLocalAsync("M3U8 exact");
+        await db.InsertAsync(new PlayListMusic { PlayListId = unique.Id, MusicId = 14, SongId = 2, RequestedMusicId = 14, Order = 1 });
+        AddRemote("m3u8-exact", unique.Name);
+        var localDuplicate = await AddLocalAsync("M3U8 duplicate locally");
+        await db.InsertAsync(new PlayList { Name = localDuplicate.Name });
+        AddRemote("m3u8-manual-collision", localDuplicate.Name);
+        var remoteDuplicate = await AddLocalAsync("M3U8 duplicate remotely");
+        AddRemote("m3u8-cloud-1", remoteDuplicate.Name);
+        AddRemote("m3u8-cloud-2", remoteDuplicate.Name);
+        var readOnly = await AddLocalAsync("M3U8 denied");
+        AddRemote("m3u8-denied", readOnly.Name, editable: false, denied: true);
+        var unverifiable = await AddLocalAsync("M3U8 no write evidence");
+        AddRemote("m3u8-no-evidence", unverifiable.Name, editable: false);
+        var occupied = await AddLocalAsync("M3U8 occupied");
+        var incumbent = new PlayList { Name = "M3U8 different incumbent name" };
+        await db.InsertAsync(incumbent);
+        AddRemote("m3u8-occupied", occupied.Name);
+        await service.BindPlaylistAsync(1, incumbent.Id, "m3u8-occupied", incumbent.Name);
+        var alreadyBound = await AddLocalAsync("M3U8 already bound");
+        AddRemote("m3u8-existing-peer", alreadyBound.Name + " manual peer");
+        AddRemote("m3u8-replacement", alreadyBound.Name);
+        await service.BindPlaylistAsync(1, alreadyBound.Id, "m3u8-existing-peer", alreadyBound.Name + " manual peer");
+        await db.ExecuteAsync("UPDATE PlayList SET Name=? WHERE Id=?", alreadyBound.Name, alreadyBound.Id);
+
+        int creations = api.CreateCalls;
+        await service.SyncNowAsync(1);
+        Check(await GuidAsync(unique) is null && api.CreateCalls == creations,
+            "background sync does not pair or auto-create the M3U8 playlist");
+        int additions = api.UnverifiedWriteCalls;
+        var result = await service.SyncSameNamePlaylistsAsync(1);
+        Check(result.Paired == 1 && await GuidAsync(unique) == "m3u8-exact" &&
+            api.Playlists["m3u8-exact"].TrackGuids.Contains("arrived-later"),
+            "explicit same-name sync pairs the sole writable M3U8 match and reconciles its eligible fixed version");
+        foreach (var playlist in new[] { localDuplicate, remoteDuplicate, readOnly, unverifiable, occupied })
+            Check(await GuidAsync(playlist) is null, $"unsafe same-name match remains unbound: {playlist.Name}");
+        Check(await GuidAsync(alreadyBound) == "m3u8-existing-peer" && await GuidAsync(incumbent) == "m3u8-occupied" &&
+            api.UnverifiedWriteCalls == additions, "existing/occupied bindings survive and imported rows never probe write permission");
+        Check((await service.SyncSameNamePlaylistsAsync(1)).Paired == 0,
+            "explicit same-name M3U8 pairing is idempotent");
+
+        async Task<PlayList> AddLocalAsync(string name)
+        {
+            var playlist = new PlayList { Name = name, CreationOrigin = PlaylistCreationOrigin.M3u8 };
+            await db.InsertAsync(playlist);
+            return playlist;
+        }
+
+        Task<string?> GuidAsync(PlayList playlist) => db.ExecuteScalarAsync<string?>(
+            "SELECT RemoteGuid FROM RemoteSyncPlaylistBinding WHERE LocalId=? AND Detached=0", playlist.Id);
+
+        void AddRemote(string guid, string name, bool editable = true, bool denied = false) =>
+            api.Playlists.Add(guid, new(new(guid, name, editable, editable, WriteDenied: denied), []));
     }
 
     private static void Check(bool condition, string text)

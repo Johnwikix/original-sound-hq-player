@@ -39,7 +39,7 @@ internal sealed class PlaybackCheckpointCoordinator(
 
     private void OnQueueChanged(object? sender, PropertyChangedEventArgs args)
     {
-        if (args.PropertyName != nameof(PlaybackQueueState.Version) || _stopped ||
+        if (args.PropertyName is not (nameof(PlaybackQueueState.PersistenceVersion) or nameof(PlaybackQueueState.Mode)) || _stopped ||
             _checkpointQueued || _window is not { } window) return;
         // Queue operations may update multiple related properties in the same dispatcher turn.
         _checkpointQueued = window.DispatcherQueue.TryEnqueue(() =>

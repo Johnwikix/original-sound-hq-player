@@ -1,4 +1,5 @@
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
 using Microsoft.UI.Dispatching;
 using Microsoft.UI.Xaml.Media;
 using Microsoft.UI.Xaml;
@@ -42,7 +43,14 @@ namespace WinUIMusicPlayer.View
 
         private async void MusicListView_DragItemsCompleted(ListViewBase sender, DragItemsCompletedEventArgs args)
         {
-            await ViewModel.DragItems();
+            try { await ViewModel.DragItems(); }
+            catch (Exception ex)
+            {
+                App.GetLogger<FavouritePlayListPage>().LogError(ex, "保存最爱歌曲排序失败");
+                ViewModel.AppViewModel.InfoBarTitle = WinUIMusicPlayer.Utils.ToolUtils.GetString("Error");
+                ViewModel.AppViewModel.InfoBarMessage = ex.Message;
+                ViewModel.AppViewModel.InfoBarIsOpen = true;
+            }
         }
 
         private async void LocateCurrentTrackButton_Click(object sender, RoutedEventArgs e)

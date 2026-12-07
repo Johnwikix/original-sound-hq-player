@@ -200,6 +200,7 @@ namespace WinUIMusicPlayer.ViewModel
         public WinUIMusicPlayer.State.AppState State { get; }
         private readonly LibraryQueries _libraryQueries;
         private readonly LibraryProjectionService _projections;
+        private readonly PlaylistCollectionChanges _playlistCollectionChanges;
 
         public AppViewModel(MusicDatabaseService musicDatabaseService, SystemMediaControlsService systemMediaControlsService, ILogger<AppViewModel> logger, UsbDeviceService usbDeviceService, LicenseService licenseService, AppLifecycle lifecycle, WinUIMusicPlayer.State.AppState state, LibraryQueries libraryQueries, PlaybackProgressService playbackProgress, LibraryProjectionService projections)
         {
@@ -207,6 +208,7 @@ namespace WinUIMusicPlayer.ViewModel
             _libraryQueries = libraryQueries;
             _playbackProgress = playbackProgress;
             _projections = projections;
+            _playlistCollectionChanges = new(RefreshPlayListSummaries, UpdateMenuOptionsPlayList);
             State.Playback.PropertyChanged += OnPlaybackStateChanged;
             State.Presentation.PropertyChanged += OnPreferencesStateChanged;
             State.Preferences.PropertyChanged += OnPreferencesStateChanged;
@@ -400,6 +402,13 @@ namespace WinUIMusicPlayer.ViewModel
         /// <summary>获取同歌曲的文件版本索引，供播放时解析。</summary>
         internal IReadOnlyList<Music>? FindMultipleVersions(int songId) => _libraryQueries.GetMultipleVersions(songId);
         public IReadOnlyList<Music> FindVersions(int songId) => _libraryQueries.GetVersions(songId);
+        internal void ApplyManualFavoriteOrder(Music music, int order)
+        {
+            music.Order = order;
+            if (music.SongId > 0 && _libraryQueries.GetMultipleVersions(music.SongId) is { } versions)
+                foreach (var version in versions)
+                    if (!ReferenceEquals(version, music) && version.IsFavorite) version.Order = order;
+        }
         /// <summary>返回列表使用的稳定代表文件。</summary>
         public Music? FindDisplayVersion(int songId, int sourceId = -1) => _libraryQueries.FindDisplayVersion(songId, sourceId);
         public Music? FindFirstByAlbum(string? album) => _libraryQueries.FindFirstByAlbum(album);
@@ -441,10 +450,10 @@ namespace WinUIMusicPlayer.ViewModel
         }
 
         private void AllPlayList_CollectionChanged(object? sender, System.Collections.Specialized.NotifyCollectionChangedEventArgs e)
-        {
-            RefreshPlayListSummaries();
-            UpdateMenuOptionsPlayList();
-        }
+            => _playlistCollectionChanges.Changed(e);
+
+        internal void BeginPlayListReorder() => _playlistCollectionChanges.BeginReorder();
+        internal void EndPlayListReorder() => _playlistCollectionChanges.EndReorder();
 
         internal void RefreshPlayListSummaries()
             => PlaylistSummaryProjection.Refresh(AllPlayList, AppData.AllPlayListMusics, _libraryQueries);

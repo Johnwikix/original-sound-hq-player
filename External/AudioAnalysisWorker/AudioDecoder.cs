@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using System.Runtime.InteropServices;
+using System.Text;
 using FFmpeg.AutoGen;
 using AudioDecoding.Shared;
 using BassPlayerIpc.Shared;
@@ -204,7 +205,14 @@ public sealed unsafe class AudioDecoder : IDisposable
     }
     private static void Check(int code)
     {
-        if (code < 0) throw new InvalidDataException("FFmpeg error " + code);
+        if (code >= 0) return;
+        const int bufferSize = 256;
+        byte* buffer = stackalloc byte[bufferSize];
+        if (ffmpeg.av_strerror(code, buffer, bufferSize) < 0)
+            throw new InvalidDataException("FFmpeg error " + code);
+        int length = 0;
+        while (length < bufferSize && buffer[length] != 0) length++;
+        throw new InvalidDataException($"FFmpeg error {code}: {Encoding.ASCII.GetString(buffer, length)}");
     }
     /// <summary>在真实解码完成后释放所有原生上下文和回调根。</summary>
     public void Dispose()

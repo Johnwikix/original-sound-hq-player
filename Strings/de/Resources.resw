@@ -2747,11 +2747,13 @@ SHA-256: {5}
   <data name="LocateCurrentTrackButton.[using:Microsoft.UI.Xaml.Controls]ToolTipService.ToolTip" xml:space="preserve"><value>Aktuellen Titel finden</value></data>
   <data name="AnalysisTitle" xml:space="preserve"><value>Musikanalyse im Hintergrund</value></data>
   <data name="AnalysisDescription" xml:space="preserve"><value>Analysiert Klangfarbe, Rhythmus und weitere Merkmale, um stilistisch ähnliche Titel zu entdecken und Empfehlungen auf der Startseite zu verbessern.</value></data>
+  <data name="AnalysisRetryFailed" xml:space="preserve"><value>Fehlgeschlagene Analyse wiederholen</value></data>
   <data name="AnalysisProgress" xml:space="preserve"><value>Fertig {0} / gefunden {1} · wartend {2} · Fehler {3}</value></data>
   <data name="AnalysisIdle" xml:space="preserve"><value>Warten auf neue Musik</value></data>
   <data name="AnalysisDisabled" xml:space="preserve"><value>Analyse deaktiviert</value></data>
   <data name="AnalysisScanning" xml:space="preserve"><value>Geeignete Dateien werden geprüft</value></data>
   <data name="AnalysisRunning" xml:space="preserve"><value>Analyse läuft</value></data>
+  <data name="AnalysisRetrying" xml:space="preserve"><value>Fehlgeschlagene Analyse wird wiederholt</value></data>
   <data name="AnalysisError" xml:space="preserve"><value>Analyse unterbrochen; neuer Versuch folgt</value></data>
   <data name="HomeReasonAudio" xml:space="preserve"><value>Ähnlicher Musikstil</value></data>
   <data name="HomeReasonCommunity" xml:space="preserve"><value>Ähnlich auf Last.fm</value></data>
@@ -3586,6 +3588,8 @@ Server: {1}</value>
   <data name="FavoriteM3u8Writing" xml:space="preserve"><value>M3U8 wird geschrieben…</value></data>
   <data name="FavoriteM3u8ImportResultCounts" xml:space="preserve"><value>{0} hinzugefügt · {1} bereits in Favoriten · {2} übersprungen · {3} Duplikate zusammengeführt</value></data>
   <data name="FavoriteM3u8Changed" xml:space="preserve"><value>Einige Titel haben sich seit der Vorschau geändert. Importiere die Datei erneut, um den aktuellen Stand zu sehen.</value></data>
+  <data name="FavoriteM3u8ReviewVersionChanged" xml:space="preserve"><value>Der Titel oder die Dateiversion wurde nach der Vorschau geändert.</value></data>
+  <data name="FavoriteM3u8ReviewFavoriteChanged" xml:space="preserve"><value>Der Favoritenstatus oder der Titeleintrag wurde nach der Vorschau geändert.</value></data>
   <data name="FavoriteM3u8ImportDone" xml:space="preserve"><value>Favoriten importiert</value></data>
   <data name="FavoriteM3u8ExportDone" xml:space="preserve"><value>Favoriten exportiert</value></data>
   <data name="FavoriteM3u8ExportNotificationBody" xml:space="preserve"><value>{1} Favoriten wurden in {0} gespeichert.</value></data>

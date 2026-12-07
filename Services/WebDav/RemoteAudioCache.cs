@@ -20,6 +20,7 @@ public sealed class RemoteAudioCache
     private readonly HashSet<string> _deleteOnRelease = new(StringComparer.OrdinalIgnoreCase);
     private readonly HashSet<string> _initialized = new(StringComparer.OrdinalIgnoreCase);
     private int _generation;
+    private int _contentsRevision;
     private string _directory = "";
     private long _limit = 10L * 1024 * 1024 * 1024;
     private volatile bool _enabled;
@@ -30,15 +31,22 @@ public sealed class RemoteAudioCache
     internal static string GetKey(string resource, WebDavEntry entry) =>
         Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(resource + "\n" + entry.ETag + "\n" + entry.Modified + "\n" + entry.Length)));
 
-    public bool HasCompleteFile(string resource, WebDavEntry entry)
+    internal readonly record struct CompleteFileAvailability(int Revision, bool Exists);
+
+    // File additions and eviction invalidate availability observations without retiring existing read leases.
+    internal int ContentsRevision => Volatile.Read(ref _contentsRevision);
+
+    public bool HasCompleteFile(string resource, WebDavEntry entry) => ReadCompleteFileAvailability(resource, entry).Exists;
+
+    internal CompleteFileAvailability ReadCompleteFileAvailability(string resource, WebDavEntry entry)
     {
         lock (_gate)
         {
-            if (_directory.Length == 0 || entry.Length <= 0) return false;
+            if (_directory.Length == 0 || entry.Length <= 0) return new(_contentsRevision, false);
             string path = Path.Combine(_directory, GetKey(resource, entry) + ".audio");
-            try { return !_deleteOnRelease.Contains(path) && new FileInfo(path) is { Exists: true } file && file.Length == entry.Length; }
-            catch (IOException) { return false; }
-            catch (UnauthorizedAccessException) { return false; }
+            try { return new(_contentsRevision, !_deleteOnRelease.Contains(path) && new FileInfo(path) is { Exists: true } file && file.Length == entry.Length); }
+            catch (IOException) { return new(_contentsRevision, false); }
+            catch (UnauthorizedAccessException) { return new(_contentsRevision, false); }
         }
     }
 
@@ -59,7 +67,11 @@ public sealed class RemoteAudioCache
         lock (_gate)
         {
             string directory = WebDavCachePaths.Audio(parent);
-            if (!string.Equals(directory, _directory, StringComparison.OrdinalIgnoreCase)) _generation++;
+            if (!string.Equals(directory, _directory, StringComparison.OrdinalIgnoreCase))
+            {
+                _generation++;
+                Interlocked.Increment(ref _contentsRevision);
+            }
             _enabled = enabled;
             _directory = directory;
             _limit = Math.Max(0, limit);
@@ -136,6 +148,7 @@ public sealed class RemoteAudioCache
                     if (used + entry.Length <= _limit) break;
                     long length = file.Length;
                     file.Delete();
+                    Interlocked.Increment(ref _contentsRevision);
                     changed = true;
                     used -= length;
                 }
@@ -191,6 +204,7 @@ public sealed class RemoteAudioCache
             // 关闭文件与提交之间仍可能切换目录/清理，必须在同一锁内复查并发布。
             if (!CanCommit(complete, generation, length)) return false;
             File.Move(partial, complete, true);
+            Interlocked.Increment(ref _contentsRevision);
         }
         ContentsChanged?.Invoke();
         return true;
@@ -212,6 +226,7 @@ public sealed class RemoteAudioCache
         {
             if (!Directory.Exists(_directory)) return;
             _generation++;
+            Interlocked.Increment(ref _contentsRevision);
             foreach (string path in _active)
                 if (IsInCurrentDirectory(path)) _deleteOnRelease.Add(path);
             foreach (string path in Directory.EnumerateFiles(_directory, "*.audio"))

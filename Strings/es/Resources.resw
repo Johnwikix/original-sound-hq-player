@@ -2747,11 +2747,13 @@ SHA-256: {5}
   <data name="LocateCurrentTrackButton.[using:Microsoft.UI.Xaml.Controls]ToolTipService.ToolTip" xml:space="preserve"><value>Localizar pista actual</value></data>
   <data name="AnalysisTitle" xml:space="preserve"><value>Análisis musical en segundo plano</value></data>
   <data name="AnalysisDescription" xml:space="preserve"><value>Analiza el timbre, el ritmo y otras características para descubrir canciones de estilo similar y mejorar las recomendaciones de inicio.</value></data>
+  <data name="AnalysisRetryFailed" xml:space="preserve"><value>Reintentar elementos fallidos</value></data>
   <data name="AnalysisProgress" xml:space="preserve"><value>Completados {0} / encontrados {1} · en cola {2} · fallidos {3}</value></data>
   <data name="AnalysisIdle" xml:space="preserve"><value>Esperando nueva música</value></data>
   <data name="AnalysisDisabled" xml:space="preserve"><value>Análisis desactivado</value></data>
   <data name="AnalysisScanning" xml:space="preserve"><value>Comprobando archivos aptos</value></data>
   <data name="AnalysisRunning" xml:space="preserve"><value>Analizando</value></data>
+  <data name="AnalysisRetrying" xml:space="preserve"><value>Reintentando elementos fallidos</value></data>
   <data name="AnalysisError" xml:space="preserve"><value>Análisis interrumpido; se reintentará</value></data>
   <data name="HomeReasonAudio" xml:space="preserve"><value>Estilo musical similar</value></data>
   <data name="HomeReasonCommunity" xml:space="preserve"><value>Similar en Last.fm</value></data>
@@ -3586,6 +3588,8 @@ Servidor: {1}</value>
   <data name="FavoriteM3u8Writing" xml:space="preserve"><value>Escribiendo M3U8…</value></data>
   <data name="FavoriteM3u8ImportResultCounts" xml:space="preserve"><value>Añadidas: {0} · Ya en favoritos: {1} · Omitidas: {2} · Duplicadas combinadas: {3}</value></data>
   <data name="FavoriteM3u8Changed" xml:space="preserve"><value>Algunas canciones cambiaron tras la vista previa. Importa de nuevo para ver el resultado actual.</value></data>
+  <data name="FavoriteM3u8ReviewVersionChanged" xml:space="preserve"><value>La canción o la versión del archivo cambió después de la vista previa.</value></data>
+  <data name="FavoriteM3u8ReviewFavoriteChanged" xml:space="preserve"><value>El estado de favorito o el registro de la canción cambió después de la vista previa.</value></data>
   <data name="FavoriteM3u8ImportDone" xml:space="preserve"><value>Favoritos importados</value></data>
   <data name="FavoriteM3u8ExportDone" xml:space="preserve"><value>Favoritos exportados</value></data>
   <data name="FavoriteM3u8ExportNotificationBody" xml:space="preserve"><value>Se guardaron {1} favoritos en {0}.</value></data>

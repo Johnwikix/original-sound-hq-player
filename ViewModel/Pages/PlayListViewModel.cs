@@ -211,7 +211,8 @@ namespace WinUIMusicPlayer.ViewModel
         public Task PersistPlayListOrderAsync()
         {
             _playListOrderPersistRequested = true;
-            return _playListOrderPersistenceTask ??= PersistRequestedPlayListOrderAsync();
+            if (_playListOrderPersistenceTask is { IsCompleted: false } pending) return pending;
+            return _playListOrderPersistenceTask = _tasks.RunCommittedAsync(PersistRequestedPlayListOrderAsync);
         }
 
         private async Task PersistRequestedPlayListOrderAsync()
@@ -235,7 +236,6 @@ namespace WinUIMusicPlayer.ViewModel
             {
                 _playlistOperationGate.Release();
                 IsPlaylistOperationInProgress = false;
-                _playListOrderPersistenceTask = null;
             }
         }
 

@@ -120,19 +120,51 @@ public sealed class LastFmFavoriteStore(Func<SQLiteAsyncConnection> connection, 
 
     public async Task SaveOrderAsync(IReadOnlyList<LastFmFavoriteOrder> orders)
     {
+        if (orders.Count == 0) return;
         await InitializeAsync().ConfigureAwait(false);
         await connection().RunInTransactionAsync(tx =>
         {
-            bool grouped = tx.ExecuteScalar<int>("SELECT COUNT(*) FROM sqlite_master WHERE type='table' AND name='Song'") != 0;
-            foreach (var item in orders)
+            bool grouped = tx.ExecuteScalar<int>("SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type='table' AND name='Song')") != 0;
+            const int batchSize = 128;
+            for (int start = 0; start < orders.Count; start += batchSize)
             {
-                tx.Execute("UPDATE Music SET [Order] = ? WHERE Id = ? AND IsFavorite = 1", item.Order, item.MusicId);
+                int count = Math.Min(orders.Count - start, batchSize);
+                var args = new object[count * 3];
+                for (int i = 0; i < count; i++)
+                {
+                    var order = orders[start + i];
+                    args[i * 3] = order.MusicId;
+                    args[i * 3 + 1] = order.Order;
+                    args[i * 3 + 2] = i;
+                }
+                string input = "WITH Input(MusicId,NewOrder,Ordinal) AS (VALUES " +
+                    string.Join(',', Enumerable.Repeat("(?,?,?)", count)) + "), ";
                 if (grouped)
                 {
-                    int songId = tx.ExecuteScalar<int>("SELECT SongId FROM Music WHERE Id=?", item.MusicId);
-                    tx.Execute("UPDATE Song SET FavoriteOrder=?,Revision=Revision+1 WHERE Id=? AND IsFavorite=1", item.Order, songId);
-                    tx.Execute("UPDATE Music SET [Order]=? WHERE SongId=? AND IsFavorite=1", item.Order, songId);
+                    const string songOrders = """
+                        Ranked AS (
+                            SELECT m.SongId,i.NewOrder,ROW_NUMBER() OVER (PARTITION BY m.SongId ORDER BY i.Ordinal DESC) AS Rank
+                            FROM Input i JOIN Music m ON m.Id=i.MusicId JOIN Song s ON s.Id=m.SongId
+                            WHERE m.IsFavorite=1 AND s.IsFavorite=1
+                        ), Desired AS (SELECT SongId,NewOrder FROM Ranked WHERE Rank=1)
+                        """;
+                    tx.Execute(input + songOrders + """
+                        UPDATE Song SET FavoriteOrder=d.NewOrder,Revision=Revision+1
+                        FROM Desired d WHERE Song.Id=d.SongId AND Song.FavoriteOrder IS NOT d.NewOrder
+                        """, args);
+                    tx.Execute(input + songOrders + """
+                        UPDATE Music SET [Order]=d.NewOrder FROM Desired d
+                        WHERE Music.SongId=d.SongId AND Music.IsFavorite=1 AND Music.[Order] IS NOT d.NewOrder
+                        """, args);
                 }
+                string ungrouped = grouped ? " AND COALESCE(Music.SongId,0)<=0" : "";
+                tx.Execute(input + """
+                    Ranked AS (
+                        SELECT MusicId,NewOrder,ROW_NUMBER() OVER (PARTITION BY MusicId ORDER BY Ordinal DESC) AS Rank FROM Input
+                    )
+                    UPDATE Music SET [Order]=d.NewOrder FROM Ranked d
+                    WHERE d.Rank=1 AND Music.Id=d.MusicId AND Music.IsFavorite=1 AND Music.[Order] IS NOT d.NewOrder
+                    """ + ungrouped, args);
             }
         }).ConfigureAwait(false);
     }

@@ -7,7 +7,12 @@ public enum FavoriteM3u8ItemStatus { New, AlreadyFavorite, Duplicate, Unmatched,
 
 public sealed record FavoriteM3u8Item(string Title, string Path, FavoriteM3u8ItemStatus Status);
 public sealed record FavoriteM3u8PathMapping(string SourceDirectory, string TargetDirectory);
-public sealed record FavoriteM3u8ImportResult(int Added, int AlreadyFavorite, int Changed);
+public enum FavoriteM3u8RejectionReason { Unmatched, Ambiguous, UnverifiedRemote, VersionChanged, FavoriteChanged }
+public sealed record FavoriteM3u8Rejection(string Title, string Path, FavoriteM3u8RejectionReason Reason);
+public sealed record FavoriteM3u8ImportResult(int Added, int AlreadyFavorite, IReadOnlyList<FavoriteM3u8Rejection> Rejected)
+{
+    public int Changed => Rejected.Count;
+}
 public sealed record FavoriteM3u8ExportResult(int Written, int Skipped);
 
 public sealed class FavoriteM3u8ImportPreview

@@ -14,8 +14,23 @@ namespace WinUIMusicPlayer.Utils
 }
 internal sealed class Source : IAudioAnalysisSettingsSource
 {
-    public AnalysisProgress Progress { get; private set; } = new();
+    private AnalysisProgress _progress = new();
+    public AnalysisProgress Progress => Volatile.Read(ref _progress);
+    public int RetryRequests { get; private set; }
+    public TaskCompletionSource<bool> AdmitRetry { get; set; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
     public event Action? Changed;
     public async Task SetEnabledAsync(bool enabled) { await Task.Delay(40); Publish(Progress with {Enabled=enabled,Running=false,Phase=enabled?"Idle":"Disabled",CurrentTitle=""}); }
-    public void Publish(AnalysisProgress progress) { Progress=progress;Changed?.Invoke(); }
+    public async Task<bool> RetryFailedAsync()
+    {
+        RetryRequests++;
+        if (!await AdmitRetry.Task) return false;
+        Publish(Progress with { RetryPending = true });
+        return true;
+    }
+
+    public void Publish(AnalysisProgress progress)
+    {
+        Volatile.Write(ref _progress, progress);
+        Changed?.Invoke();
+    }
 }

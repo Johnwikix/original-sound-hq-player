@@ -65,11 +65,12 @@ namespace WinUIMusicPlayer.Services
         private readonly ApplicationTasks _applicationTasks;
 
         public MusicDatabaseService(ILogger<MusicDatabaseService> logger, WinUIMusicPlayer.Services.Lyrics.LyricsParser lyricsParser,
-            ApplicationTasks applicationTasks)
+            ApplicationTasks applicationTasks, WebDav.RemoteAudioCache playlistAudioCache)
         {
             _logger = logger;
             _lyricsParser = lyricsParser;
             _applicationTasks = applicationTasks;
+            _playlistAudioCache = playlistAudioCache;
         }
 
         public async Task<LyricsDocument> GetLyricsDocumentAsync(Music music, CancellationToken token = default)
@@ -136,6 +137,7 @@ namespace WinUIMusicPlayer.Services
             await RemoteSyncStore.InitializeAsync(db, upgrading);
             Versions = new SongVersionStore(db);
             await Versions.InitializeAsync(MigrateWebDavScopes);
+            await FavoriteLocatorSchema.InitializeAsync(db);
             Lyrics = new WinUIMusicPlayer.Services.Lyrics.LyricsRepository(db, _lyricsParser);
             await Lyrics.InitializeAsync();
             await Versions.ApplyAutomaticLinksAsync(Lyrics);
@@ -591,9 +593,10 @@ namespace WinUIMusicPlayer.Services
                 {
                     var item = snapshot[i];
                     connection.Execute(
-                        "UPDATE PlayList SET [SortOrder]=? WHERE Id=?",
+                        "UPDATE PlayList SET [SortOrder]=? WHERE Id=? AND [SortOrder] IS NOT ?",
                         item.SortOrder,
-                        item.Id);
+                        item.Id,
+                        item.SortOrder);
                 }
             });
         }
@@ -655,12 +658,9 @@ namespace WinUIMusicPlayer.Services
             await GetPlayListMusic();
         }
 
-        public Task SaveFavoriteOrderAsync(IEnumerable<Music> musicList)
+        public Task SaveFavoriteOrderAsync(IReadOnlyList<LastFmFavoriteOrder> orders)
         {
-            // Snapshot on the UI thread, then join the same sequence as favorite toggles. A delayed
-            // older toggle must commit before a later drag, and sorting must only write Order.
-            var orders = new List<LastFmFavoriteOrder>();
-            foreach (var music in musicList) orders.Add(new(music.Id, music.Order));
+            // Join the same sequence as favorite toggles so an earlier toggle commits before this drag.
             var lastFm = App.Services.GetRequiredService<LastFmService>();
             return App.Services.GetRequiredService<ApplicationTasks>().RunCommittedAsync(() => lastFm.SaveFavoriteOrderAsync(orders));
         }
@@ -1046,7 +1046,7 @@ namespace WinUIMusicPlayer.Services
                 restoreRandomOrder: AppViewModel.CurrentPlayMode == playState.PlayMode);
             if (queue.Version != previousQueueVersion && AppViewModel.CurrentPlayMode == playState.PlayMode &&
                 playState.SchemaVersion == PlaybackCheckpointStore.SchemaVersion && playState.QueueCheckpointId != Guid.Empty)
-                _restoredQueueVersion = queue.Version;
+                _restoredQueueVersion = queue.PersistenceVersion;
 
             AppViewModel.CurrentPlayingMusic = LoadCurrentPlayingMusic(playState.LastPlayedMusicId);
         }

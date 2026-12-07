@@ -16,9 +16,7 @@ public sealed partial class WebDavLibraryService
 {
     private readonly CatalogProviders _catalog = new();
 
-    public static string GetResourceIdentity(RemoteTrack track) => string.IsNullOrEmpty(track.ResourcePath)
-        ? $"webdav://{track.SourceId}{track.Href}"
-        : track.ResourcePath;
+    public static string GetResourceIdentity(RemoteTrack track) => RemoteTrackResource.Identity(track);
 
     /// <summary>建立播放器的只读入口。源站凭据延迟到实际发起上游请求时取得。</summary>
     public Func<long?, long?, bool, CancellationToken, Task<WebDavResponse>> CreateAudioOpener(WebDavSource source, RemoteTrack track)

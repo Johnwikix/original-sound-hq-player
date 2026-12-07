@@ -89,7 +89,9 @@ namespace WinUIMusicPlayer.Services
     {
         internal void RefreshLegacyWaveMetadata(Music music) { }
         public Task AddMusicListToPlayList(IEnumerable<Music> songs, int id) => Task.CompletedTask;
-        public Task SaveFavoriteOrderAsync(IEnumerable<Music> songs) => Task.CompletedTask;
+        internal Func<IReadOnlyList<LastFm.LastFmFavoriteOrder>, Task>? TestFavoriteOrder { get; set; }
+        public Task SaveFavoriteOrderAsync(IReadOnlyList<LastFm.LastFmFavoriteOrder> orders) =>
+            TestFavoriteOrder?.Invoke(orders) ?? Task.CompletedTask;
         public Task AddToFavourite(Music music) => Task.CompletedTask;
         public Task UpdateLyricsOffsetAsync(int id, int value) => Task.CompletedTask;
         public Task RemoveMusic(int id) => Task.CompletedTask;
@@ -180,6 +182,10 @@ namespace WinUIMusicPlayer.ViewModel
             Queue.Replace(songs, sourceScope ?? State.Browse.SourceFilterId, exactFiles);
         }
         public IReadOnlyList<Music> FindVersions(int songId) => SongsSource.Where(music => music.SongId == songId).ToArray();
+        internal void ApplyManualFavoriteOrder(Music music, int order) => music.Order = order;
+        public string InfoBarTitle { get; set; } = "";
+        public string InfoBarMessage { get; set; } = "";
+        public bool InfoBarIsOpen { get; set; }
         public void NotifyIdIndexChanged() { }
         public void NotifySharedFavoriteChanged() { }
         public void RefreshAllViews() { }
@@ -284,4 +290,8 @@ namespace WinUIMusicPlayer.View.Controls
         public event EventHandler<Music>? ArtistInvoked;
         public event EventHandler<Music>? AlbumInvoked;
     }
+}
+namespace WinUIMusicPlayer.Services.LastFm
+{
+    public readonly record struct LastFmFavoriteOrder(int MusicId, int Order);
 }

@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Diagnostics.CodeAnalysis;
+using System.Linq;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using System.Threading;
@@ -123,7 +124,11 @@ public sealed partial class SongVersionStore(SQLiteAsyncConnection database)
         List<PlayListMusic> entries = [];
         await database.RunInTransactionAsync(db =>
         {
-            music = db.Query<Music>("SELECT * FROM Music WHERE IsDetached=0 ORDER BY Title");
+            // Lookup keys are used by SQLite and need not be copied into every in-memory track.
+            var columns = db.GetMapping<Music>().Columns.Where(column =>
+                column.Name is not (nameof(Music.LocalLocatorKey) or nameof(Music.CueLocatorKey)));
+            string projection = string.Join(',', columns.Select(column => $"[{column.Name}]"));
+            music = db.Query<Music>($"SELECT {projection} FROM Music WHERE IsDetached=0 ORDER BY Title");
             var songs = db.Query<SongRecord>("SELECT Id,IsFavorite,FavoriteOrder,PreferredMusicId FROM Song WHERE MergedIntoSongId IS NULL AND (IsFavorite=1 OR FavoriteOrder<>0 OR PreferredMusicId IS NOT NULL)");
             ApplySongState(music, songs, db.QueryScalars<int>("SELECT MusicId FROM VersionLyricsOverride"));
             if (includePlaylists) entries = db.Table<PlayListMusic>().ToList();

@@ -31,10 +31,21 @@ public sealed class FavoriteM3u8TransferViewModel(
 
     public bool CanImport => !_busy && lifecycle.IsReady;
     public bool CanExport => CanImport && _favoriteCount is > 0;
-    public bool CanShowDetails => CanImport && _resultIssues.Count > 0;
-    public bool HasNoticeDetails => _resultIssues.Count > 0;
+    public bool CanShowDetails => CanImport && HasNoticeDetails;
+    public bool HasNoticeDetails => IsNoticeOpen && _resultIssues.Count > 0;
 
-    public bool IsNoticeOpen { get; set => SetProperty(ref field, value); }
+    public bool IsNoticeOpen
+    {
+        get;
+        set
+        {
+            if (field == value) return;
+            if (!value) _resultIssues = [];
+            SetProperty(ref field, value);
+            OnPropertyChanged(nameof(HasNoticeDetails));
+            OnPropertyChanged(nameof(CanShowDetails));
+        }
+    }
     public string NoticeTitle { get; private set => SetProperty(ref field, value); } = string.Empty;
     public string NoticeMessage { get; private set => SetProperty(ref field, value); } = string.Empty;
     public InfoBarSeverity NoticeSeverity { get; private set => SetProperty(ref field, value); }
@@ -78,14 +89,28 @@ public sealed class FavoriteM3u8TransferViewModel(
             () => database.ApplyFavoritesM3u8Async(preview, token));
         if (!app.CanPublishState) return;
 
-        int skipped = preview.UnmatchedCount + preview.AmbiguousCount + preview.UnverifiedRemoteCount + result.Changed;
+        var issues = new List<FavoriteM3u8Issue>(review.Issues.Count + result.Changed);
+        issues.AddRange(review.Issues);
+        foreach (var item in result.Rejected)
+        {
+            string reason = ToolUtils.GetString(item.Reason switch
+            {
+                FavoriteM3u8RejectionReason.Ambiguous => "FavoriteM3u8Ambiguous",
+                FavoriteM3u8RejectionReason.UnverifiedRemote => "FavoriteM3u8UnverifiedRemote",
+                FavoriteM3u8RejectionReason.VersionChanged => "FavoriteM3u8ReviewVersionChanged",
+                FavoriteM3u8RejectionReason.FavoriteChanged => "FavoriteM3u8ReviewFavoriteChanged",
+                _ => "FavoriteM3u8Unmatched"
+            });
+            issues.Add(new(item.Title, item.Path, reason));
+        }
+        int skipped = issues.Count;
         string summary = string.Format(ToolUtils.GetString("FavoriteM3u8ImportResultCounts"),
             result.Added, result.AlreadyFavorite, skipped, preview.DuplicateCount);
         if (result.Changed > 0) summary += Environment.NewLine + ToolUtils.GetString("FavoriteM3u8Changed");
         ++_countRevision;
         SetFavoriteCount(null);
         ShowNotice("FavoriteM3u8ImportDone", summary,
-            skipped > 0 ? InfoBarSeverity.Warning : InfoBarSeverity.Success, review.Issues);
+            skipped > 0 ? InfoBarSeverity.Warning : InfoBarSeverity.Success, issues);
     }, "FavoriteM3u8ImportFailed");
 
     internal Task ExportAsync(IFavoriteM3u8Dialogs dialogs)
@@ -117,8 +142,8 @@ public sealed class FavoriteM3u8TransferViewModel(
     internal Task ShowResultDetailsAsync(IFavoriteM3u8Dialogs dialogs)
     {
         if (!CanShowDetails) return Task.CompletedTask;
-        return RunAsync(token => dialogs.ShowDetailsAsync(
-            FavoriteM3u8ReviewViewModel.ForDetails(NoticeMessage, _resultIssues), token), "FavoriteM3u8DetailsFailed");
+        var details = FavoriteM3u8ReviewViewModel.ForDetails(NoticeMessage, _resultIssues);
+        return RunAsync(token => dialogs.ShowDetailsAsync(details, token), "FavoriteM3u8DetailsFailed");
     }
 
     private async Task RunAsync(Func<CancellationToken, Task> operation, string errorKey)
@@ -167,8 +192,6 @@ public sealed class FavoriteM3u8TransferViewModel(
     {
         IsNoticeOpen = false;
         _resultIssues = issues;
-        OnPropertyChanged(nameof(HasNoticeDetails));
-        OnPropertyChanged(nameof(CanShowDetails));
         NoticeTitle = ToolUtils.GetString(titleKey);
         NoticeMessage = message;
         NoticeSeverity = severity;

@@ -22,7 +22,9 @@
     <Compile Include="../../Services/LibraryPath.cs" />
     <Compile Include="../../Services/MusicDatabaseService.Scanning.cs" />
     <Compile Include="../../Services/LibraryDatabaseMigration.cs;../../Services/MusicDatabaseService.M3u8.cs;../../Services/M3u8ImportStore.cs" />
-    <Compile Include="../../Model/M3u8Import.cs;../../Model/PlayListMusicItem.cs;../../Utils/MusicPlaylistFile.cs;../FeiNiuSyncRegression/PlaylistModelFixture.cs" />
+    <Compile Include="../../Model/M3u8Import.cs;../../Model/PlayListMusicItem.cs;../../Model/LocalMusicLocator.cs;../../Utils/MusicPlaylistFile.cs;../FeiNiuSyncRegression/PlaylistModelFixture.cs" />
+    <Compile Include="../../Model/WebDavSource.cs;../../Services/WebDav/RemoteTrackResource.cs;../../Services/WebDav/RemoteAudioCache.cs;../../Services/WebDav/WebDavCachePaths.cs;../../Services/WebDav/WebDavTransport.cs;../../Services/WebDav/WebDavCertificates.cs" />
+    <Compile Include="../../Services/PlaylistSummaryProjection.cs" />
     <Compile Include="../../Services/MusicDatabaseService.ExternalImports.cs" />
     <Compile Include="../../Services/OneShotPlaybackService.cs" />
     <Compile Include="../../Services/MusicDatabaseService.Metadata.cs" />

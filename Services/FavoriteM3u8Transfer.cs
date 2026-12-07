@@ -2,7 +2,6 @@ using SQLite;
 using System;
 using System.Collections.Generic;
 using System.Diagnostics.CodeAnalysis;
-using System.Globalization;
 using System.IO;
 using System.Linq;
 using System.Security.Cryptography;
@@ -21,10 +20,17 @@ internal static class FavoriteM3u8Transfer
     private const string RemoteScheme = "osp-remote";
     private const int WriteBatchSize = 128;
     internal sealed record Candidate(MusicPlaylistFile.Entry Entry, int DirectCueTrack, int SongId,
-        long SongRevision, int MusicId, long MusicRevision, bool WasFavorite);
+        long SongRevision, int MusicId, long MusicRevision, FavoriteM3u8Item Item);
     internal readonly record struct AppliedFavorite(int SongId, int Order);
     internal sealed record Commit(FavoriteM3u8ImportResult Result, List<AppliedFavorite> Applied);
     private readonly record struct SourceIdentity(string Scope, bool IsDav, int ConfigurationRevision);
+
+    private const string CandidateMusic = """
+        SELECT m.Id,m.SongId,m.Title,m.Author,m.Path,m.SourceId,m.CuePath,m.CueTrackNo,m.CueMappingActive,
+            m.StartSample,m.EndSample,m.SampleRate,m.IsCueContainer,m.IsMissing,m.MetadataRevision
+        FROM Music m JOIN Song s ON s.Id=m.SongId
+        WHERE m.IsDetached=0 AND COALESCE(m.IsCueContainer,0)=0 AND s.MergedIntoSongId IS NULL
+        """;
 
     private sealed class Catalog
     {
@@ -32,37 +38,81 @@ internal static class FavoriteM3u8Transfer
         internal readonly Dictionary<MusicPlaylistFile.TrackKey, List<Music>> Local = [];
         internal readonly Dictionary<string, SortedDictionary<int, List<Music>>> Cues = new(StringComparer.OrdinalIgnoreCase);
         internal readonly Dictionary<string, List<Music>> Remote = new(StringComparer.Ordinal);
-        internal readonly HashSet<string> RemoteSources;
+        internal readonly HashSet<string> RemoteSources = new(StringComparer.Ordinal);
         internal readonly HashSet<string> UnverifiedRemoteTracks = new(StringComparer.Ordinal);
 
-        internal Catalog(SQLiteConnection db, CancellationToken token)
+        internal Catalog(SQLiteConnection db, IEnumerable<MusicPlaylistFile.Entry> entries, CancellationToken token)
         {
-            Songs = db.Query<SongRecord>("""
-                SELECT Id,IsFavorite,FavoriteOrder,Revision FROM Song WHERE MergedIntoSongId IS NULL
-                """).ToDictionary(song => song.Id);
-            var scopeById = ReadRemoteScopes(db);
-            RemoteSources = scopeById.Values.Select(source => source.Scope).ToHashSet(StringComparer.Ordinal);
-            var remoteByMusic = db.Query<RemoteTrack>("SELECT MusicId,SourceId,Href,SeenRun FROM RemoteTrack")
-                .ToDictionary(track => track.MusicId);
-            foreach (var music in db.Query<Music>("""
-                SELECT Id,SongId,Title,Author,Path,SourceId,CuePath,CueTrackNo,CueMappingActive,StartSample,EndSample,
-                    SampleRate,IsCueContainer,IsMissing,MetadataRevision
-                FROM Music WHERE IsDetached=0 AND COALESCE(IsCueContainer,0)=0 ORDER BY Id
-                """))
+            HashSet<string> paths = new(StringComparer.Ordinal);
+            HashSet<string> sheets = new(StringComparer.Ordinal);
+            HashSet<string> requestedLocators = new(StringComparer.Ordinal);
+            HashSet<string> requestedScopes = new(StringComparer.Ordinal);
+            HashSet<string> digests = new(StringComparer.Ordinal);
+            foreach (var entry in entries)
             {
                 token.ThrowIfCancellationRequested();
-                if (!Songs.ContainsKey(music.SongId)) continue;
-                if (music.IsRemote)
+                if (MusicPlaylistFile.IsRemote(entry.Path))
                 {
-                    if (RemoteLocator(music, scopeById, remoteByMusic, out bool verified) is { } locator)
+                    if (TryReadRemoteLocator(entry.Path, out string scope, out string locator))
                     {
-                        if (verified) Add(Remote, locator, music);
-                        else UnverifiedRemoteTracks.Add(locator);
+                        requestedLocators.Add(locator);
+                        requestedScopes.Add(scope);
+                        digests.Add(locator[^64..]);
                     }
                     continue;
                 }
-                if (MusicPlaylistFile.TrackKey.From(music) is not { } key) continue;
+
+                if (MusicPlaylistFile.TrackKey.From(entry) is not { } key) continue;
+                paths.Add(key.Path);
+                if (entry.IsCueSheet) sheets.Add(key.Path);
+            }
+
+            HashSet<int> addedMusic = [];
+            HashSet<int> songIds = [];
+            foreach (var music in QueryBatches<Music, string>(db, paths, token,
+                CandidateMusic + " AND m.SourceId=0 AND m.LocalLocatorKey IN "))
+                AddLocal(music);
+            foreach (var music in QueryBatches<Music, string>(db, sheets, token,
+                CandidateMusic + " AND m.SourceId=0 AND m.CueTrackNo>0 AND m.CueLocatorKey IN "))
+                AddLocal(music);
+
+            if (digests.Count > 0)
+            {
+                // The portable locator contains a digest, so resolve its track candidates before opening source scopes.
+                var tracks = QueryBatches<RemoteTrack, string>(db, digests, token,
+                    "SELECT MusicId,SourceId,Href,SeenRun FROM RemoteTrack WHERE LocatorHrefHash IN ")
+                    .ToDictionary(track => track.MusicId);
+                var scopes = ReadRemoteScopes(db, tracks.Values.Select(track => track.SourceId).ToHashSet(), token);
+                RemoteSources.UnionWith(scopes.Values.Select(source => source.Scope));
+                if (!requestedScopes.IsSubsetOf(RemoteSources))
+                {
+                    // Distinguish a missing track from an unknown account by consulting source configuration only.
+                    RemoteSources.UnionWith(ReadRemoteScopes(db, token: token).Values.Select(source => source.Scope));
+                }
+
+                foreach (var music in QueryBatches<Music, int>(db, tracks.Keys, token,
+                    CandidateMusic + " AND m.SourceId<>0 AND m.Id IN "))
+                {
+                    if (RemoteLocator(music, scopes, tracks, out bool verified) is not { } locator ||
+                        !requestedLocators.Contains(locator)) continue;
+                    if (verified)
+                    {
+                        Add(Remote, locator, music);
+                        songIds.Add(music.SongId);
+                    }
+                    else UnverifiedRemoteTracks.Add(locator);
+                }
+            }
+
+            Songs = QueryBatches<SongRecord, int>(db, songIds, token,
+                "SELECT Id,IsFavorite,Revision FROM Song WHERE MergedIntoSongId IS NULL AND Id IN ")
+                .ToDictionary(song => song.Id);
+
+            void AddLocal(Music music)
+            {
+                if (!addedMusic.Add(music.Id) || MusicPlaylistFile.TrackKey.From(music) is not { } key) return;
                 Add(Local, key, music);
+                songIds.Add(music.SongId);
                 if (key.CueTrack > 0)
                 {
                     if (!Cues.TryGetValue(key.CuePath, out var tracks)) Cues.Add(key.CuePath, tracks = []);
@@ -98,10 +148,10 @@ internal static class FavoriteM3u8Transfer
             if (candidates is not null)
                 foreach (var candidate in candidates)
                 {
-                    if (checkCueRange && (!MatchesSampleTime(entry.CueStart, candidate.StartSample, candidate.SampleRate) ||
-                        !MatchesSampleTime(entry.CueStop, candidate.EndSample, candidate.SampleRate))) continue;
+                    if (checkCueRange && !MusicPlaylistFile.MatchesCueRange(entry, candidate)) continue;
                     if (match is not null && match.SongId != candidate.SongId) return (null, FavoriteM3u8ItemStatus.Ambiguous);
-                    if (match is null || match.IsMissing && !candidate.IsMissing) match = candidate;
+                    if (match is null || match.IsMissing && !candidate.IsMissing ||
+                        match.IsMissing == candidate.IsMissing && candidate.Id < match.Id) match = candidate;
                 }
             return (match, match is null ? FavoriteM3u8ItemStatus.Unmatched : FavoriteM3u8ItemStatus.New);
         }
@@ -124,19 +174,27 @@ internal static class FavoriteM3u8Transfer
         List<Candidate> candidates = new(entries.Count);
         if (entries.Count == 0) return new(source, items, candidates);
 
-        // Only copy catalog data under the database reader lock. Resolving and grouping stay off the UI thread.
+        var mapped = new MusicPlaylistFile.Entry[entries.Count];
+        for (int i = 0; i < entries.Count; i++)
+        {
+            token.ThrowIfCancellationRequested();
+            mapped[i] = MapEntry(entries[i], prefixes);
+        }
+
+        // Copy only candidates for the reviewed locators under the database lock.
         Catalog? snapshot = null;
         await db.RunInTransactionAsync(tx =>
         {
             token.ThrowIfCancellationRequested();
-            snapshot = new Catalog(tx, token);
+            snapshot = new Catalog(tx, mapped, token);
         }).ConfigureAwait(false);
         var catalog = snapshot!;
         HashSet<int> seen = [];
-        foreach (var original in entries)
+        for (int i = 0; i < entries.Count; i++)
         {
             token.ThrowIfCancellationRequested();
-            var entry = MapEntry(original, prefixes);
+            var original = entries[i];
+            var entry = mapped[i];
             string title = MusicPlaylistFile.DisplayTitle(original);
             if (entry.IsCueSheet && catalog.Cues.TryGetValue(entry.Path, out var tracks))
                 foreach (var track in tracks.Keys) Add(entry, original.Path, title, track);
@@ -155,7 +213,10 @@ internal static class FavoriteM3u8Transfer
                 else
                 {
                     status = song.IsFavorite ? FavoriteM3u8ItemStatus.AlreadyFavorite : FavoriteM3u8ItemStatus.New;
-                    candidates.Add(new(entry, directCueTrack, song.Id, song.Revision, music.Id, music.MetadataRevision, song.IsFavorite));
+                    var item = new FavoriteM3u8Item(title, originalPath, status);
+                    candidates.Add(new(entry, directCueTrack, song.Id, song.Revision, music.Id, music.MetadataRevision, item));
+                    items.Add(item);
+                    return;
                 }
             }
             items.Add(new(title, originalPath, status));
@@ -243,28 +304,39 @@ internal static class FavoriteM3u8Transfer
         FavoriteM3u8ImportPreview preview, CancellationToken token)
     {
         token.ThrowIfCancellationRequested();
-        var catalog = new Catalog(db, token);
+        var catalog = new Catalog(db, preview.Candidates.Select(candidate => candidate.Entry), token);
         List<Music> add = new(preview.NewCount);
-        int already = 0, changed = 0;
+        int already = 0;
+        List<FavoriteM3u8Rejection> rejected = [];
         foreach (var candidate in preview.Candidates)
         {
             token.ThrowIfCancellationRequested();
-            var (music, _) = catalog.Resolve(candidate.Entry, candidate.DirectCueTrack);
-            if (music is null || music.SongId != candidate.SongId || music.Id != candidate.MusicId ||
-                music.MetadataRevision != candidate.MusicRevision)
+            var (music, status) = catalog.Resolve(candidate.Entry, candidate.DirectCueTrack);
+            if (music is null)
             {
-                changed++;
+                Reject(candidate, status switch
+                {
+                    FavoriteM3u8ItemStatus.Ambiguous => FavoriteM3u8RejectionReason.Ambiguous,
+                    FavoriteM3u8ItemStatus.UnverifiedRemote => FavoriteM3u8RejectionReason.UnverifiedRemote,
+                    _ => FavoriteM3u8RejectionReason.Unmatched
+                });
+                continue;
+            }
+            if (music.SongId != candidate.SongId || music.Id != candidate.MusicId || music.MetadataRevision != candidate.MusicRevision)
+            {
+                Reject(candidate, FavoriteM3u8RejectionReason.VersionChanged);
                 continue;
             }
             var song = catalog.Songs[music.SongId];
             if (song.IsFavorite) already++;
-            else if (candidate.WasFavorite || song.Revision != candidate.SongRevision) changed++;
+            else if (candidate.Item.Status == FavoriteM3u8ItemStatus.AlreadyFavorite || song.Revision != candidate.SongRevision)
+                Reject(candidate, FavoriteM3u8RejectionReason.FavoriteChanged);
             else add.Add(music);
         }
 
         List<LastFmFavoriteChange> changes = new(add.Count);
         List<AppliedFavorite> applied = new(add.Count);
-        if (add.Count == 0) return (changes, new(new(0, already, changed), applied));
+        if (add.Count == 0) return (changes, new(new(0, already, rejected.AsReadOnly()), applied));
         int highestOrder = db.ExecuteScalar<int>("SELECT COALESCE(MAX(FavoriteOrder),0) FROM Song WHERE IsFavorite=1 AND MergedIntoSongId IS NULL");
         if ((long)highestOrder + add.Count > int.MaxValue)
             throw new InvalidOperationException("The favorite order cannot accommodate new entries.");
@@ -297,7 +369,10 @@ internal static class FavoriteM3u8Transfer
                 """, args);
         }
         token.ThrowIfCancellationRequested();
-        return (changes, new(new(applied.Count, already, changed), applied));
+        return (changes, new(new(applied.Count, already, rejected.AsReadOnly()), applied));
+
+        void Reject(Candidate candidate, FavoriteM3u8RejectionReason reason) =>
+            rejected.Add(new(candidate.Item.Title, candidate.Item.Path, reason));
     }
 
     internal static async Task<List<SongRecord>> ReadCurrentFavoritesAsync(SQLiteAsyncConnection db,
@@ -342,10 +417,6 @@ internal static class FavoriteM3u8Transfer
         return null;
     }
 
-    private static bool MatchesSampleTime(string? text, long sample, int rate) =>
-        text is null || rate > 0 && double.TryParse(text, NumberStyles.Float, CultureInfo.InvariantCulture, out double seconds) &&
-        Math.Abs(seconds * rate - sample) <= 0.51;
-
     private static List<FavoriteM3u8PathMapping> ValidateMappings(IReadOnlyList<FavoriteM3u8PathMapping>? mappings)
     {
         List<FavoriteM3u8PathMapping> result = [];
@@ -384,14 +455,19 @@ internal static class FavoriteM3u8Transfer
     }
 
     [DynamicDependency(DynamicallyAccessedMemberTypes.All, typeof(RemoteScope))]
-    private static Dictionary<int, SourceIdentity> ReadRemoteScopes(SQLiteConnection db)
+    private static Dictionary<int, SourceIdentity> ReadRemoteScopes(SQLiteConnection db, HashSet<int>? ids = null,
+        CancellationToken token = default)
     {
-        Dictionary<int, SourceIdentity> scopes = [];
-        foreach (var source in db.Query<RemoteScope>("""
+        const string select = """
             SELECT s.Id,s.Kind,s.BaseUri,s.UserName,s.ConfigurationRevision,COALESCE(r.AccountKey,'') AS AccountKey
             FROM WebDavSource s LEFT JOIN RemoteSyncSource r ON r.SourceId=s.Id
-            """))
+            """;
+        Dictionary<int, SourceIdentity> scopes = [];
+        IEnumerable<RemoteScope> rows = ids is null ? db.Query<RemoteScope>(select)
+            : QueryBatches<RemoteScope, int>(db, ids, token, select + " WHERE s.Id IN ");
+        foreach (var source in rows)
         {
+            token.ThrowIfCancellationRequested();
             if (source.Kind == RemoteSourceKind.WebDav)
             {
                 if (WebDavSource.GetDavCatalogNamespace(source.BaseUri, source.UserName) is { } dav)
@@ -439,6 +515,22 @@ internal static class FavoriteM3u8Transfer
         scope = uri.Host.ToLowerInvariant();
         locator = $"{RemoteScheme}://{scope}/{hash.ToLowerInvariant()}";
         return true;
+    }
+
+    private static IEnumerable<TRow> QueryBatches<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.All)] TRow, TKey>(
+        SQLiteConnection db, IEnumerable<TKey> keys, CancellationToken token, string select) where TRow : new()
+    {
+        foreach (var batch in keys.Chunk(WriteBatchSize))
+        {
+            token.ThrowIfCancellationRequested();
+            string placeholders = string.Join(',', Enumerable.Repeat("?", batch.Length));
+            object[] arguments = Array.ConvertAll(batch, key => (object)key!);
+            foreach (var row in db.Query<TRow>(select + "(" + placeholders + ")", arguments))
+            {
+                token.ThrowIfCancellationRequested();
+                yield return row;
+            }
+        }
     }
 
     private sealed class RemoteScope

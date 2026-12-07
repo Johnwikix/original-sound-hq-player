@@ -2747,11 +2747,13 @@ SHA-256: {5}
   <data name="LocateCurrentTrackButton.[using:Microsoft.UI.Xaml.Controls]ToolTipService.ToolTip" xml:space="preserve"><value>再生中の曲を表示</value></data>
   <data name="AnalysisTitle" xml:space="preserve"><value>バックグラウンド音楽分析</value></data>
   <data name="AnalysisDescription" xml:space="preserve"><value>音色やリズムなどを分析して、似たスタイルの曲を見つけ、ホームのおすすめを改善します。</value></data>
+  <data name="AnalysisRetryFailed" xml:space="preserve"><value>失敗した項目を再試行</value></data>
   <data name="AnalysisProgress" xml:space="preserve"><value>完了 {0} / 検出 {1} · 待機 {2} · 失敗 {3}</value></data>
   <data name="AnalysisIdle" xml:space="preserve"><value>新しい曲を待機中</value></data>
   <data name="AnalysisDisabled" xml:space="preserve"><value>分析は無効です</value></data>
   <data name="AnalysisScanning" xml:space="preserve"><value>分析可能なファイルを確認中</value></data>
   <data name="AnalysisRunning" xml:space="preserve"><value>分析中</value></data>
+  <data name="AnalysisRetrying" xml:space="preserve"><value>失敗した項目を再試行中</value></data>
   <data name="AnalysisError" xml:space="preserve"><value>分析が中断されました。後で再試行します</value></data>
   <data name="HomeReasonAudio" xml:space="preserve"><value>音楽スタイルが似ています</value></data>
   <data name="HomeReasonCommunity" xml:space="preserve"><value>Last.fmの類似推薦</value></data>
@@ -3586,6 +3588,8 @@ SHA-256: {5}
   <data name="FavoriteM3u8Writing" xml:space="preserve"><value>M3U8 を書き込み中…</value></data>
   <data name="FavoriteM3u8ImportResultCounts" xml:space="preserve"><value>追加 {0} · 登録済み {1} · スキップ {2} · 重複統合 {3}</value></data>
   <data name="FavoriteM3u8Changed" xml:space="preserve"><value>プレビュー後に一部の曲が変更されました。再インポートして最新の結果を確認してください。</value></data>
+  <data name="FavoriteM3u8ReviewVersionChanged" xml:space="preserve"><value>プレビュー後に楽曲またはファイルのバージョンが変更されました。</value></data>
+  <data name="FavoriteM3u8ReviewFavoriteChanged" xml:space="preserve"><value>プレビュー後にお気に入りの状態または楽曲情報が変更されました。</value></data>
   <data name="FavoriteM3u8ImportDone" xml:space="preserve"><value>お気に入りをインポートしました</value></data>
   <data name="FavoriteM3u8ExportDone" xml:space="preserve"><value>お気に入りをエクスポートしました</value></data>
   <data name="FavoriteM3u8ExportNotificationBody" xml:space="preserve"><value>お気に入り {1} 曲を {0} に保存しました。</value></data>

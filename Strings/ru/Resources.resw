@@ -2747,11 +2747,13 @@ SHA-256: {5}
   <data name="LocateCurrentTrackButton.[using:Microsoft.UI.Xaml.Controls]ToolTipService.ToolTip" xml:space="preserve"><value>Найти текущую композицию</value></data>
   <data name="AnalysisTitle" xml:space="preserve"><value>Фоновый анализ музыки</value></data>
   <data name="AnalysisDescription" xml:space="preserve"><value>Анализирует тембр, ритм и другие характеристики, чтобы находить похожие по стилю песни и улучшать рекомендации на главной странице.</value></data>
+  <data name="AnalysisRetryFailed" xml:space="preserve"><value>Повторить неудачный анализ</value></data>
   <data name="AnalysisProgress" xml:space="preserve"><value>Готово {0} / найдено {1} · в очереди {2} · ошибок {3}</value></data>
   <data name="AnalysisIdle" xml:space="preserve"><value>Ожидание новых композиций</value></data>
   <data name="AnalysisDisabled" xml:space="preserve"><value>Анализ отключён</value></data>
   <data name="AnalysisScanning" xml:space="preserve"><value>Проверка доступных файлов</value></data>
   <data name="AnalysisRunning" xml:space="preserve"><value>Анализ</value></data>
+  <data name="AnalysisRetrying" xml:space="preserve"><value>Повторяется неудачный анализ</value></data>
   <data name="AnalysisError" xml:space="preserve"><value>Анализ прерван; повтор позже</value></data>
   <data name="HomeReasonAudio" xml:space="preserve"><value>Похожий музыкальный стиль</value></data>
   <data name="HomeReasonCommunity" xml:space="preserve"><value>Похожие на Last.fm</value></data>
@@ -3586,6 +3588,8 @@ SHA-256: {5}
   <data name="FavoriteM3u8Writing" xml:space="preserve"><value>Запись M3U8…</value></data>
   <data name="FavoriteM3u8ImportResultCounts" xml:space="preserve"><value>Добавлено: {0} · Уже в избранном: {1} · Пропущено: {2} · Повторов объединено: {3}</value></data>
   <data name="FavoriteM3u8Changed" xml:space="preserve"><value>Часть треков изменилась после предпросмотра. Повторите импорт, чтобы увидеть актуальные результаты.</value></data>
+  <data name="FavoriteM3u8ReviewVersionChanged" xml:space="preserve"><value>После предварительного просмотра изменилась композиция или версия файла.</value></data>
+  <data name="FavoriteM3u8ReviewFavoriteChanged" xml:space="preserve"><value>После предварительного просмотра изменилось состояние избранного или данные композиции.</value></data>
   <data name="FavoriteM3u8ImportDone" xml:space="preserve"><value>Импорт избранного завершён</value></data>
   <data name="FavoriteM3u8ExportDone" xml:space="preserve"><value>Экспорт избранного завершён</value></data>
   <data name="FavoriteM3u8ExportNotificationBody" xml:space="preserve"><value>В файл {0} сохранено записей избранного: {1}.</value></data>

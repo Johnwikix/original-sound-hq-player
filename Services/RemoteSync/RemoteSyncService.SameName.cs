@@ -46,12 +46,13 @@ public sealed partial class RemoteSyncService
                 var createOperations = db.Query<RemoteSyncOperation>("""
                     SELECT LocalId FROM RemoteSyncOperation WHERE AccountKey=? AND Kind='Create'
                     """, run.Scope).Select(operation => operation.LocalId).ToHashSet();
-                // A cloud mirror remains with its account. An authored local playlist can join another account explicitly.
+                // A cloud mirror remains with its account. An authored or M3U8 playlist can join an account explicitly.
                 var reservedLocal = scopeBindings.Where(binding => binding.Detached || binding.DeleteRequested ||
                     binding.RemoteGuid.Length != 0 || createOperations.Contains(binding.LocalId))
                     .Select(binding => binding.LocalId).ToHashSet();
                 foreach (var item in local)
-                    if (item.CreationOrigin != PlaylistCreationOrigin.Local) reservedLocal.Add(item.Id);
+                    if (item.CreationOrigin is not (PlaylistCreationOrigin.Local or PlaylistCreationOrigin.M3u8))
+                        reservedLocal.Add(item.Id);
                 var reservedRemote = scopeBindings.Select(binding => binding.RemoteGuid).ToHashSet(StringComparer.Ordinal);
                 var existingPairsByName = scopeBindings.Where(binding => !binding.Detached && binding.RemoteGuid.Length != 0 &&
                         localById.TryGetValue(binding.LocalId, out var l) && remoteById.TryGetValue(binding.RemoteGuid, out var r) &&
@@ -114,8 +115,14 @@ public sealed partial class RemoteSyncService
                         continue;
                     }
                     var remoteCandidate = remoteCandidates[0];
-                    int localId = localCandidates[0].Id;
+                    var localCandidate = localCandidates[0];
+                    int localId = localCandidate.Id;
                     bool pending = !CanWrite(remoteCandidate, false);
+                    if (pending && localCandidate.CreationOrigin == PlaylistCreationOrigin.M3u8)
+                    {
+                        skipped++;
+                        continue;
+                    }
                     db.Execute("""
                         INSERT INTO RemoteSyncPlaylistBinding(AccountKey,LocalId,RemoteGuid,BaseName,VerificationPending,AddPermission) VALUES(?,?,?,?,?,?)
                         ON CONFLICT(AccountKey,LocalId) DO UPDATE SET RemoteGuid=excluded.RemoteGuid,BaseName=excluded.BaseName,
@@ -129,7 +136,7 @@ public sealed partial class RemoteSyncService
                     }
                     else
                     {
-                        writable.Add((localCandidates[0], new RemoteSyncPlaylistBinding
+                        writable.Add((localCandidate, new RemoteSyncPlaylistBinding
                         {
                             AccountKey = run.Scope, LocalId = localId, RemoteGuid = remoteCandidate.Guid, BaseName = name
                         }));

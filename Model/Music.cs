@@ -27,7 +27,15 @@ namespace WinUIMusicPlayer.Model
         /// <summary>获取或设置已从库解绑但为恢复保留的状态。</summary>
         public bool IsDetached { get; set { if (SetProperty(ref field, value)) OnPropertyChanged(nameof(IsPlayable)); } }
         public int? CueSheetId { get; set; }
-        public string CuePath { get; set; } = "";
+        public string CuePath
+        {
+            get;
+            set
+            {
+                if (field != value) _cueLocatorKey = null;
+                field = value;
+            }
+        } = "";
         public int CueTrackNo { get; set; }
         public long StartSample { get; set; }
         public long EndSample { get; set; }
@@ -62,7 +70,40 @@ namespace WinUIMusicPlayer.Model
         /// <summary>供自动切歌和传输控制使用的最近状态；手动播放仍须进入服务重新探活。</summary>
         [Ignore] public bool IsPlayable => !IsDetached && (IsRemoteCached || !IsMissing && !IsRemoteOffline);
         [Ignore] public bool CanEditFile => !IsRemote && !IsCueTrack && !IsCueContainer;
-        public string Path { get; set => SetProperty(ref field, value); } = string.Empty;
+        public string Path
+        {
+            get;
+            set
+            {
+                if (field == value) return;
+                _localLocatorKey = _cueLocatorKey = null;
+                SetProperty(ref field, value);
+            }
+        } = string.Empty;
+
+        private string? _localLocatorKey;
+        private string? _cueLocatorKey;
+
+        // These values index locators in SQLite BINARY order, using the same invariant casing as M3U8 matching.
+        [System.Text.Json.Serialization.JsonIgnore]
+        public string? LocalLocatorKey
+        {
+            get => SourceId == 0 ? _localLocatorKey ??= GetLocalLocatorKey(Path) : null;
+            set => _localLocatorKey = value;
+        }
+
+        [System.Text.Json.Serialization.JsonIgnore]
+        public string? CueLocatorKey
+        {
+            get => SourceId == 0 && !string.IsNullOrEmpty(CuePath)
+                ? _cueLocatorKey ??= GetLocalLocatorKey(CuePath, LocalLocatorKey is { } audio ? System.IO.Path.GetDirectoryName(audio) : null)
+                : null;
+            set => _cueLocatorKey = value;
+        }
+
+        internal static string? GetLocalLocatorKey(string? path, string? directory = null) =>
+            LocalMusicLocator.GetKey(path, directory);
+
         public string Title { get; set => SetProperty(ref field, value); } = string.Empty;
         public string Author { get; set => SetProperty(ref field, value); } = string.Empty;
         public TimeSpan Duration { get; set => SetProperty(ref field, value); }

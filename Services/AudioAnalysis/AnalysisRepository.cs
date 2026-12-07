@@ -67,6 +67,9 @@ public sealed class AnalysisRepository(SQLiteAsyncConnection connection, Func<st
     /// <summary>在读取多遍向量前打开当前缓存。</summary>
     public Task PrepareCacheAsync() => WithCache(_ => 0);
     private string Table => cacheRoot is null ? "main.AnalysisRecord" : "features.AnalysisRecord";
+    private string FailureIndex => "CREATE INDEX IF NOT EXISTS " + (cacheRoot is null ? "main" : "features") +
+        ".IX_AnalysisRecord_Failures ON AnalysisRecord(MusicId) WHERE " + FailedRecord;
+    private const string FailedRecord = "Version=2 AND RetryAfterTicks>0 AND length(Data)=0";
     /// <summary>缓存位置变化后按需切换连接；连接锁同时保护 ATTACH 和借用 BLOB 的生命周期。</summary>
     private void EnsureCache(SQLiteConnection database)
     {
@@ -89,6 +92,7 @@ public sealed class AnalysisRepository(SQLiteAsyncConnection connection, Func<st
                 database.Execute("INSERT OR IGNORE INTO features.AnalysisRecord SELECT MusicId,SourceKey,Fingerprint,Version,Data,RetryAfterTicks FROM main.AnalysisRecord");
                 database.Execute("DROP TABLE main.AnalysisRecord");
             }
+            database.Execute(FailureIndex);
             _attachedPath = path;
             Interlocked.Increment(ref _revision);
         }
@@ -114,7 +118,11 @@ public sealed class AnalysisRepository(SQLiteAsyncConnection connection, Func<st
     public async Task InitializeAsync()
     {
         await connection.CreateTableAsync<AnalysisSettings>().ConfigureAwait(false);
-        if (cacheRoot is null) await connection.CreateTableAsync<AnalysisRecord>().ConfigureAwait(false);
+        if (cacheRoot is null)
+        {
+            await connection.CreateTableAsync<AnalysisRecord>().ConfigureAwait(false);
+            await connection.ExecuteAsync(FailureIndex).ConfigureAwait(false);
+        }
     }
     /// <summary>读取持久开关。</summary>
     public async Task<bool> ReadEnabledAsync() => (await connection.FindAsync<AnalysisSettings>(1).ConfigureAwait(false))?.Enabled ?? true;
@@ -123,6 +131,12 @@ public sealed class AnalysisRepository(SQLiteAsyncConnection connection, Func<st
     /// <summary>列出本地和可检查完整缓存的网络曲目，不访问网络。</summary>
     public Task<List<AnalysisSource>> ReadSourcesAsync(int after) => WithCache(db => db.Query<AnalysisSource>(
         SourceSelectSql + " AND m.Id>? ORDER BY m.Id LIMIT 64", after));
+
+    /// <summary>Seek directly through failed records that existed when the retry was requested.</summary>
+    public Task<List<AnalysisSource>> ReadFailedSourcesAsync(int after, long cutoff) => WithCache(db => db.Query<AnalysisSource>(
+        SourceColumns + "FROM " + Table + " a CROSS JOIN Music m ON m.Id=a.MusicId " + SourceJoins +
+        "WHERE " + VisibleSources + " AND a.MusicId>? AND a.RetryAfterTicks<=? AND a.SourceKey=(" + SourceKeySql + ") " +
+        "AND " + FailedRecord + " ORDER BY a.MusicId LIMIT 64", after, cutoff));
 
     /// <summary>提交前只复核当前曲目，不额外复制后续63条记录。</summary>
     public Task<AnalysisSource?> FindSourceAsync(int id) => WithCache<AnalysisSource?>(db => db.FindWithQuery<AnalysisSource>(
@@ -140,12 +154,14 @@ public sealed class AnalysisRepository(SQLiteAsyncConnection connection, Func<st
         "CASE WHEN m.SourceId<>0 THEN m.SourceId||char(31)||r.Href||char(31)||r.ETag||char(31)||r.Modified||char(31)||r.Length " +
         "WHEN COALESCE(m.CueTrackNo,0)=0 THEN m.Path ELSE m.Path||char(31)||m.CueSheetId||char(31)||m.CueTrackNo||char(31)||m.SampleRate " +
         "||char(31)||m.StartSample||char(31)||m.EndSample||char(31)||cs.Length||char(31)||cs.LastWriteUtcTicks END";
-    private const string SourcesMain =
+    private const string SourceColumns =
         "SELECT m.Id,m.SourceId,m.Path,m.Title,m.CueTrackNo,m.StartSample,m.EndSample,m.SampleRate,r.Href,r.Length,r.ETag,r.Modified," +
         "cs.Length AS CueSourceLength,cs.LastWriteUtcTicks AS CueSourceModifiedTicks," + SourceKeySql + " AS SourceKey,a.Version AS StatusVersion," +
-        "a.Fingerprint AS StatusFingerprint,length(a.Data) AS StatusDataLength,a.RetryAfterTicks AS StatusRetryTicks " +
-        "FROM Music m LEFT JOIN RemoteTrack r ON r.MusicId=m.Id " + CueSourceJoin + "LEFT JOIN main.AnalysisRecord a ON a.MusicId=m.Id " +
-        "WHERE ((" + VisibleLocal + ") OR (" + VisibleRemote + "))";
+        "a.Fingerprint AS StatusFingerprint,length(a.Data) AS StatusDataLength,a.RetryAfterTicks AS StatusRetryTicks ";
+    private const string SourceJoins = "LEFT JOIN RemoteTrack r ON r.MusicId=m.Id " + CueSourceJoin;
+    private const string VisibleSources = "((" + VisibleLocal + ") OR (" + VisibleRemote + "))";
+    private const string SourcesMain = SourceColumns + "FROM Music m " + SourceJoins +
+        "LEFT JOIN main.AnalysisRecord a ON a.MusicId=m.Id WHERE " + VisibleSources;
 
     /// <summary>按曲目查询已提交版本。</summary>
     public Task<AnalysisRecord?> FindAsync(int id) => WithCache<AnalysisRecord?>(db => db.FindWithQuery<AnalysisRecord>("SELECT * FROM " + Table + " WHERE MusicId=?", id));
@@ -153,6 +169,20 @@ public sealed class AnalysisRepository(SQLiteAsyncConnection connection, Func<st
     public Task SaveAsync(AnalysisRecord row) => WithCache(db => db.Execute(
         "INSERT OR REPLACE INTO " + Table + " (MusicId,SourceKey,Fingerprint,Version,Data,RetryAfterTicks) VALUES(?,?,?,?,?,?)",
         row.MusicId,row.SourceKey,row.Fingerprint,row.Version,row.Data,row.RetryAfterTicks));
+    internal Task<bool> SaveIfCurrentAsync(AnalysisRecord row, int revision, AnalysisSource? retrySource = null) => WithCache(db =>
+    {
+        if (revision != CacheRevision) return false;
+        string current = "INSERT OR REPLACE INTO " + Table + " (MusicId,SourceKey,Fingerprint,Version,Data,RetryAfterTicks) " +
+            "SELECT ?,?,?,?,?,? WHERE EXISTS(" + SourceSelectSql + " AND m.Id=? AND (" + SourceKeySql + ")=?";
+        if (retrySource is null)
+            return db.Execute(current + ")", row.MusicId, row.SourceKey, row.Fingerprint, row.Version, row.Data,
+                row.RetryAfterTicks, row.MusicId, row.SourceKey) == 1;
+
+        // A late retry must not replace a failure from another attempt or a result that is already complete.
+        return db.Execute(current + " AND a.Version=2 AND length(a.Data)=0 AND a.Fingerprint=? AND a.RetryAfterTicks=?)",
+            row.MusicId, row.SourceKey, row.Fingerprint, row.Version, row.Data, row.RetryAfterTicks, row.MusicId,
+            row.SourceKey, retrySource.StatusFingerprint, retrySource.StatusRetryTicks) == 1;
+    });
     /// <summary>分页读取可见分析行；流式校准不保留全库向量矩阵。</summary>
     public Task<List<AnalysisRecord>> ReadVectorsAsync(int after) => WithCache(db => db.Query<AnalysisRecord>(VectorPageSql, after));
 

@@ -2747,11 +2747,13 @@ SHA-256: {5}
   <data name="LocateCurrentTrackButton.[using:Microsoft.UI.Xaml.Controls]ToolTipService.ToolTip" xml:space="preserve"><value>Locate current track</value></data>
   <data name="AnalysisTitle" xml:space="preserve"><value>Background music analysis</value></data>
   <data name="AnalysisDescription" xml:space="preserve"><value>Analyze timbre, rhythm and other musical features to discover songs with a similar style and improve home recommendations.</value></data>
+  <data name="AnalysisRetryFailed" xml:space="preserve"><value>Retry failed items</value></data>
   <data name="AnalysisProgress" xml:space="preserve"><value>Completed {0} / discovered {1} · queued {2} · failed {3}</value></data>
   <data name="AnalysisIdle" xml:space="preserve"><value>Waiting for new music</value></data>
   <data name="AnalysisDisabled" xml:space="preserve"><value>Analysis disabled</value></data>
   <data name="AnalysisScanning" xml:space="preserve"><value>Checking eligible files</value></data>
   <data name="AnalysisRunning" xml:space="preserve"><value>Analyzing</value></data>
+  <data name="AnalysisRetrying" xml:space="preserve"><value>Retrying failed items</value></data>
   <data name="AnalysisError" xml:space="preserve"><value>Analysis interrupted; will retry</value></data>
   <data name="HomeReasonAudio" xml:space="preserve"><value>Similar musical style</value></data>
   <data name="HomeReasonCommunity" xml:space="preserve"><value>Similar on Last.fm</value></data>
@@ -3586,6 +3588,8 @@ Server: {1}</value>
   <data name="FavoriteM3u8Writing" xml:space="preserve"><value>Writing M3U8…</value></data>
   <data name="FavoriteM3u8ImportResultCounts" xml:space="preserve"><value>Added {0} · Already in favorites {1} · Skipped {2} · Duplicates merged {3}</value></data>
   <data name="FavoriteM3u8Changed" xml:space="preserve"><value>Some songs changed after the preview. Import again to see the current results.</value></data>
+  <data name="FavoriteM3u8ReviewVersionChanged" xml:space="preserve"><value>The song or file version changed after the preview.</value></data>
+  <data name="FavoriteM3u8ReviewFavoriteChanged" xml:space="preserve"><value>The favorite status or song record changed after the preview.</value></data>
   <data name="FavoriteM3u8ImportDone" xml:space="preserve"><value>Favorites imported</value></data>
   <data name="FavoriteM3u8ExportDone" xml:space="preserve"><value>Favorites exported</value></data>
   <data name="FavoriteM3u8ExportNotificationBody" xml:space="preserve"><value>{1} favorites saved to {0}.</value></data>

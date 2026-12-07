@@ -1,3 +1,26 @@
+## 2026-12-07 修复 M3U8 导入、歌单排序与队列持久化
+
+- `MusicDatabaseService.M3u8` 在批量导入时按路径查询候选。原样重导仍离线的条目时跳过曲库候选查询。远程曲目不可用时仍可播放匹配的完整本地缓存，缓存清空或切换后保留已固定的版本并将条目标为不可用。
+- `MusicPlaylistFile`、`M3u8ImportStore` 校验显式 CUE 的起止时间。轨界不符的条目保持不可用，导出时保留原指令。
+- `RemoteSyncService` 在用户执行「同步同名歌单」时允许唯一、可写的同名 M3U8 歌单配对。歧义、只读和已占用的项目跳过。
+- `FavoriteM3u8Transfer` 通过 v19 曲库迁移加入本地路径和远程曲目标识索引，预览和确认时按候选匹配与复核。
+- `FavoriteM3u8TransferViewModel` 关闭通知时释放详情，合并结果列出预览后变动而略过的曲目。
+- `PlaybackCheckpointCoordinator` 忽略对队列没有影响的曲库对账，避免重写播放状态。
+- `PlayListViewModel` 在歌单卡片拖动时保留现有摘要和封面。`LastFmFavoriteStore` 仅更新顺序有变化的最爱项，保留同曲顺序，避免向 Last.fm 发送收藏状态更新。
+
+## 2026-12-07 音乐分析重试读取修复后的文件
+
+- `AudioAnalysisService` 对同一音源路径的失败项读取当前文件版本，原地修复后可直接重试。
+
+## 2026-12-07 修复音乐库顶栏过早换行
+
+- `MusicBrowsePage` 按页头内容的实际宽度安排标签和筛选器，空间不足时才换行，筛选器的每一行都与页面右边缘保持 16 DIP 间距。
+
+## 2026-12-07 后台音乐分析支持重试失败项
+
+- `AudioAnalysisSettingsControl` 在分析计数旁提供「重试失败项」，将符合条件的失败曲目重新排队。
+- `AudioAnalysisService` 将失败详情单独记录为 `AudioAnalysisFailures-*.log`，可从播放器的「打开日志目录」查看。
+
 ## 2026-12-07 对齐歌曲版本详情并调整重启播放行为
 
 - `MusicDetailControl` 将格式与状态文字对齐到同一首行基线，统一状态列起点，允许长文本换行。

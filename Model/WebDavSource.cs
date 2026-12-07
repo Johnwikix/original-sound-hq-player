@@ -41,7 +41,24 @@ public sealed class RemoteTrack
 {
     [PrimaryKey] public int MusicId { get; set; }
     [Indexed] public int SourceId { get; set; }
-    public string Href { get; set; } = "";
+    private string? _locatorHrefHash;
+    public string Href
+    {
+        get;
+        set
+        {
+            if (field != value) _locatorHrefHash = null;
+            field = value;
+        }
+    } = "";
+
+    [System.Text.Json.Serialization.JsonIgnore]
+    public string? LocatorHrefHash
+    {
+        get => _locatorHrefHash ??= string.IsNullOrWhiteSpace(Href) ? null
+            : Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(Href))).ToLowerInvariant();
+        set => _locatorHrefHash = value;
+    }
     public string ParentHref { get; set; } = "";
     public long Length { get; set; } = -1;
     public string ETag { get; set; } = "";

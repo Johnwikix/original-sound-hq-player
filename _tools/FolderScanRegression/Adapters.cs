@@ -43,15 +43,22 @@ namespace CommunityToolkit.WinUI
 {
     public static class DispatcherExtensions
     {
-        public static Task EnqueueAsync(this TestDispatcher dispatcher, Func<Task> action) => action();
+        public static Task EnqueueAsync(this TestDispatcher dispatcher, Func<Task> action)
+        {
+            dispatcher.RunBeforeNextEnqueue();
+            return action();
+        }
         public static Task EnqueueAsync(this TestDispatcher dispatcher, Action action)
         {
+            dispatcher.RunBeforeNextEnqueue();
             action();
             return Task.CompletedTask;
         }
     }
     public class TestDispatcher
     {
+        public Action? BeforeNextEnqueue;
+        internal void RunBeforeNextEnqueue() => Interlocked.Exchange(ref BeforeNextEnqueue, null)?.Invoke();
         public bool HasThreadAccess => true;
         public bool TryEnqueue(Action action) { action(); return true; }
     }
@@ -178,6 +185,7 @@ namespace WinUIMusicPlayer.Services
         public MusicDatabaseService(string path)
         {
             _dbConnection = new(path);
+            _playlistAudioCache = new();
             Lyrics = new(_dbConnection, new Lyrics.LyricsParser());
         }
         public async Task InitializeAsync()
@@ -191,6 +199,8 @@ namespace WinUIMusicPlayer.Services
             await _dbConnection.CreateTableAsync<MusicLyrics>();
             await Lyrics.InitializeAsync();
             await _dbConnection.ExecuteAsync("CREATE INDEX IX_Music_Path_NoCase ON Music(Path COLLATE NOCASE)");
+            await _dbConnection.ExecuteAsync("CREATE INDEX IX_Music_LocalLocatorKey ON Music(LocalLocatorKey)");
+            await _dbConnection.ExecuteAsync("CREATE INDEX IX_Music_CueLocatorKey ON Music(CueLocatorKey)");
         }
         public Task<List<Folder>> GetFolders() => _dbConnection.Table<Folder>().ToListAsync();
         public Task<List<Music>> GetMusicListAsync() => _dbConnection.Table<Music>().Where(m => !m.IsDetached).ToListAsync();

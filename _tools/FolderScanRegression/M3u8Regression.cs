@@ -17,6 +17,9 @@ internal static partial class M3u8Regression
             int batchReads = await CheckDirectCueExpansionAsync(fixture.FullName);
             await CheckDirectCueRecoveryAsync(fixture.FullName);
             await CheckDirectCueV17Async(fixture.FullName);
+            await CheckExplicitCueRangesAsync(fixture.FullName, alreadyIndexed: false);
+            await CheckExplicitCueRangesAsync(fixture.FullName, alreadyIndexed: true);
+            await CheckRemoteCacheAsync(fixture.FullName);
             Check(batchReads == 4,
                 $"three distinct audio sources and one ordinary file are read once across the batch (observed {batchReads} reads)");
         }

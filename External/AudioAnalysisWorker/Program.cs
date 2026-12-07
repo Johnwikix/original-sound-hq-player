@@ -27,6 +27,7 @@ while (true)
     if (line is null) break;
     if (line.Length > 32768) break;
     AnalysisReply reply;
+    string stage = "request";
     var cpuStart = process.TotalProcessorTime;
     try
     {
@@ -34,18 +35,23 @@ while (true)
         var source = job.GetInput();
         source.Validate();
         if (!Path.IsPathFullyQualified(source.Path) || source.Path.StartsWith(@"\") || source.Path.EndsWith(".part", StringComparison.OrdinalIgnoreCase))
-            throw new InvalidDataException();
+            throw new InvalidDataException("Analysis requires a complete local audio file.");
+        stage = "prepare-features";
         extractor ??= new();
         input ??= new float[320000];
         scratch ??= new float[65536];
         var vectors = new float[384];
+        stage = "open-decoder";
         using (var decoder = new AudioDecoder(source, scratch))
         {
-            if (!double.IsFinite(decoder.Duration) || decoder.Duration <= 0) throw new InvalidDataException();
+            if (!double.IsFinite(decoder.Duration) || decoder.Duration <= 0)
+                throw new InvalidDataException("The audio stream has no usable duration.");
             for (int clip = 0; clip < 3; clip++)
             {
                 double start = Math.Clamp(decoder.Duration * (.2 + clip * .3) - 5, 0, Math.Max(0, decoder.Duration - 10));
-                if (decoder.ReadClip(start, input) <= 0) throw new InvalidDataException();
+                stage = "decode-clip-" + (clip + 1);
+                if (decoder.ReadClip(start, input) <= 0) throw new InvalidDataException("No audio samples were decoded.");
+                stage = "extract-clip-" + (clip + 1);
                 extractor.Extract(input, vectors.AsSpan(clip * 128, 128));
             }
         }
@@ -54,7 +60,10 @@ while (true)
     }
     catch (Exception ex) when (ex is not OutOfMemoryException)
     {
-        reply = new(null, ex.GetType().Name);
+        string reason = ex is IOException or InvalidDataException or TimeoutException or ArgumentException ? ex.Message : "";
+        if (reason.Length > 384 || reason.AsSpan().IndexOfAny("/\\@?=%#\r\n") >= 0) reason = "";
+        string context = stage + ": " + ex.GetType().Name;
+        reply = new(null, reason.Length == 0 ? context : context + ": " + reason);
         // 损坏文件同样背压，避免失败重试形成忙循环。
         await Task.Delay(250);
     }
