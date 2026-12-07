@@ -178,6 +178,15 @@
                         <FontIcon Glyph="{x:Bind tools:BindUtils.CheckBoxGlyphConverter(ViewModel.MasterEnabled), Mode=OneWay}" />
                     </MenuFlyoutItem.Icon>
                 </MenuFlyoutItem>
+                <MenuFlyoutSeparator />
+                <MenuFlyoutSubItem
+                    x:Name="OutputDeviceOptions"
+                    IsEnabled="False"
+                    Text="{x:Bind tools:ToolUtils.GetString('OutputDeviceLabel')}">
+                    <MenuFlyoutSubItem.Icon>
+                        <FontIcon Glyph="&#xED33;" />
+                    </MenuFlyoutSubItem.Icon>
+                </MenuFlyoutSubItem>
             </MenuFlyout>
         </Button.Flyout>
     </Button>

@@ -18,7 +18,7 @@
     <PackageReference Include="Microsoft.Windows.CsWinRT" Version="2.3.2-prerelease.261026.1-nogcpressure" />
     <PackageReference Include="CommunityToolkit.Mvvm" Version="8.4.2" />
     <PackageReference Include="Microsoft.Extensions.DependencyInjection" Version="10.0.13" />
-    <Compile Include="../../Model/FavoriteM3u8Transfer.cs" />
+    <Compile Include="../../Model/FavoriteM3u8Transfer.cs;../../Model/BassOutputDevice.cs" />
     <Compile Include="../../Services/AppLifecycle.cs;../../Services/ApplicationTasks.cs" />
     <Compile Include="../../ViewModel/Controls/FavoriteM3u8TransferViewModel.cs;../../ViewModel/Controls/FavoriteM3u8ReviewViewModel.cs" />
     <Compile Include="../../Controls/PlaybackMoreButton.xaml.cs;../../View/Controls/FavoriteM3u8Notice.xaml.cs;../../View/SubView/FavoriteM3u8ReviewContent.xaml.cs;../../View/SubView/FavoriteM3u8Dialogs.cs" />

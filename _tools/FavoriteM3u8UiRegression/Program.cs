@@ -95,7 +95,11 @@ public sealed partial class App : Application
         var menu = (MenuFlyout)button.Flyout;
         var import = (MenuFlyoutItem)menu.Items[0];
         var export = (MenuFlyoutItem)menu.Items[1];
-        Check(MenuPartsAreInOrder(menu), "favorites actions and separator precede the existing equalizer");
+        var output = (MenuFlyoutSubItem)menu.Items[^1];
+        var app = toolbar.ViewModel.AppViewModel;
+        var refreshDevices = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        app.RefreshOutputDevices = () => refreshDevices.Task;
+        Check(MenuPartsAreInOrder(menu), "favorites precede playback actions and the output submenu follows the bottom separator");
         string moreActions = ToolUtils.GetString("PlaybackMoreActions");
         Check(!string.IsNullOrWhiteSpace(moreActions) && moreActions != "PlaybackMoreActions" && AutomationProperties.GetName(button) == moreActions &&
             Equals(ToolTipService.GetToolTip(button), moreActions), "more menu tooltip and accessible name use the same localized text");
@@ -103,12 +107,28 @@ public sealed partial class App : Application
         await OpenMenuAsync(menu, button);
         await WaitUntil(() => db.FavoriteCountReads == 1);
         Check(import.IsEnabled && !export.IsEnabled, "the home-page menu enables import and disables export for empty favorites");
+        Check(output.Text == ToolUtils.GetString("OutputDeviceLabel") && !output.IsEnabled && output.Items.Count == 0,
+            "the localized output submenu is disabled while its first enumeration is pending");
+        var system = new BassOutputDevice { Tag = "Default device [WASAPI Shared]" };
+        var endpoint = new BassOutputDevice { Tag = "USB speakers [WASAPI Shared]" };
+        var missing = new BassOutputDevice { Tag = "Disconnected speakers", IsAvailable = false };
+        app.BassOutputDevices.Add(system);
+        app.BassOutputDevices.Add(endpoint);
+        app.BassOutputDevices.Add(missing);
+        app.SelectedDevice = endpoint;
+        refreshDevices.SetResult();
+        await WaitUntil(() => output.IsEnabled);
+        var rows = output.Items.Cast<RadioMenuFlyoutItem>().ToArray();
+        Check(rows.Length == 3 && rows[1].IsChecked && rows[1].Text == endpoint.Tag &&
+            rows.Count(item => item.IsChecked) == 1 && !rows[2].IsEnabled,
+            "asynchronous enumeration fills the open menu, checks the selection and disables disconnected outputs");
         await CloseMenuAsync(menu);
 
         db.FavoriteCount = 5;
         page.ShowSettings();
         await OpenMenuAsync(menu, button);
         await WaitUntil(() => export.IsEnabled);
+        Check(ReferenceEquals(output.Items[1], rows[1]), "reopening with the same devices preserves the radio items");
         Check(export.Text == ToolUtils.GetString("FavoriteM3u8ExportMenu") &&
             import.Text == ToolUtils.GetString("FavoriteM3u8ImportMenu"), "page switches keep the same menu with favorite-specific labels and a fresh full-library count");
         await CloseMenuAsync(menu);
@@ -119,11 +139,16 @@ public sealed partial class App : Application
         var detail = page.DetailToolbar;
         var detailButton = (Button)detail.FindName("MoreButton");
         var detailMenu = (MenuFlyout)detailButton.Flyout;
+        app.SelectedDevice = system;
         await OpenMenuAsync(detailMenu, detailButton);
         await WaitUntil(() => db.FavoriteCountReads == 3);
         Check(ReferenceEquals(toolbar.FavoriteTransfer, detail.FavoriteTransfer) && detailButton.ActualWidth > 0 &&
             MenuPartsAreInOrder(detailMenu) && detailMenu.Items[1].IsEnabled,
             "the narrow playing-detail toolbar shares the same actions and state");
+        var detailRows = ((MenuFlyoutSubItem)detailMenu.Items[^1]).Items.Cast<RadioMenuFlyoutItem>().ToArray();
+        Check(detailRows[0].IsChecked && detailRows.Count(item => item.IsChecked) == 1 &&
+            detailRows[0].GroupName != rows[0].GroupName && rows[1].IsChecked,
+            "playing detail reads the shared selection and uses an independent radio group");
         await CloseMenuAsync(detailMenu);
 
         var native = new FavoriteM3u8Dialogs(page.XamlRoot);
@@ -228,7 +253,8 @@ public sealed partial class App : Application
 
     private static bool MenuPartsAreInOrder(MenuFlyout menu) =>
         menu.Items[0].Name == "ImportFavoritesItem" && menu.Items[1].Name == "ExportFavoritesItem" &&
-        menu.Items[2] is MenuFlyoutSeparator && menu.Items[3].Name == "EqualizerItem";
+        menu.Items[2] is MenuFlyoutSeparator && menu.Items[3].Name == "EqualizerItem" &&
+        menu.Items[^2] is MenuFlyoutSeparator && menu.Items[^1].Name == "OutputDeviceOptions";
 
     private static T? Find<T>(Page page, string name) where T : FrameworkElement =>
         VisualTreeHelper.GetOpenPopupsForXamlRoot(page.XamlRoot)

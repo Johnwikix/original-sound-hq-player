@@ -3,6 +3,7 @@ using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using System;
 using System.Threading.Tasks;
+using WinUIMusicPlayer.Model;
 using WinUIMusicPlayer.Services;
 using WinUIMusicPlayer.View.SubView;
 using WinUIMusicPlayer.ViewModel.Controls;
@@ -11,6 +12,7 @@ namespace WinUIMusicPlayer.Controls;
 
 public sealed partial class PlaybackMoreButton : UserControl
 {
+    private readonly string _outputDeviceGroup = Guid.NewGuid().ToString("N");
     private IDisposable? _session;
     private bool _menuOpen;
     private bool _editingCurve;
@@ -42,7 +44,56 @@ public sealed partial class PlaybackMoreButton : UserControl
         _menuOpen = true;
         _session ??= App.Services.GetRequiredService<EditorSessions>().Attach(ViewModel.StopAsync);
         _ = ViewModel.OnViewLoadedAsync(trackCorrectionDevices: false);
-        await FavoriteTransfer.RefreshMenuAsync();
+        UpdateOutputDeviceMenu();
+        await Task.WhenAll(FavoriteTransfer.RefreshMenuAsync(), RefreshOutputDeviceMenuAsync());
+    }
+
+    private async Task RefreshOutputDeviceMenuAsync()
+    {
+        await ViewModel.AppViewModel.GetWasapiDeviceAsync();
+        if (_menuOpen) UpdateOutputDeviceMenu();
+    }
+
+    private void UpdateOutputDeviceMenu()
+    {
+        var app = ViewModel.AppViewModel;
+        var devices = app.BassOutputDevices;
+        var items = OutputDeviceOptions.Items;
+
+        // Preserve the submenu's items and focus when enumeration returns the same options.
+        bool devicesChanged = items.Count != devices.Count;
+        for (int index = 0; !devicesChanged && index < devices.Count; index++)
+            devicesChanged = !ReferenceEquals(items[index].Tag, devices[index]);
+
+        if (devicesChanged)
+        {
+            items.Clear();
+            foreach (var device in devices)
+            {
+                var item = new RadioMenuFlyoutItem
+                {
+                    GroupName = _outputDeviceGroup,
+                    Text = device.Tag,
+                    Tag = device,
+                    IsEnabled = device.IsAvailable
+                };
+                item.Click += SelectOutputDevice_Click;
+                items.Add(item);
+            }
+        }
+
+        foreach (RadioMenuFlyoutItem item in items)
+        {
+            bool isSelected = ReferenceEquals(item.Tag, app.SelectedDevice);
+            if (item.IsChecked != isSelected) item.IsChecked = isSelected;
+        }
+        OutputDeviceOptions.IsEnabled = items.Count > 0;
+    }
+
+    private void SelectOutputDevice_Click(object sender, RoutedEventArgs args)
+    {
+        if (sender is RadioMenuFlyoutItem { Tag: BassOutputDevice device })
+            ViewModel.AppViewModel.SelectedDevice = device;
     }
 
     private void OnMenuClosed(object sender, object args)

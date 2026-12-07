@@ -1,3 +1,4 @@
+using System.Collections.ObjectModel;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.Windows.ApplicationModel.Resources;
@@ -34,6 +35,17 @@ namespace WinUIMusicPlayer.ViewModel
     {
         public bool CanPublishState => true;
         public int SpectralEnhancement => 0;
+        public ObservableCollection<BassOutputDevice> BassOutputDevices { get; } = new();
+        public BassOutputDevice SelectedDevice
+        {
+            get => field;
+            set
+            {
+                if (value.IsAvailable && BassOutputDevices.Contains(value)) field = value;
+            }
+        } = null!;
+        public Func<Task>? RefreshOutputDevices { get; set; }
+        public Task GetWasapiDeviceAsync() => RefreshOutputDevices?.Invoke() ?? Task.CompletedTask;
         public FixtureProgress Progress { get; } = new();
     }
 
