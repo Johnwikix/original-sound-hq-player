@@ -32,6 +32,9 @@
     <Content Include="../../Assets/default_cover_*.png" Link="Assets/%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
     <Compile Include="../../Helper/PlaybackCoverImage.cs" />
     <Compile Include="../../Helper/CustomAcrylicSystemBackdrop.cs" />
+    <Compile Include="../../DesktopLyrics/DesktopLyricsMode.cs;../../DesktopLyrics/TaskbarDesktopLyricsHost.cs" />
+    <Compile Include="../../Helper/WindowHelper.cs" />
+    <Compile Include="../../Model/DesktopLyricsMode.cs;../../Model/SaveDesktopLyricsState.cs" />
     <Compile Include="../../State/AppearancePreferencesState.cs;../../State/PlaybackSpectrumPreferencesState.cs" />
     <Compile Include="../../Model/EffectComboBoxItem.cs" />
     <Compile Include="../../Model/FontInfo.cs" />

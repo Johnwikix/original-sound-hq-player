@@ -1,5 +1,5 @@
 ﻿<?xml version="1.0" encoding="utf-8" ?>
-<winex:WindowEx
+<Window
     x:Class="WinUIMusicPlayer.DesktopLyrics.DesktopLyricsWindow"
     xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
@@ -9,7 +9,6 @@
     xmlns:interactivity="using:Microsoft.Xaml.Interactivity"
     xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
     xmlns:tools="using:WinUIMusicPlayer.Utils"
-    xmlns:winex="using:WinUIEx"
     Title="DesktopLyrics"
     mc:Ignorable="d">
     <desktop:DesktopLyricsInputGrid
@@ -330,4 +329,4 @@
             </Grid>
         </Grid>
     </desktop:DesktopLyricsInputGrid>
-</winex:WindowEx>
+</Window>

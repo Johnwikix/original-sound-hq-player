@@ -13,6 +13,7 @@ using Microsoft.UI.Xaml.Input;
 using Microsoft.UI.Xaml.Media;
 using Microsoft.UI.Xaml.Shapes;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
 using System;
 using System.Collections.Generic;
 using System.ComponentModel;
@@ -37,7 +38,6 @@ namespace WinUIMusicPlayer.DesktopLyrics
 
     /// <summary>
     /// 桌面歌词悬浮窗：透明、置顶、不进任务栏/Alt-Tab。
-    /// 基类与 spectrum 一致使用 WinUIEx.WindowEx。
     /// 解锁态：标准窗口（标题栏 + 可调整大小），按住内容区任意位置拖动；
     /// 悬浮模式锁定态：GWL_STYLE 移除标题栏/边框位 + OR-in WS_POPUP（WinUIEx ToggleWindowStyle，
     /// 含 SWP_FRAMECHANGED）+ 整窗点击穿透常开（WS_EX_LAYERED 进锁定态一次性设置常驻，
@@ -46,7 +46,9 @@ namespace WinUIMusicPlayer.DesktopLyrics
     /// 其余 200ms 慢轮询只做进窗检测与自愈，BetterLyrics OverlayInputHelper 思路），
     /// 慢轮询附带自愈：窗口被前后台切换偶发置为不可见/最小化时无焦点拉回并重申置顶。
     /// </summary>
-    public sealed partial class DesktopLyricsWindow : WinUIEx.WindowEx, IDisposable
+    // WindowEx 在首个 WM_SHOWWINDOW 读取仅顶层窗口才具有的 Presenter。
+    // 任务栏模式在首次显示前已成为原生子窗口，沿用 WinUI Window 和 HWND 扩展。
+    public sealed partial class DesktopLyricsWindow : Window, IDisposable
     {
         private const int DefaultWidth = 1800;
         private const int DefaultHeight = 280;
@@ -64,6 +66,7 @@ namespace WinUIMusicPlayer.DesktopLyrics
 
         private IDesktopLyricsRenderer? _renderer;
         private readonly IntPtr _hwnd;
+        private readonly AppWindow _observedAppWindow;
         private readonly DesktopLyricsMode _mode;
         private ThemeStyleHelper? _themeStyleHelper;
 
@@ -72,6 +75,8 @@ namespace WinUIMusicPlayer.DesktopLyrics
         /// <summary>任务栏模式媒体信息来源。播放命令仍由现有 PlaybackCommands 统一守卫。</summary>
         public AppViewModel AppViewModel { get; } = App.Services.GetRequiredService<AppViewModel>();
         public PlaybackCommands Playback { get; } = App.Services.GetRequiredService<PlaybackCommands>();
+        internal IntPtr NativeHandle => _hwnd;
+        internal bool UserCloseRequested { get; private set; }
         private ICommand ShowMainWindowCommand => App.Services.GetRequiredService<TrayViewModel>().ShowWindowCommand;
         private ICommand ToggleDesktopLyricsLockCommand =>
             App.Services.GetRequiredService<TrayViewModel>().ToggleDesktopLyricsLockCommand;
@@ -83,7 +88,7 @@ namespace WinUIMusicPlayer.DesktopLyrics
         private DispatcherQueueTimer? _idleTimer;    // 200ms，锁定态常驻：进窗检测 + 自愈
         private WindowStyle? _originalWindowStyle;   // 首次锁定前缓存的解锁态样式
         private bool _disposed;
-        private bool _isOverlayVisible = true;
+        private bool _isOverlayVisible;
         private IDesktopLyricsBoundsHost? _taskbarHost;
         private uint? _taskbarManipulationPointerId;
         private TaskbarResizeEdge _taskbarResizeEdge;
@@ -115,6 +120,7 @@ namespace WinUIMusicPlayer.DesktopLyrics
             _mode = mode is DesktopLyricsMode.Floating or DesktopLyricsMode.Taskbar
                 ? mode
                 : DesktopLyricsMode.Floating;
+            _isOverlayVisible = _mode == DesktopLyricsMode.Floating;
             InitializeComponent();
             // Window 的 x:Bind 默认等到 Activated 才初始化；歌词窗口以 Show(false)
             // 显示，任务栏模式还会成为 WS_CHILD，必须主动连接命令、图标和双向绑定。
@@ -136,6 +142,7 @@ namespace WinUIMusicPlayer.DesktopLyrics
                 ConfigureTaskbarToolTips();
             }
             _hwnd = WinRT.Interop.WindowNative.GetWindowHandle(this);
+            _observedAppWindow = AppWindow;
 
             // 渲染器按"逐字效果"开关选择：CanvasLyricsRenderer（Win2D 逐字扫光）或
             // TextBlockLyricsRenderer（文本描边）。开关变化经 PropertyChanged 热切换（EnsureRenderer）。
@@ -160,7 +167,8 @@ namespace WinUIMusicPlayer.DesktopLyrics
             TimeProgressBus.CurrentPlayingTimeChanged += OnTimeProgressChanged;
             OffsetMsBus.Changed += OnOffsetChanged;
             IsPlayingBus.Changed += OnIsPlayingChanged;
-            AppWindow.Changed += OnAppWindowChanged;
+            _observedAppWindow.Changed += OnAppWindowChanged;
+            if (_mode == DesktopLyricsMode.Taskbar) _observedAppWindow.Closing += OnTaskbarWindowClosing;
             ViewModel.PropertyChanged += OnViewModelPropertyChanged;
             AppViewModel.PropertyChanged += OnAppViewModelPropertyChanged;
             Closed += OnWindowClosed;
@@ -181,9 +189,10 @@ namespace WinUIMusicPlayer.DesktopLyrics
             }
             _taskbarSpectrumTimer = DispatcherQueue.CreateTimer();
             _taskbarSpectrumTimer.Interval = TimeSpan.FromMilliseconds(33);
-            _taskbarSpectrumTimer.Tick += (_, _) => UpdateTaskbarSpectrumVisual();
-            _taskbarSpectrumTimer.Start();
+            _taskbarSpectrumTimer.Tick += OnTaskbarSpectrumTick;
         }
+
+        private void OnTaskbarSpectrumTick(DispatcherQueueTimer sender, object args) => UpdateTaskbarSpectrumVisual();
 
         private void SetTaskbarSpectrumTimerRunning(bool running)
         {
@@ -277,7 +286,7 @@ namespace WinUIMusicPlayer.DesktopLyrics
 
         private void UpdateTaskbarSpectrumVisual()
         {
-            if (_disposed || _mode != DesktopLyricsMode.Taskbar) return;
+            if (_disposed || !_isOverlayVisible || _mode != DesktopLyricsMode.Taskbar) return;
             if (_taskbarFftRequested && PlayerService.CurrentFftSnapshot is { } snapshot &&
                 snapshot.Sequence != _taskbarLastFftSequence)
             {
@@ -303,7 +312,7 @@ namespace WinUIMusicPlayer.DesktopLyrics
 
         private void UpdateTaskbarSpectrumState()
         {
-            if (_mode != DesktopLyricsMode.Taskbar) return;
+            if (_disposed || _mode != DesktopLyricsMode.Taskbar) return;
             // Keep the request armed while a local track is selected. The
             // command service replays it after an audio-process reconnect, and
             // AudioPlayer emits frames only while a playable PCM stream is
@@ -464,6 +473,8 @@ namespace WinUIMusicPlayer.DesktopLyrics
         {
             if (_disposed || _isOverlayVisible == visible) return;
             _isOverlayVisible = visible;
+            SetTaskbarSpectrumTimerRunning(visible);
+            UpdateTaskbarSpectrumState();
             if (!visible)
             {
                 StopHoverTimer();
@@ -478,16 +489,13 @@ namespace WinUIMusicPlayer.DesktopLyrics
                     UpdateTaskbarMediaControls();
                     SetTaskbarCoverHover(false);
                     TaskbarCoverFade.Enable = false;
-                    SetTaskbarSpectrumTimerRunning(false);
                     DismissTaskbarOutputFlyout();
-                    WindowHelper.ShowWindow(_hwnd, WindowHelper.SW_HIDE);
                 }
                 else
                 {
                     RootGrid.ReleasePointerCaptures();
                     AppWindow.Hide();
                 }
-                UpdateTaskbarSpectrumState();
                 return;
             }
 
@@ -497,8 +505,6 @@ namespace WinUIMusicPlayer.DesktopLyrics
             {
                 UpdateTaskbarControlPanelVisual();
                 UpdateTaskbarMedia();
-                SetTaskbarSpectrumTimerRunning(true);
-                WindowHelper.ShowWindow(_hwnd, WindowHelper.SW_SHOWNOACTIVATE);
             }
             else
             {
@@ -506,7 +512,6 @@ namespace WinUIMusicPlayer.DesktopLyrics
                 ApplyLock(ViewModel.IsLocked);
             }
             UpdateAdaptiveColorMode();
-            UpdateTaskbarSpectrumState();
         }
 
         /// <summary>窗口创建后由 Manager 以 VM 初值调用一次；后续锁定变化经 ViewModel.PropertyChanged 触发（幂等）。</summary>
@@ -807,7 +812,9 @@ namespace WinUIMusicPlayer.DesktopLyrics
 
         public void Dispose()
         {
-            if (!_disposed) Close();
+            if (_disposed) return;
+            try { Close(); }
+            finally { ReleaseResources(); }
         }
 
         private void ConfigureWindow()
@@ -1248,6 +1255,7 @@ namespace WinUIMusicPlayer.DesktopLyrics
 
         private void OnAppWindowChanged(AppWindow sender, AppWindowChangedEventArgs args)
         {
+            if (_disposed) return;
             if (_mode == DesktopLyricsMode.Taskbar)
             {
                 if (args.DidVisibilityChange && !sender.IsVisible)
@@ -1284,17 +1292,22 @@ namespace WinUIMusicPlayer.DesktopLyrics
             UpdateTaskbarSpectrumBrush();
         }
 
+        private void OnTaskbarWindowClosing(AppWindow sender, AppWindowClosingEventArgs args) =>
+            UserCloseRequested = !args.Cancel;
+
         private void OnWindowClosed(object sender, WindowEventArgs args)
         {
-            if (_mode == DesktopLyricsMode.Taskbar)
+            try { ReleaseResources(); }
+            finally
             {
-                DismissTaskbarOutputFlyout();
-                TaskbarOutputFlyout.Content = null;
-                _taskbarHost = null;
-                SetTaskbarCursor(TaskbarResizeEdge.None);
+                if (_mode == DesktopLyricsMode.Taskbar) DesktopLyricsManager.OnTaskbarWindowClosed(this);
             }
-            Bindings?.StopTracking();
-            TaskbarCoverFade.Enable = false;
+        }
+
+        internal void ReleaseResources()
+        {
+            if (_disposed) return;
+            _disposed = true;
             if (App.MainWindow is not null)
             {
                 App.MainWindow.themeChanged -= MainWindow_themeChanged;
@@ -1303,24 +1316,56 @@ namespace WinUIMusicPlayer.DesktopLyrics
             TimeProgressBus.CurrentPlayingTimeChanged -= OnTimeProgressChanged;
             OffsetMsBus.Changed -= OnOffsetChanged;
             IsPlayingBus.Changed -= OnIsPlayingChanged;
-            AppWindow.Changed -= OnAppWindowChanged;
             ViewModel.PropertyChanged -= OnViewModelPropertyChanged;
             AppViewModel.PropertyChanged -= OnAppViewModelPropertyChanged;
+            _taskbarHost = null;
+            if (_taskbarSpectrumTimer is { } spectrumTimer)
+            {
+                spectrumTimer.Stop();
+                spectrumTimer.Tick -= OnTaskbarSpectrumTick;
+                _taskbarSpectrumTimer = null;
+            }
+            StopHoverTimer();
+            StopIdleTimer();
+            StopAdaptiveColorTimer();
             if (_taskbarFftRequested)
             {
                 _taskbarFftRequested = false;
                 PlayerService.SetFftEnabled(FftConsumer.Taskbar, enabled: false);
             }
-            _taskbarSpectrumTimer?.Stop();
-            _taskbarSpectrumTimer = null;
-            Closed -= OnWindowClosed;
-            StopHoverTimer();
-            StopIdleTimer();
-            StopAdaptiveColorTimer();
             ViewModel.PersistBounds();
             _renderer?.Dispose();
             _renderer = null;
-            _disposed = true;
+            Bindings?.StopTracking();
+            ReleaseWindowEvents();
+            TaskbarCoverFade.Enable = false;
+            if (_mode == DesktopLyricsMode.Taskbar)
+            {
+                if (TaskbarOutputFlyout.IsOpen) TaskbarOutputFlyout.Hide();
+                TaskbarOutputFlyout.Content = null;
+                SetTaskbarCursor(TaskbarResizeEdge.None);
+            }
+        }
+
+        private void ReleaseWindowEvents()
+        {
+            try
+            {
+                try { Closed -= OnWindowClosed; }
+                finally
+                {
+                    try { _observedAppWindow.Changed -= OnAppWindowChanged; }
+                    finally
+                    {
+                        if (_mode == DesktopLyricsMode.Taskbar)
+                            _observedAppWindow.Closing -= OnTaskbarWindowClosing;
+                    }
+                }
+            }
+            catch (Exception ex)
+            {
+                App.GetLogger<DesktopLyricsWindow>().LogDebug(ex, "解除桌面歌词窗口事件订阅失败");
+            }
         }
     }
 }
