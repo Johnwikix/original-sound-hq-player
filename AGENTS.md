@@ -15,6 +15,10 @@
 
 - 曲库建表、增列、批量重写和关系迁移统一从 `LibraryDatabaseMigration.OpenAsync` 进入。新增大规模数据库结构变更或数据改写时（包括仅改变行数据的迁移），必须递增 `LibraryDatabaseMigration.CurrentVersion`，同时保留各业务迁移自己的幂等条件。
 - `PRAGMA main.user_version` 由统一入口在全部迁移和完整性检查成功后提交。新增迁移应在隔离旧库上验证备份可独立恢复、失败后重启可继续，以及同代重启不会重复备份。
+- 新增迁移时标明它适用的来源版本，由统一入口按来源和目标版本选择执行的步骤。更新仓库生成的旧库用例，验证旧库导入、迁移中断、原备份复用、同代重开和保留的数据身份。
+- 在 Windows x64 用 PowerShell 7 和 .NET 11 运行 `./_tools/LibraryMigrationGate/Run.ps1`。可用 `-Check Source`、`-Check RepeatScan` 或 `-Check Publish` 分开运行。按 README 配置定制 CsWinRT 包源，也可传 `-CsWinRTSource <目录>`，或用 `-DownloadCsWinRT` 从作者的 GitHub Release 下载并校验固定哈希。已缓存所有依赖时可用 `-Offline`。检出路径较深时可用 `-ScratchRoot <短路径>` 缩短 SQLite 备份路径。
+- GitHub Actions 的 `Library migration gate` 在 PR、合并队列及 `fnmusic`、`master` 推送执行同一入口，也可手动运行。检查自动发现直接链接迁移源码的回归项目，要求用 `LibraryDatabaseMigration*.cs` 编入所有 partial。WebDAV 保存 UI 项目在门禁中编译，其交互回归由带桌面与凭据保管库的独立宿主执行。如需强制合并前通过检查，请在 GitHub 保护分支的规则或 ruleset 中选定该检查为必需状态。
+- 发布检查先从全新目录生成 Release/x64 剪裁及 ReadyToRun 产物，再检查符号并加载新 DLL，调用生产迁移入口验证仓库生成的隔离旧曲库。日志记录程序集哈希、源库、活动库及备份的路径、版本和大小。
 
 ## 发布剪裁与 XAML 绑定
 

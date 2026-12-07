@@ -22,6 +22,7 @@ internal static class Program
                 await CrossProtocolSyncChecks.RunAsync(deadline.Token);
                 await LostSyncResponseChecks.RunAsync(deadline.Token);
             }
+            else if (args is ["catalog-storage-gate"]) await RemoteVersionSyncChecks.RunAsync(deadline.Token, includeStorageReport: true);
             else if (args[0] == "sync-manual") await ManualRemoteSyncChecks.RunAsync(deadline.Token);
             else if (args[0] == "sync-live") await LiveRemoteSyncChecks.RunAsync(deadline.Token);
             else await RunLiveAsync(args[0], deadline.Token);
@@ -35,7 +36,7 @@ internal static class Program
         catch (Exception ex)
         {
             // Network diagnostics may contain signed request URLs. Only fixture assertions include their messages.
-            Console.Error.WriteLine(ex is CheckException ? ex.Message : $"FAIL {ex.GetType().Name}");
+            Console.Error.WriteLine(ex is CheckException || args is ["catalog-storage-gate"] ? ex.Message : $"FAIL {ex.GetType().Name}");
             return 1;
         }
     }

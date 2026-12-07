@@ -1,3 +1,8 @@
+## 2026-12-07 曲库升级回归检查
+
+- `LibraryDatabaseMigration` 按来源和目标版本执行适用的升级步骤，可复测较早曲库和中断后的重试。
+- `LibraryMigrationGate` 在 Windows 本地和 GitHub Actions 运行迁移回归、重复扫描和 Release/x64 剪裁迁移验收。发布验收使用隔离曲库，校验独立恢复、数据身份、完整性和同代重开。
+
 ## 2026-12-07 曲库 v20 存储迁移与增量刷新
 
 - `LibraryDatabaseMigration`、`SongVersionStore` 压缩版本操作快照并兼容既有格式。迁移前保留可独立恢复的备份，迁移中归档未被歌词表覆盖的旧歌词，清理已确认无引用的歌单行和重复索引。

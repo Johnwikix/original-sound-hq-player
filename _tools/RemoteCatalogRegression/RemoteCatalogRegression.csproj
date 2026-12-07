@@ -22,6 +22,7 @@
     <Compile Include="../../Services/WebDav/WebDavTransport.cs;../../Services/WebDav/WebDavCertificates.cs" />
     <Compile Include="../../Services/WebDav/RemoteReadSession.cs;../../Services/WebDav/RemoteResourceVersion.cs;../../Services/WebDav/RemoteAudioCache.cs;../../Services/WebDav/WebDavCachePaths.cs;../../Services/WebDav/WebDavPlaybackBridge.cs;../../Services/WebDav/WebDavReadFailure.cs" />
     <Compile Include="../FeiNiuSyncRegression/PlaylistModelFixture.cs" />
+    <Compile Include="../FolderScanRegression/DatabaseFootprint.cs" Link="DatabaseFootprint.cs" />
     <Compile Include="../SongVersionRegression/Stubs.cs" Link="CommandStubs.cs" />
   </ItemGroup>
 </Project>

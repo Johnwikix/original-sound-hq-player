@@ -6,6 +6,8 @@
 dotnet run --project _tools/RemoteCatalogRegression -c Release
 ```
 
+使用 `dotnet run --project _tools/RemoteCatalogRegression -c Release -- catalog-storage-gate` 单独执行 Navidrome 曲库重复扫描、收藏和歌单同步检查。固定 HTTP 输入只访问进程内测试端点。`REMOTE_CATALOG_STORAGE_GATE_JSON` 记录目录和同步前后各表行数、撤销与队列等选定列的载荷，以及主库和 WAL 的长度。断言允许新的目录运行标记和成功时间，并核对曲目标识和已同步的业务状态。
+
 验证真实服务时，将测试账号信息放入当前进程的 `REMOTE_CATALOG_URL`、`REMOTE_CATALOG_USER`、`REMOTE_CATALOG_PASSWORD`，传入 `jellyfin` 或 `navidrome`。测试覆盖认证、目录及重复同步、封面、FLAC 和 MP3 的原始字节定位。测试服务各需要一首 FLAC、一首 MP3 和一张曲库封面。
 
 ```powershell

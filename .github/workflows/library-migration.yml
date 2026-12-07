@@ -1,0 +1,33 @@
+name: Library migration
+
+on:
+  pull_request:
+  push:
+    branches:
+      - fnmusic
+      - master
+  merge_group:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: library-migration-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  library-migration:
+    name: Library migration gate
+    runs-on: windows-2025-vs2026
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@v6
+        with:
+          dotnet-version: '11.0.100'
+      - name: Source regressions, repeat scans and trimmed Release migration
+        shell: pwsh
+        run: ./_tools/LibraryMigrationGate/Run.ps1 -DownloadCsWinRT -ScratchRoot $env:RUNNER_TEMP

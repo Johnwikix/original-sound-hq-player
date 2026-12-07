@@ -26,13 +26,18 @@ if (args is ["--m3u8"])
     return;
 }
 
-if (args is not ["--metadata"]) await FolderAccessRegression.RunAsync();
+if (args is not (["--metadata"] or ["--library-storage-gate"])) await FolderAccessRegression.RunAsync();
 
 string artifactsRoot = Path.GetFullPath(Path.Combine(Environment.CurrentDirectory, "artifacts"));
 string root = Path.Combine(artifactsRoot, "FolderScanRegression-" + Guid.NewGuid());
 Directory.CreateDirectory(root);
 try
 {
+    if (args is ["--library-storage-gate"])
+    {
+        await LibraryStorageGate.RunAsync(root);
+        return;
+    }
     if (args is ["--metadata"])
     {
         await MetadataRegression.RunAsync(root);

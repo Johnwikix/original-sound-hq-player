@@ -86,6 +86,7 @@ try
         return;
     }
     await MigrationBackupChecks.RunAsync(root, Check);
+    await MigrationVersionChecks.RunAsync(root, Check);
     await StorageV20Checks.RunAsync(root, Check);
     await NavidromeAliasChecks.RunAsync(root, Check);
     await FeiNiuAliasChecks.RunAsync(root, Check);

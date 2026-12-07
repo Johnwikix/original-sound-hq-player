@@ -102,7 +102,7 @@ namespace WinUIMusicPlayer.Services
                 string documents = Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments);
                 string? preferred = string.IsNullOrEmpty(documents) ? null : Path.Combine(documents, "OriginalSoundPlayer", "DataBase");
                 _dbConnection = await LibraryDatabaseMigration.OpenAsync(preferred, ApplicationData.Current.LocalFolder.Path,
-                    InitializeSchemaAsync, path => _logger.LogInformation("已验证曲库迁移前备份：{BackupPath}", path),
+                    path => _logger.LogInformation("已验证曲库迁移前备份：{BackupPath}", path), InitializeSchemaAsync,
                     ex => _logger.LogWarning(ex, "曲库旧备份清理失败，下次打开曲库时重试"),
                     ex => _logger.LogWarning(ex, "曲库迁移后的文件压缩未完成，SQLite 会保留并重用空闲页"));
                 AppViewModel = App.Services.GetRequiredService<AppViewModel>();
@@ -114,13 +114,13 @@ namespace WinUIMusicPlayer.Services
             }
         }
 
-        private async Task InitializeSchemaAsync(SQLiteAsyncConnection db, bool upgrading)
+        private async Task InitializeSchemaAsync(SQLiteAsyncConnection db, LibraryDatabaseMigration.DatabaseVersion version)
         {
             await db.CreateTableAsync<Music>();
             await CueLibrarySchema.InitializeAsync(db);
             await CueMetadataOverrides.EnsureSchemaAsync(db);
             await db.ExecuteAsync("UPDATE Music SET SourceId = 0 WHERE SourceId IS NULL");
-            await EnsureRemoteCatalogSchemaAsync(db, upgrading);
+            await EnsureRemoteCatalogSchemaAsync(db, version);
             Analysis = new WinUIMusicPlayer.Services.AudioAnalysis.AnalysisRepository(db, () => AppSettings.MusicCoverCache);
             await Analysis.InitializeAsync();
             await db.CreateTableAsync<PendingMetadataWrite>();
@@ -138,7 +138,7 @@ namespace WinUIMusicPlayer.Services
             await db.CreateTableAsync<PlayListMusic>();
             await M3u8ImportStore.InitializeAsync(db);
             await EnsureRemoteSyncPlaylistColumnsAsync(db);
-            await RemoteSyncStore.InitializeAsync(db, upgrading);
+            await RemoteSyncStore.InitializeAsync(db, version);
             Versions = new SongVersionStore(db);
             await Versions.InitializeAsync(MigrateWebDavScopes);
             await FavoriteLocatorSchema.InitializeAsync(db);
@@ -152,7 +152,7 @@ namespace WinUIMusicPlayer.Services
             try
             {
                 await db.CreateTableAsync<PlaybackHistory>();
-                if (upgrading)
+                if (version.Includes(20))
                     await db.ExecuteAsync("""
                         UPDATE PlaybackHistory SET SongIdAtPlay=m.SongId
                         FROM Music AS m WHERE PlaybackHistory.MusicId=m.Id AND m.SongId>0
@@ -161,7 +161,7 @@ namespace WinUIMusicPlayer.Services
                 await db.ExecuteAsync(
                     "CREATE INDEX IF NOT EXISTS IX_PlaybackHistory_StartedAt ON PlaybackHistory(StartedAt)");
             }
-            catch (Exception ex) when (!upgrading)
+            catch (Exception ex) when (!version.Upgrading)
             {
                 _logger.LogError(ex, "初始化播放统计表失败，统计功能降级不可用: {Message}", ex.Message);
             }

@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Security.Cryptography;
@@ -20,35 +21,60 @@ internal static partial class LibraryDatabaseMigration
 
     private const int BackupLimit = 5;
 
+    internal readonly record struct DatabaseVersion(int? SourceVersion, int TargetVersion)
+    {
+        internal bool Upgrading => SourceVersion != TargetVersion;
+
+        internal bool Includes(int version) => SourceVersion < version && version <= TargetVersion;
+    }
+
+    internal readonly record struct StorageMigration(int Version, Action<SQLiteConnection> Migrate,
+        Func<SQLiteAsyncConnection, Action<Exception>?, Task>? AfterCommit = null);
+
+    internal static IReadOnlyList<StorageMigration> StorageMigrations { get; } =
+        [new(20, MigrateStorageV20, ReclaimMigrationFreePagesAsync)];
+
     [GeneratedRegex(@"\AMusicDatabase\.v[0-9]+-to-v[0-9]+\.[0-9A-F]{64}\.db\z")]
     private static partial Regex BackupFileName();
 
-    internal static async Task<SQLiteAsyncConnection> OpenAsync(string? documentsDirectory, string localDirectory,
+    internal static Task<SQLiteAsyncConnection> OpenAsync(string? documentsDirectory, string localDirectory,
         Func<SQLiteAsyncConnection, bool, Task> initializeSchema, Action<string> backupReady, Action<Exception>? cleanupWarning = null,
+        Action<Exception>? compactionWarning = null) => OpenAsync(documentsDirectory, localDirectory, backupReady,
+            (database, version) => initializeSchema(database, version.Upgrading), cleanupWarning, compactionWarning);
+
+    internal static Task<SQLiteAsyncConnection> OpenAsync(string? documentsDirectory, string localDirectory, Action<string> backupReady,
+        Func<SQLiteAsyncConnection, DatabaseVersion, Task> initializeSchema, Action<Exception>? cleanupWarning = null,
+        Action<Exception>? compactionWarning = null) => OpenAsync(documentsDirectory, localDirectory, CurrentVersion, StorageMigrations,
+            initializeSchema, backupReady, cleanupWarning, compactionWarning);
+
+    internal static async Task<SQLiteAsyncConnection> OpenAsync(string? documentsDirectory, string localDirectory,
+        int targetVersion, IReadOnlyList<StorageMigration> migrations, Func<SQLiteAsyncConnection, DatabaseVersion, Task> initializeSchema,
+        Action<string> backupReady, Action<Exception>? cleanupWarning = null,
         Action<Exception>? compactionWarning = null)
     {
         // 启动方在 UI 线程。定位、SQLite 在线备份和完整性检查全部在工作线程完成。
         var prepared = await Task.Run(() =>
         {
-            var result = Prepare(documentsDirectory, localDirectory, backupReady);
+            var result = Prepare(documentsDirectory, localDirectory, targetVersion, backupReady);
             PruneBackups(result.Path, result.Backup, cleanupWarning);
             return result;
         }).ConfigureAwait(false);
         var database = new SQLiteAsyncConnection(prepared.Path);
         try
         {
-            await initializeSchema(database, prepared.Upgrade).ConfigureAwait(false);
-            if (prepared.Upgrade)
+            await initializeSchema(database, prepared.Version).ConfigureAwait(false);
+            if (prepared.Version.Upgrading)
             {
-                if (prepared.Backup is not null)
+                foreach (var step in migrations.Where(step => prepared.Version.Includes(step.Version)).OrderBy(step => step.Version))
                 {
-                    await database.RunInTransactionAsync(MigrateStorageV20).ConfigureAwait(false);
-                    await ReclaimMigrationFreePagesAsync(database, compactionWarning).ConfigureAwait(false);
+                    await database.RunInTransactionAsync(step.Migrate).ConfigureAwait(false);
+                    if (step.AfterCommit is { } afterCommit)
+                        await afterCommit(database, compactionWarning).ConfigureAwait(false);
                 }
                 await database.RunInTransactionAsync(db =>
                 {
                     CheckIntegrity(db);
-                    db.Execute($"PRAGMA main.user_version={CurrentVersion}");
+                    db.Execute($"PRAGMA main.user_version={prepared.Version.TargetVersion}");
                     if (HasTable(db, CheckpointTable)) db.Execute("DELETE FROM LibraryMigrationCheckpoint");
                 }).ConfigureAwait(false);
             }
@@ -61,39 +87,46 @@ internal static partial class LibraryDatabaseMigration
         }
     }
 
-    private static (string Path, bool Upgrade, string? Backup) Prepare(string? documentsDirectory, string localDirectory, Action<string> backupReady)
+    private static (string Path, DatabaseVersion Version, string? Backup) Prepare(string? documentsDirectory, string localDirectory,
+        int targetVersion, Action<string> backupReady)
     {
         var (active, source) = LocateDatabase(documentsDirectory, localDirectory);
-        if (source is null) return (active, true, null);
+        if (source is null) return (active, new DatabaseVersion(null, targetVersion), null);
         bool importing = !string.Equals(source, active, StringComparison.OrdinalIgnoreCase);
         // 打开已有活动库时允许 SQLite 回滚上次崩溃留下的热日志。旧库始终只读。
         using var original = new SQLiteConnection(source, importing ? SQLiteOpenFlags.ReadOnly : SQLiteOpenFlags.ReadWrite);
         int previous = original.ExecuteScalar<int>("PRAGMA main.user_version");
-        if (previous < 0 || previous > CurrentVersion ||
+        int pendingTarget = HasTable(original, CheckpointTable)
+            ? original.ExecuteScalar<int>("SELECT COALESCE(MAX(TargetVersion),0) FROM LibraryMigrationCheckpoint WHERE TargetVersion>?", previous)
+            : 0;
+        if (previous < 0 || previous > targetVersion || pendingTarget > targetVersion ||
             (HasTable(original, "SongVersionSchema") &&
              original.ExecuteScalar<int>("SELECT Version FROM SongVersionSchema WHERE Id=1") > SongVersionSchemaRecord.CurrentVersion))
             throw new InvalidDataException($"此曲库需要更新版本的播放器：{source}");
-        bool upgrade = previous < CurrentVersion;
-        if (!upgrade && !importing) return (active, false, null);
+        DatabaseVersion version = new(previous, targetVersion);
+        if (!version.Upgrading && !importing) return (active, version, null);
 
         if (original.ExecuteScalar<int>("PRAGMA main.page_count") == 0)
         {
             if (!importing && (Exists(Path.Combine(Path.GetDirectoryName(active)!, LegacyFile)) ||
                 Exists(Path.Combine(localDirectory, LegacyFile))))
                 throw new InvalidDataException($"活动曲库为空，旧曲库仍在。请先移走空库再重试：{active}");
-            return (active, true, null);
+            return (active, new DatabaseVersion(null, targetVersion), null);
         }
 
         string backupDirectory = Path.Combine(Path.GetDirectoryName(active)!, "Backups");
-        string? checkpoint = HasTable(original, CheckpointTable)
-            ? original.ExecuteScalar<string>("SELECT Sha256 FROM LibraryMigrationCheckpoint WHERE TargetVersion=?", CurrentVersion)
+        // 后续版本接手中断的迁移时，最早的目标仍用于定位原始快照，不能备份已部分迁移的数据。
+        int backupTarget = pendingTarget == 0 ? targetVersion : original.ExecuteScalar<int>(
+            "SELECT MIN(TargetVersion) FROM LibraryMigrationCheckpoint WHERE TargetVersion>?", previous);
+        string? checkpoint = pendingTarget != 0
+            ? original.ExecuteScalar<string>("SELECT Sha256 FROM LibraryMigrationCheckpoint WHERE TargetVersion=?", backupTarget)
             : null;
-        string prefix = Path.Combine(backupDirectory, $"MusicDatabase.v{previous}-to-v{CurrentVersion}.");
+        string prefix = Path.Combine(backupDirectory, $"MusicDatabase.v{previous}-to-v{backupTarget}.");
         string backup;
         string digest;
         try
         {
-            if (checkpoint is null)
+            if (pendingTarget == 0)
             {
                 Directory.CreateDirectory(backupDirectory);
                 digest = CreateSnapshot(original, prefix, previous);
@@ -101,7 +134,7 @@ internal static partial class LibraryDatabaseMigration
             else
             {
                 // 校验实际字节，不能把同名但已被替换的有效 SQLite 文件当作原始恢复点。
-                if (checkpoint.Length != 64 || !checkpoint.All(char.IsAsciiHexDigit))
+                if (checkpoint is not { Length: 64 } || !checkpoint.All(char.IsAsciiHexDigit))
                     throw new InvalidDataException("曲库中的备份校验值无效。");
                 digest = checkpoint;
                 VerifyDigest(prefix + digest + ".db", digest);
@@ -125,16 +158,16 @@ internal static partial class LibraryDatabaseMigration
             }
             finally { File.Delete(temporary); }
         }
-        if (upgrade && checkpoint is null)
+        if (version.Upgrading && pendingTarget < targetVersion)
         {
             using var writable = new SQLiteConnection(active, SQLiteOpenFlags.ReadWrite);
             writable.RunInTransaction(() =>
             {
                 writable.Execute("CREATE TABLE IF NOT EXISTS LibraryMigrationCheckpoint(TargetVersion INTEGER PRIMARY KEY, Sha256 TEXT NOT NULL)");
-                writable.Execute("INSERT INTO LibraryMigrationCheckpoint(TargetVersion,Sha256) VALUES(?,?)", CurrentVersion, digest);
+                writable.Execute("INSERT INTO LibraryMigrationCheckpoint(TargetVersion,Sha256) VALUES(?,?)", targetVersion, digest);
             });
         }
-        return (active, upgrade, backup);
+        return (active, version, backup);
     }
 
     private static void PruneBackups(string active, string? verifiedBackup, Action<Exception>? cleanupWarning)

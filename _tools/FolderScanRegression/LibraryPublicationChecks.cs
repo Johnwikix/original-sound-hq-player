@@ -11,6 +11,63 @@ internal static class LibraryPublicationChecks
         public string Detail { get; set; } = "";
     }
 
+    internal static async Task<object> MeasureGateReadsAsync(SQLiteAsyncConnection database, int[] trackIds)
+    {
+        await database.CloseAsync();
+        var startup = await LibraryStorageGate.MeasureAsync(ReadSnapshotAsync);
+        var warmSnapshot = await LibraryStorageGate.SampleAsync(ReadSnapshotAsync);
+        var oneTrack = await LibraryStorageGate.SampleAsync(() => ReadDeltaAsync(1), () => ChangeTracksAsync(1));
+        const int smallBatch = 16;
+        var batch = await LibraryStorageGate.SampleAsync(() => ReadDeltaAsync(smallBatch), () => ChangeTracksAsync(smallBatch));
+        Check(oneTrack.MedianManagedBytes < warmSnapshot.MedianManagedBytes / 2 && batch.MedianManagedBytes < warmSnapshot.MedianManagedBytes / 2,
+            "both small deltas allocate less than half of a full projection on the same library");
+
+        List<string> statements = [];
+        var native = database.GetConnection();
+        native.Tracer = statements.Add;
+        native.Trace = true;
+        string deltaSelect;
+        try
+        {
+            await ReadSnapshotAsync();
+            await ChangeTracksAsync(smallBatch);
+            await ReadDeltaAsync(smallBatch);
+            var projections = statements.Where(sql => sql.Contains("FROM Music WHERE IsDetached", StringComparison.OrdinalIgnoreCase) ||
+                sql.Contains("CROSS JOIN Music AS m", StringComparison.OrdinalIgnoreCase) && sql.Contains("SELECT m.", StringComparison.OrdinalIgnoreCase)).ToArray();
+            Check(projections.Length == 2 && projections.All(sql => !sql.Contains("SELECT *", StringComparison.OrdinalIgnoreCase) &&
+                !sql.Contains("LocalLocatorKey", StringComparison.OrdinalIgnoreCase) && !sql.Contains("CueLocatorKey", StringComparison.OrdinalIgnoreCase)),
+                "library reads omit persistent locator columns");
+            string deltaStatement = projections.Single(sql => sql.Contains("LibraryChangedMusic", StringComparison.OrdinalIgnoreCase));
+            deltaSelect = deltaStatement[deltaStatement.IndexOf("SELECT ", StringComparison.OrdinalIgnoreCase)..];
+        }
+        finally
+        {
+            native.Trace = false;
+            native.Tracer = null;
+        }
+
+        var plan = (await database.QueryAsync<QueryPlan>("EXPLAIN QUERY PLAN " + deltaSelect)).Select(step => step.Detail).ToArray();
+        Check(plan.Any(step => step.Contains("SEARCH m USING INTEGER PRIMARY KEY", StringComparison.OrdinalIgnoreCase)),
+            "delta plan seeks into Music by its primary key");
+        return new { Rows = trackIds.Length, Startup = startup, WarmSnapshot = warmSnapshot, OneTrack = oneTrack, SmallBatch = batch, SmallBatchRows = smallBatch, DeltaQueryPlan = plan };
+
+        async Task ReadSnapshotAsync()
+        {
+            var snapshot = await LibraryChanges.ReadSnapshotAsync(database, includePlaylists: true);
+            Check(snapshot.Music.Count == trackIds.Length && snapshot.Entries.Count == 1 && snapshot.Playlists?.Count == 1,
+                "startup projection returns the complete library and its playlist");
+        }
+
+        Task ChangeTracksAsync(int count) => database.ExecuteAsync($"UPDATE Music SET PlayCount=PlayCount+1 WHERE Id IN ({string.Join(',', trackIds.Take(count))})");
+
+        async Task ReadDeltaAsync(int count)
+        {
+            var delta = await LibraryChanges.ReadAsync(database);
+            Check(delta is not null && delta.TrackIds.Count == count && delta.Tracks.Count == count &&
+                delta.EntryIds.Count == 0 && delta.TrackIds.Order().SequenceEqual(trackIds.Take(count)), "delta returns exactly the committed IDs");
+        }
+    }
+
     internal static async Task RunAsync(string fixture)
     {
         string path = Path.Combine(fixture, "publication.db");

@@ -139,7 +139,7 @@ internal static class MetadataRegression
         await AcknowledgeAfterBusyAsync(root);
     }
 
-    private static async Task LockedCoverAllocationAsync(string root)
+    internal static async Task<object> LockedCoverAllocationAsync(string root)
     {
         var db = new MusicDatabaseService(Path.Combine(root, "metadata-allocation.db"));
         await db.InitializeAsync();
@@ -157,17 +157,16 @@ internal static class MetadataRegression
                 heldFiles.Add(new(path, FileMode.Open, FileAccess.Read, FileShare.Read));
             }
 
-            _ = await db.Connection.Table<PendingMetadataWrite>().ToListAsync();
-            long baselineStart = GC.GetTotalAllocatedBytes(precise: true);
-            int baselineCount = (await db.Connection.Table<PendingMetadataWrite>().ToListAsync()).Count;
-            long baselineAllocated = GC.GetTotalAllocatedBytes(precise: true) - baselineStart;
-            await db.FlushMetadataWritesAsync(default);
-            long start = GC.GetTotalAllocatedBytes(precise: true);
-            await db.FlushMetadataWritesAsync(default);
-            long allocated = GC.GetTotalAllocatedBytes(precise: true) - start;
-            Console.WriteLine($"Metadata queue, eight locked 1 MiB covers: {baselineAllocated:N0} managed bytes in the original full-row read, {allocated:N0} in a new forced pass.");
-            Check(allocated < cover.Length && baselineCount == 8 && await db.Connection.Table<PendingMetadataWrite>().CountAsync() == 8,
+            var fullRows = await LibraryStorageGate.SampleAsync(async () =>
+                Check((await db.Connection.Table<PendingMetadataWrite>().ToListAsync()).Count == 8, "baseline returns the eight queued full rows"));
+            var forcedPass = await LibraryStorageGate.SampleAsync(() => db.FlushMetadataWritesAsync(default));
+            int retained = await db.Connection.Table<PendingMetadataWrite>().CountAsync();
+            long retainedCoverBytes = await db.Connection.ExecuteScalarAsync<long>("SELECT sum(length(Cover)) FROM PendingMetadataWrite");
+            Console.WriteLine($"Metadata queue, eight locked 1 MiB covers: {fullRows.MedianManagedBytes:N0} managed bytes in the original full-row read, {forcedPass.MedianManagedBytes:N0} in a forced pass.");
+            Check(forcedPass.MedianManagedBytes < cover.Length && fullRows.MedianManagedBytes >= retainedCoverBytes &&
+                retained == 8 && retainedCoverBytes == (long)retained * cover.Length,
                 "locked cover snapshots are not materialized or dropped during a retry");
+            return new { CoverBytesPerRow = cover.Length, RetainedRows = retained, RetainedCoverBytes = retainedCoverBytes, FullRows = fullRows, ForcedLockedPass = forcedPass };
         }
         finally
         {
@@ -235,7 +234,7 @@ internal static class MetadataRegression
         string path = Path.Combine(directory, LibraryDatabaseMigration.ActiveFile);
         string? originalBackup = null;
         bool interrupt = true;
-        int previousVersion = LibraryDatabaseMigration.CurrentVersion - 1;
+        const int previousVersion = 19;
         using (var old = new SQLite.SQLiteConnection(path))
         {
             old.Execute("CREATE TABLE PendingMetadataWrite(Path TEXT PRIMARY KEY COLLATE NOCASE, Cover BLOB, Title TEXT)");

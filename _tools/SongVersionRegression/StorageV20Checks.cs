@@ -57,6 +57,9 @@ internal static class StorageV20Checks
         await fixture.ExecuteAsync("INSERT INTO MusicLyrics(MusicId,Lyrics,TranslatedLyrics,UserSelected) VALUES(1,?,?,1),(9001,?,?,7),(9002,?,?,0)",
             original, translation, "orphan", "orphan translation", "referenced legacy", "");
         await fixture.ExecuteAsync("INSERT INTO PlayListMusic(Id,PlayListId,MusicId) VALUES(1,7,9000),(2,7,1000),(3,8,1001),(4,7,1002),(5,7,1003),(6,7,2),(7,7,1004)");
+        await fixture.ExecuteAsync("UPDATE PlayListMusic SET [Order]=CASE Id WHEN 6 THEN 10 WHEN 5 THEN 20 WHEN 4 THEN 30 WHEN 2 THEN 40 WHEN 7 THEN 40 ELSE 0 END");
+        await fixture.ExecuteAsync("CREATE TABLE RetainedPlaylistReference(EntryId INTEGER REFERENCES PlayListMusic(Id))");
+        await fixture.ExecuteAsync("INSERT INTO RetainedPlaylistReference VALUES(6),(7)");
         await fixture.ExecuteAsync("UPDATE PlayListMusic SET RemoteTrackGuid='remote' WHERE Id=2");
         await fixture.ExecuteAsync("UPDATE PlayListMusic SET RequestedMusicId=1 WHERE Id=4");
         await fixture.ExecuteAsync("CREATE TABLE M3u8ImportSource(PlaylistId INTEGER PRIMARY KEY)");
@@ -82,6 +85,20 @@ internal static class StorageV20Checks
             failed.Execute("DROP TRIGGER RejectSnapshotMigration");
         }
 
+        await InterruptAfterStorageCommitAsync(directory, path => check(path == backup, "retry before compaction reuses the original v19 backup"));
+        string[] stableTables = ["Music", "MusicLyrics", "PlayListMusic", Archive, Journal];
+        using (var pending = new SQLiteConnection(active))
+        {
+            check(pending.ExecuteScalar<int>("PRAGMA user_version") == 19 && pending.ExecuteScalar<int>($"SELECT COUNT(*) FROM {Archive}") > 0,
+                "a stop after storage commits leaves the version pending with migrated rows");
+            foreach (string table in stableTables)
+                foreach (string operation in new[] { "INSERT", "UPDATE", "DELETE" })
+                    pending.Execute($"""
+                        CREATE TRIGGER RejectReplay_{table}_{operation} BEFORE {operation} ON {table}
+                        BEGIN SELECT RAISE(ABORT,'fixed migration input was rewritten'); END
+                        """);
+        }
+
         var migrated = await LibraryDatabaseMigration.OpenAsync(null, directory, InitializeSchemaAsync,
             path => check(path == backup, "v20 retry uses the verified pre-migration backup"));
         try
@@ -90,8 +107,14 @@ internal static class StorageV20Checks
                 "v20 generation commits after storage migration");
             check(await migrated.ExecuteScalarAsync<int>("SELECT COUNT(*) FROM PlayListMusic WHERE Id=1") == 0 &&
                 await migrated.ExecuteScalarAsync<int>("SELECT COUNT(*) FROM PlayListMusic") == 6 &&
-                await migrated.ExecuteScalarAsync<int>("SELECT SongId FROM PlayListMusic WHERE Id=6") == playlistSongId,
-                "legacy playlist cleanup retains remote, M3U8, history, valid music and pinned entries");
+                await migrated.ExecuteScalarAsync<int>("SELECT SongId FROM PlayListMusic WHERE Id=6") == playlistSongId &&
+                (await migrated.QueryScalarsAsync<int>("SELECT Id FROM PlayListMusic WHERE PlayListId=7 ORDER BY [Order],Id")).SequenceEqual([6, 5, 4, 2, 7]),
+                "legacy playlist cleanup retains remote, M3U8, history, valid music and pinned entries in their original order");
+            check(await migrated.ExecuteScalarAsync<string>("PRAGMA quick_check") == "ok" &&
+                await migrated.ExecuteScalarAsync<int>("SELECT COUNT(*) FROM pragma_foreign_key_check") == 0 &&
+                await migrated.ExecuteScalarAsync<int>("SELECT COUNT(*) FROM PlayListMusic p WHERE p.SongId>0 AND NOT EXISTS (SELECT 1 FROM Song s WHERE s.Id=p.SongId)") == 0,
+                "storage cleanup preserves database integrity and valid playlist relations");
+            check(true, "retrying fixed v19 inputs succeeds with writes to all migrated tables prohibited");
             check(await migrated.ExecuteScalarAsync<int>("SELECT COUNT(*) FROM RemoteSyncPlaylistEntry WHERE DeletedLocally=1") == 1,
                 "remote tombstones survive storage cleanup");
             check(await migrated.ExecuteScalarAsync<int>("SELECT COUNT(*) FROM Music INDEXED BY IX_Music_SongId WHERE SongId=?", songId) == 1 &&
@@ -108,6 +131,9 @@ internal static class StorageV20Checks
             check(migratedOperation.BeforeJson is null && migratedOperation.AfterJson is null &&
                 ReadCompressed(migratedOperation.SnapshotData!) == second,
                 "old JSON is preserved exactly in the compressed format");
+            foreach (string table in stableTables)
+                foreach (string operation in new[] { "INSERT", "UPDATE", "DELETE" })
+                    await migrated.ExecuteAsync($"DROP TRIGGER RejectReplay_{table}_{operation}");
             await new SongVersionStore(migrated).UndoAsync(operationId);
             var restored = await migrated.GetAsync<VersionLyricsOverrideRecord>(1);
             check(restored.Lyrics == original && restored.TranslatedLyrics == translation && restored.PronunciationLyrics == "[00:03.00]ことば",
@@ -123,6 +149,21 @@ internal static class StorageV20Checks
         check(old.ExecuteScalar<int>("PRAGMA user_version") == 19 && old.ExecuteScalar<string>("PRAGMA quick_check") == "ok" &&
             old.Get<MusicLyrics>(9001).Lyrics == "orphan" && old.Get<SongVersionOperationRecord>(operationId).BeforeJson is not null,
             "v20 backup independently opens with old rows and original JSON");
+    }
+
+    private static async Task InterruptAfterStorageCommitAsync(string directory, Action<string> backupReady)
+    {
+        var steps = LibraryDatabaseMigration.StorageMigrations.Select(step => step with
+        {
+            AfterCommit = (_, _) => Task.FromException(new InvalidOperationException("interrupted after storage commit"))
+        }).ToArray();
+        try
+        {
+            await LibraryDatabaseMigration.OpenAsync(null, directory, 20, steps,
+                (db, version) => InitializeSchemaAsync(db, version.Upgrading), backupReady);
+            throw new InvalidOperationException("Expected interruption before the global version commit.");
+        }
+        catch (InvalidOperationException ex) when (ex.Message == "interrupted after storage commit") { }
     }
 
     internal static async Task RunExistingLibraryAsync(string root, string source, Action<bool, string> check)

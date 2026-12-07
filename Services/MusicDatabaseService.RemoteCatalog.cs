@@ -14,6 +14,9 @@ namespace WinUIMusicPlayer.Services;
 
 public partial class MusicDatabaseService
 {
+    internal static Task EnsureRemoteCatalogSchemaAsync(SQLiteAsyncConnection db, LibraryDatabaseMigration.DatabaseVersion version) =>
+        EnsureRemoteCatalogSchemaAsync(db, version.Includes(7));
+
     internal static async Task EnsureRemoteCatalogSchemaAsync(SQLiteAsyncConnection db, bool upgrading)
     {
         await db.CreateTableAsync<WebDavSource>().ConfigureAwait(false);

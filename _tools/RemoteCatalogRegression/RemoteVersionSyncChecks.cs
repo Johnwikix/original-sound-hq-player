@@ -1,5 +1,7 @@
 using System.Collections.Concurrent;
 using System.Diagnostics;
+using System.Text.Json;
+using System.Text.Json.Serialization;
 using BassPlayerIpc.Shared;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.UI.Dispatching;
@@ -22,19 +24,29 @@ internal static class RemoteVersionSyncChecks
     private const string Lossy = "lossy";
     private const string OlderFavorite = "already-starred";
 
-    internal static Task RunAsync(CancellationToken token) => TestDispatcher.RunAsync(async () =>
+    internal static Task RunAsync(CancellationToken token, bool includeStorageReport = false) => TestDispatcher.RunAsync(async () =>
     {
         var directory = Directory.CreateTempSubdirectory("remote-version-sync-");
         try
         {
-            var db = await LibraryDatabaseMigration.OpenAsync(null, directory.FullName, InitializeAsync, _ => { });
-            try { await VerifyAsync(db, token); }
+            var db = await LibraryDatabaseMigration.OpenAsync(null, directory.FullName, _ => { }, async (database, version) =>
+            {
+                await database.CreateTableAsync<Music>();
+                await database.CreateTableAsync<PlayList>();
+                await database.CreateTableAsync<PlayListMusic>();
+                await database.CreateTableAsync<MusicLyrics>();
+                await MusicDatabaseService.EnsureRemoteCatalogSchemaAsync(database, version);
+                await RemoteSyncStore.InitializeAsync(database, version);
+                await new SongVersionStore(database).InitializeAsync();
+                await new WinUIMusicPlayer.Services.Lyrics.LyricsRepository(database, new()).InitializeAsync();
+            });
+            try { await VerifyAsync(db, token, includeStorageReport); }
             finally { await db.CloseAsync(); }
         }
         finally { directory.Delete(recursive: true); }
     });
 
-    private static async Task VerifyAsync(SQLiteAsyncConnection db, CancellationToken token)
+    private static async Task VerifyAsync(SQLiteAsyncConnection db, CancellationToken token, bool includeStorageReport)
     {
         var fixture = new NavidromeFixture();
         using var http = new RemoteMediaHttp(new SyncHttpFixture(fixture.RespondAsync));
@@ -46,9 +58,25 @@ internal static class RemoteVersionSyncChecks
         await db.InsertAsync(source);
         library.Connect(source, provider, session);
 
-        var catalog = new List<CatalogTrack>();
-        await foreach (var track in provider.EnumerateAsync(session, token)) catalog.Add(track);
-        await database.CommitCatalogTracksAsync(source, "version-fixture", catalog, token);
+        Dictionary<string, string> payloads = new()
+        {
+            ["MusicLyricsV2"] = "Lyrics TranslatedLyrics PronunciationLyrics",
+            ["AutomaticLyrics"] = "Lyrics TranslatedLyrics PronunciationLyrics",
+            ["SongLyrics"] = "Lyrics TranslatedLyrics PronunciationLyrics",
+            ["VersionLyricsOverride"] = "Lyrics TranslatedLyrics PronunciationLyrics",
+            ["SongVersionOperation"] = "BeforeJson AfterJson SnapshotData",
+            ["RemoteSyncFavoritePair"] = "TrackGuid",
+            ["RemoteSyncPlaylistBinding"] = "RemoteGuid BaseName DesiredName",
+            ["RemoteSyncOperation"] = "ItemKey Title Desired Expected",
+            ["RemoteSyncPlaybackOutbox"] = "EventId AccountKey TrackGuid PlaySessionId"
+        };
+        Check(await ScanCatalogAsync("scan-01") == 9, "first catalog scan persisted all fixture tracks");
+        var catalogIds = await ReadCatalogIdsAsync();
+        var catalogBefore = await DatabaseFootprint.ReadAsync(db, payloads);
+        Check(await ScanCatalogAsync("scan-02") == 0 && catalogIds.SequenceEqual(await ReadCatalogIdsAsync()),
+            "equivalent catalog scan preserves Music and Song identities and revisions");
+        var catalogAfter = await DatabaseFootprint.ReadAsync(db, payloads);
+        catalogBefore.CheckStable(catalogAfter, "equivalent remote catalog scan");
         var local = await AddLocalMusicAsync("Multiple versions");
         var formerlyStarred = await AddLocalMusicAsync("Previously starred");
         foreach (var track in await db.QueryAsync<Music>("SELECT * FROM Music WHERE SourceId=?", source.Id))
@@ -82,8 +110,13 @@ internal static class RemoteVersionSyncChecks
             await EditFavoriteAsync(db, local, true);
             await AddPairAsync("automatic", lossy, requested: null);
             await AddPairAsync("pinned", lossy, requested: lossy.Id);
+            // The first sync writes local changes to the server. The next reads those results back and records the pairing.
             await SyncAsync();
             await SyncAsync();
+            var syncBefore = await DatabaseFootprint.ReadAsync(db, payloads);
+            await SyncAsync();
+            var syncAfter = await DatabaseFootprint.ReadAsync(db, payloads);
+            syncBefore.CheckStable(syncAfter, "equivalent favorite and playlist sync");
             Check(fixture.Favorites.SetEquals([OlderFavorite, Best]) && fixture.FavoriteWrites.SequenceEqual([(Best, true)]),
                 "local favorite automatically writes the highest-quality eligible version only once");
             Check(fixture.Playlists["automatic"].SequenceEqual([Best]) && fixture.Playlists["pinned"].SequenceEqual([Lossy]),
@@ -95,9 +128,31 @@ internal static class RemoteVersionSyncChecks
             await engine.ConfigureAsync(source.Id, false, false, true, token);
             await engine.StartAsync();
             await VerifyPlaybackAsync(db, engine, database, api, fixture, local, lossy, source.Id, token);
+
+            if (includeStorageReport)
+            {
+                var report = new RemoteStorageReport(1, catalogBefore, catalogAfter, syncBefore, syncAfter);
+                Console.WriteLine("REMOTE_CATALOG_STORAGE_GATE_JSON " + JsonSerializer.Serialize(report, RemoteStorageJson.Default.RemoteStorageReport));
+            }
         }
         finally { await engine.StopAsync(); }
         Console.WriteLine("PASS Navidrome version ranking: catalog metadata, eligible fallbacks, legacy pending items, favorite, playlist and playback targets");
+
+        async Task<int> ScanCatalogAsync(string run)
+        {
+            var catalog = new List<CatalogTrack>();
+            await foreach (var track in provider.EnumerateAsync(session, token)) catalog.Add(track);
+            var changed = await database.CommitCatalogTracksAsync(source, run, catalog, token);
+            Check(await database.CompleteCatalogSyncAsync(source, run, token) == 0 &&
+                await db.ExecuteScalarAsync<int>("SELECT count(*) FROM RemoteTrack WHERE SeenRun=? AND Missing=0", run) == catalog.Count,
+                "each catalog scan persists its own marker and keeps every track present");
+            return changed.Count;
+        }
+
+        Task<List<string>> ReadCatalogIdsAsync() => db.QueryScalarsAsync<string>("""
+            SELECT printf('%d:%d:%d:%s',m.Id,m.SongId,m.MetadataRevision,r.Href) FROM Music m
+            JOIN RemoteTrack r ON r.MusicId=m.Id WHERE m.IsDetached=0 AND m.IsMissing=0 ORDER BY m.Id
+            """);
 
         async Task<Music> AddLocalMusicAsync(string title)
         {
@@ -269,3 +324,9 @@ internal static class RemoteVersionSyncChecks
         }
     }
 }
+
+internal sealed record RemoteStorageReport(int SchemaVersion, DatabaseFootprint CatalogBefore, DatabaseFootprint CatalogAfter,
+    DatabaseFootprint SyncBefore, DatabaseFootprint SyncAfter);
+
+[JsonSerializable(typeof(RemoteStorageReport))]
+internal sealed partial class RemoteStorageJson : JsonSerializerContext;

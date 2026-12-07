@@ -35,9 +35,15 @@ public enum RemoteIssueResolution { KeepLocal = 1, UseRemote = 2, Retry = 3 }
 
 internal static class RemoteSyncStore
 {
-    internal static Task InitializeAsync(SQLiteAsyncConnection database, bool upgrading) => database.RunInTransactionAsync(db =>
+    internal static Task InitializeAsync(SQLiteAsyncConnection database, bool upgrading) =>
+        InitializeAsync(database, upgrading, upgrading);
+
+    internal static Task InitializeAsync(SQLiteAsyncConnection database, LibraryDatabaseMigration.DatabaseVersion version) =>
+        InitializeAsync(database, version.Includes(12), version.Includes(13));
+
+    private static Task InitializeAsync(SQLiteAsyncConnection database, bool migrateFeiNiu, bool migrateNavidrome) => database.RunInTransactionAsync(db =>
     {
-        if (upgrading) MigrateFeiNiuTables(db);
+        if (migrateFeiNiu) MigrateFeiNiuTables(db);
 
         db.Execute("""
             CREATE TABLE IF NOT EXISTS RemoteSyncConfiguration(
@@ -146,7 +152,7 @@ internal static class RemoteSyncStore
             db.Execute("ALTER TABLE RemoteSyncSource ADD COLUMN PlaybackRevision INTEGER NOT NULL DEFAULT 0");
             db.Execute("UPDATE RemoteSyncSource SET PlaybackRevision=Revision");
         }
-        if (upgrading) MigrateNavidromeAccounts(db);
+        if (migrateNavidrome) MigrateNavidromeAccounts(db);
     });
 
     private static void MigrateNavidromeAccounts(SQLiteConnection db)
