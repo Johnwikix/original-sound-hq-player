@@ -3157,7 +3157,7 @@ See the log for full details.</value></data>
     <value>Background Shader</value>
   </data>
   <data name="PlaybackMoreActions" xml:space="preserve">
-    <value>More playback options</value>
+    <value>More options</value>
   </data>
   <data name="DspEditCorrectionCurve" xml:space="preserve">
     <value>Edit correction curve</value>
@@ -3553,4 +3553,45 @@ Server: {1}</value>
   <data name="TaskbarPlaybackControls" xml:space="preserve">
     <value>Playback controls</value>
   </data>
+  <data name="FavoriteM3u8ImportMenu" xml:space="preserve"><value>Import favorites from M3U8…</value></data>
+  <data name="FavoriteM3u8ExportMenu" xml:space="preserve"><value>Export all favorites…</value></data>
+  <data name="FavoriteM3u8ImportTitle" xml:space="preserve"><value>Import to favorites</value></data>
+  <data name="FavoriteM3u8ExportTitle" xml:space="preserve"><value>Export all favorites</value></data>
+  <data name="FavoriteM3u8Cancel" xml:space="preserve"><value>Cancel</value></data>
+  <data name="FavoriteM3u8Details" xml:space="preserve"><value>View details</value></data>
+  <data name="FavoriteM3u8FileName" xml:space="preserve"><value>My favorites</value></data>
+  <data name="FavoriteM3u8New" xml:space="preserve"><value>To add</value></data>
+  <data name="FavoriteM3u8Already" xml:space="preserve"><value>Already in favorites</value></data>
+  <data name="FavoriteM3u8Unresolved" xml:space="preserve"><value>Unmatched or unverified</value></data>
+  <data name="FavoriteM3u8Sync" xml:space="preserve"><value>Remote favorites and Last.fm may sync according to your settings.</value></data>
+  <data name="FavoriteM3u8MergeCount" xml:space="preserve"><value>Merge {0} songs</value></data>
+  <data name="FavoriteM3u8Merge" xml:space="preserve"><value>Merge into favorites</value></data>
+  <data name="FavoriteM3u8ContinueSave" xml:space="preserve"><value>Continue to save…</value></data>
+  <data name="FavoriteM3u8ExportSummary" xml:space="preserve"><value>There are {0} favorites in the library. {1} can be written in favorite order, and {2} lack exportable file or source information. Current filters affect the view only.</value></data>
+  <data name="FavoriteM3u8NoLocator" xml:space="preserve"><value>No exportable file path or source information.</value></data>
+  <data name="FavoriteM3u8MergeSummary" xml:space="preserve"><value>New favorites go first in file order. Existing order and preferred versions are preserved. All versions of a song share its favorite status.</value></data>
+  <data name="FavoriteM3u8NoMatches" xml:space="preserve"><value>There are no songs to add. Add the unmatched songs to your library or adjust the directory mapping.</value></data>
+  <data name="FavoriteM3u8NoNew" xml:space="preserve"><value>The matching songs are already in favorites.</value></data>
+  <data name="FavoriteM3u8Duplicates" xml:space="preserve"><value>Merged {0} duplicate entries.</value></data>
+  <data name="FavoriteM3u8Ambiguous" xml:space="preserve"><value>Several songs could match this entry. It was skipped.</value></data>
+  <data name="FavoriteM3u8UnverifiedRemote" xml:space="preserve"><value>The origin of this remote track could not be verified. It was skipped.</value></data>
+  <data name="FavoriteM3u8Unmatched" xml:space="preserve"><value>No matching song in the library.</value></data>
+  <data name="FavoriteM3u8MappingSource" xml:space="preserve"><value>Original directory prefix</value></data>
+  <data name="FavoriteM3u8MappingDestination" xml:space="preserve"><value>Choose replacement directory</value></data>
+  <data name="FavoriteM3u8MapAndPreview" xml:space="preserve"><value>Choose directory and preview again…</value></data>
+  <data name="FavoriteM3u8MappingApplied" xml:space="preserve"><value>Preview updated using {0} → {1}.</value></data>
+  <data name="FavoriteM3u8MappingFailed" xml:space="preserve"><value>Could not apply the directory mapping. Check the directory and try again.</value></data>
+  <data name="FavoriteM3u8Reading" xml:space="preserve"><value>Reading M3U8…</value></data>
+  <data name="FavoriteM3u8Applying" xml:space="preserve"><value>Merging favorites…</value></data>
+  <data name="FavoriteM3u8Writing" xml:space="preserve"><value>Writing M3U8…</value></data>
+  <data name="FavoriteM3u8ImportResultCounts" xml:space="preserve"><value>Added {0} · Already in favorites {1} · Skipped {2} · Duplicates merged {3}</value></data>
+  <data name="FavoriteM3u8Changed" xml:space="preserve"><value>Some songs changed after the preview. Import again to see the current results.</value></data>
+  <data name="FavoriteM3u8ImportDone" xml:space="preserve"><value>Favorites imported</value></data>
+  <data name="FavoriteM3u8ExportDone" xml:space="preserve"><value>Favorites exported</value></data>
+  <data name="FavoriteM3u8ExportNotificationBody" xml:space="preserve"><value>{1} favorites saved to {0}.</value></data>
+  <data name="FavoriteM3u8ExportNotificationPartialBody" xml:space="preserve"><value>{1} favorites saved, {2} skipped. File: {0}</value></data>
+  <data name="FavoriteM3u8Empty" xml:space="preserve"><value>There are no favorites to export.</value></data>
+  <data name="FavoriteM3u8ImportFailed" xml:space="preserve"><value>Could not import favorites. Check that the M3U8 file is readable and valid.</value></data>
+  <data name="FavoriteM3u8ExportFailed" xml:space="preserve"><value>Could not export favorites. Check the save location and try again.</value></data>
+  <data name="FavoriteM3u8DetailsFailed" xml:space="preserve"><value>Could not open details. Try again.</value></data>
 </root>

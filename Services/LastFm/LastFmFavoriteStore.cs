@@ -1,6 +1,7 @@
 using SQLite;
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
@@ -16,7 +17,8 @@ public sealed record LastFmFavoriteImportBatch(int LastId, int Scanned, int Queu
 
 /// <summary>Borrows the library connection. Local changes and their outbox entry share one transaction.</summary>
 public sealed class LastFmFavoriteStore(Func<SQLiteAsyncConnection> connection, HashSet<string>? unknownArtists = null,
-    Action<SQLiteConnection, LastFmFavoriteChange>? observeLocalEdit = null)
+    Action<SQLiteConnection, LastFmFavoriteChange>? observeLocalEdit = null,
+    Action<SQLiteConnection, IReadOnlyList<LastFmFavoriteChange>>? observeLocalBatch = null)
 {
     internal const int ImportBatchSize = 512;
     // Schema initialization is lazy: the library must already be initialized. Never close its connection.
@@ -58,6 +60,62 @@ public sealed class LastFmFavoriteStore(Func<SQLiteAsyncConnection> connection, 
                 Put(tx, apiKey, account, change.Track, change.Loved, out _);
         }).ConfigureAwait(false);
         return await CountAsync().ConfigureAwait(false);
+    }
+
+    internal async Task<(int Pending, IReadOnlyList<LastFmFavoriteChange> Changes, T Result)> SaveLocalBatchAsync<T>(
+        Func<SQLiteConnection, (IReadOnlyList<LastFmFavoriteChange> Changes, T Result)> apply,
+        string? apiKey, string? account, CancellationToken token)
+    {
+        await InitializeAsync().ConfigureAwait(false);
+        (int Pending, IReadOnlyList<LastFmFavoriteChange> Changes, T Result) committed = default;
+        await connection().RunInTransactionAsync(tx =>
+        {
+            token.ThrowIfCancellationRequested();
+            var (changes, result) = apply(tx);
+            if (changes.Count > 0)
+            {
+                if (observeLocalBatch is not null) observeLocalBatch(tx, changes);
+                else foreach (var change in changes) observeLocalEdit?.Invoke(tx, change);
+                if (!string.IsNullOrEmpty(apiKey) && !string.IsNullOrEmpty(account))
+                    PutBatch(tx, apiKey, AccountKey(account), changes, token);
+            }
+            token.ThrowIfCancellationRequested();
+            committed = (tx.ExecuteScalar<int>("SELECT COUNT(*) FROM LastFmFavoriteOutbox"), changes, result);
+        }).ConfigureAwait(false);
+        return committed;
+    }
+
+    private void PutBatch(SQLiteConnection tx, string apiKey, string account,
+        IReadOnlyList<LastFmFavoriteChange> changes, CancellationToken token)
+    {
+        const int parametersPerRow = 6;
+        const int batchSize = 128;
+        HashSet<string> keys = new(StringComparer.Ordinal);
+        var args = new List<object>(batchSize * parametersPerRow);
+        foreach (var change in changes)
+        {
+            token.ThrowIfCancellationRequested();
+            if (EligibleTrackKey(change.Track) is not { } trackKey || !keys.Add(trackKey)) continue;
+            args.Add(apiKey + ":" + account + ":" + trackKey);
+            args.Add(apiKey);
+            args.Add(account);
+            args.Add(Guid.NewGuid().ToString("N"));
+            args.Add(JsonSerializer.Serialize(change.Track, LastFmJsonContext.Default.LastFmTrack));
+            args.Add(change.Loved);
+            if (args.Count == batchSize * parametersPerRow) Flush();
+        }
+        if (args.Count > 0) Flush();
+
+        void Flush()
+        {
+            string values = string.Join(',', Enumerable.Repeat("(?,?,?,?,?,?,0)", args.Count / parametersPerRow));
+            tx.Execute($"""
+                INSERT INTO LastFmFavoriteOutbox([Key],ApiKey,Account,Version,TrackJson,Loved,Attempted)
+                VALUES {values} ON CONFLICT([Key]) DO UPDATE SET Version=excluded.Version,TrackJson=excluded.TrackJson,
+                    Loved=excluded.Loved,Attempted=0 WHERE LastFmFavoriteOutbox.Loved IS NOT excluded.Loved
+                """, args.ToArray());
+            args.Clear();
+        }
     }
 
     public async Task SaveOrderAsync(IReadOnlyList<LastFmFavoriteOrder> orders)

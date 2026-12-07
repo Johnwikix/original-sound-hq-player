@@ -5,6 +5,12 @@ using WinUIMusicPlayer.Services;
 using WinUIMusicPlayer.Services.RemoteSync;
 using WinUIMusicPlayer.Services.RemoteSources;
 
+if (args is ["--favorite-m3u8"] or ["--favorite-m3u8", _])
+{
+    await FavoriteM3u8Regression.RunAsync(args.Length == 2 ? args[1] : Path.GetTempPath());
+    return;
+}
+
 string directory = args.Length == 0 ? Directory.CreateTempSubdirectory("feiniu-sync-regression-").FullName :
     Directory.CreateDirectory(Path.Combine(Path.GetFullPath(args[0]), "feiniu-db-" + Guid.NewGuid().ToString("N"))).FullName;
 SQLiteAsyncConnection? database = null;

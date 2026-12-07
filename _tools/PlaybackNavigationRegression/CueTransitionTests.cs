@@ -101,7 +101,8 @@ internal static partial class Regression
         await Task.Delay(120);
         Check(test.Statistics.Starts == 1 && test.State.State.Playback.TransitionPresentation?.Music == whole,
             $"{label}: a late seek on the outgoing CUE cannot confirm the whole-file target");
-        test.Ipc.Progress = new(4, 83, 5, (long)whole.Duration.TotalMilliseconds, 0, true);
+        test.Ipc.Progress = new(4, 83, 5, (long)whole.Duration.TotalMilliseconds, 0, true,
+            PlaybackId: test.Player.LastPlaybackId);
         await WaitAsync(() => test.Statistics.Starts == 2 && test.State.State.Playback.TransitionPresentation is null);
         Check(test.State.CurrentPlayingMusic == whole, $"{label}: the whole-file start confirms its own clock");
     }
@@ -114,7 +115,7 @@ internal static partial class Regression
         await test.Coordinator.PlayAtAsync(0);
         long playbackId = test.Player.LastPlaybackId;
         test.Ipc.Progress = new(2, 81, 100, (long)from.Duration.TotalMilliseconds, 0, true,
-            PlaybackId: from.IsCueTrack ? playbackId : 0);
+            PlaybackId: playbackId);
         test.State.IsPlaying = true;
         await WaitAsync(() => test.Statistics.Starts == 1 && test.State.State.Playback.TransitionPresentation is null);
         return playbackId;

@@ -206,6 +206,8 @@ public sealed partial class WebDavLibraryService(MusicDatabaseService database, 
             var connection = Connect(source);
             await database.RetryDeferredRemoteMetadataAsync(source.Id).ConfigureAwait(false);
             string run = Guid.NewGuid().ToString("N");
+            if (WebDavSource.GetDavCatalogNamespace(source.BaseUri, source.UserName) is { } catalogNamespace)
+                run += "/" + catalogNamespace;
             var directories = new Queue<string>();
             var visited = new HashSet<string>(StringComparer.Ordinal);
             foreach (string root in source.Roots.Split('\n', StringSplitOptions.RemoveEmptyEntries)) directories.Enqueue(WebDavTransport.Resolve(connection, root).AbsolutePath);

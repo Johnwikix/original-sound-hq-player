@@ -1,4 +1,4 @@
-﻿using BassPlayerIpc.Shared;
+using BassPlayerIpc.Shared;
 using Microsoft.Extensions.DependencyInjection;
 using CommunityToolkit.WinUI;
 using Microsoft.Extensions.Logging;

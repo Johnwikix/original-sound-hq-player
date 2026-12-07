@@ -54,6 +54,40 @@ public sealed partial class LastFmService
         finally { _gate.Release(); }
     }
 
+    internal async Task<T> SaveFavoriteBatchAsync<T>(
+        Func<SQLite.SQLiteConnection, (IReadOnlyList<LastFmFavoriteChange> Changes, T Result)> apply,
+        CancellationToken token)
+    {
+        if (favorites is null) throw new InvalidOperationException("The library favorite store is not configured.");
+        var owner = Status;
+        await _gate.WaitAsync(token).ConfigureAwait(false);
+        try
+        {
+            bool sameOwner = !_stopped && _ready && owner.ApiKey == _identity?.Credentials.ApiKey
+                && string.Equals(owner.UserName, _identity?.Account?.Name, StringComparison.OrdinalIgnoreCase);
+            var (pending, changes, result) = await favorites.SaveLocalBatchAsync(apply, sameOwner ? owner.ApiKey : null,
+                sameOwner ? owner.UserName : null, token).ConfigureAwait(false);
+            _favoritePending = pending;
+            if (changes.Count > 0)
+            {
+                if (sameOwner && _favoriteImportSession is { } importing && importing.Revision == _revision)
+                    foreach (var change in changes)
+                        if (favorites.EligibleTrackKey(change.Track) is { } key) importing.ChangedTracks.Add(key);
+                Publish();
+                Wake();
+            }
+            return result;
+        }
+        catch (OperationCanceledException) when (token.IsCancellationRequested) { throw; }
+        catch
+        {
+            _problem = LastFmProblem.Storage;
+            Publish();
+            throw;
+        }
+        finally { _gate.Release(); }
+    }
+
     public async Task SaveFavoriteOrderAsync(IReadOnlyList<LastFmFavoriteOrder> orders)
     {
         if (favorites is null) throw new InvalidOperationException("The library favorite store is not configured.");

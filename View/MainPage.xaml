@@ -566,6 +566,7 @@
             </Grid>
         </Grid>
         <Frame CacheSize="0" x:Name="PlayingFrame" Visibility="Collapsed" />
+        <trackControls:FavoriteM3u8Notice Margin="16,44,16,0" MaxWidth="720" VerticalAlignment="Top" />
         <Grid
             x:Name="AppTitleBar"
             Height="40"

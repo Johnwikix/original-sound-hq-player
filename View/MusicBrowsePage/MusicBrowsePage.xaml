@@ -13,6 +13,7 @@
     xmlns:local="using:WinUIMusicPlayer.View"
     xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
     xmlns:model="using:WinUIMusicPlayer.Model"
+    xmlns:tools="using:WinUIMusicPlayer.Utils"
     xmlns:viewControls="using:WinUIMusicPlayer.View.Controls"
     IsTabStop="True"
     TabIndex="0"
@@ -27,9 +28,12 @@
                 <Grid
                     x:Name="TopPanel"
                     Grid.Row="0"
-                    Visibility="Visible">
+                    ColumnDefinitions="*,Auto"
+                    RowDefinitions="Auto,Auto"
+                    SizeChanged="TopPanel_SizeChanged">
                     <StackPanel Orientation="Horizontal">
                         <TextBlock
+                            x:Name="LibraryHeading"
                             x:Uid="MusicBrowsePageTitle"
                             Margin="16,10,16,10"
                             VerticalAlignment="Center"
@@ -63,9 +67,10 @@
                     </StackPanel>
 
 
-                    <!--  顶栏右侧只保留设备与排序选择；传输/重扫进度统一由 MainPage 全页进度层显示  -->
                     <StackPanel
-                        Margin="16,10,16,10"
+                        x:Name="LibraryTools"
+                        Grid.Column="1"
+                        Margin="0,10,16,10"
                         HorizontalAlignment="Right"
                         VerticalAlignment="Center"
                         Orientation="Horizontal">
@@ -92,6 +97,7 @@
                             </ComboBox.ItemTemplate>
                         </ComboBox>
                         <ComboBox
+                            x:Name="SourceComboBox"
                             Width="130"
                             Margin="0,0,4,0"
                             VerticalAlignment="Center"
@@ -125,8 +131,8 @@
                 </Grid>
                 <InfoBar
                     x:Name="InfoBar"
-                    Title="{x:Bind ViewModel.AppViewModel.InfoBarTitle, Mode=OneWay}"
                     Grid.Row="1"
+                    Title="{x:Bind ViewModel.AppViewModel.InfoBarTitle, Mode=OneWay}"
                     IsOpen="{x:Bind ViewModel.AppViewModel.InfoBarIsOpen, Mode=TwoWay}"
                     Message="{x:Bind ViewModel.AppViewModel.InfoBarMessage, Mode=OneWay}"
                     Severity="Informational" />

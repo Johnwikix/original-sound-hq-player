@@ -3157,7 +3157,7 @@ Tüm ayrıntılar için günlüğe bakın.</value></data>
     <value>Arka plan gölgeleyicisi</value>
   </data>
   <data name="PlaybackMoreActions" xml:space="preserve">
-    <value>Diğer oynatma seçenekleri</value>
+    <value>Diğer seçenekler</value>
   </data>
   <data name="DspEditCorrectionCurve" xml:space="preserve">
     <value>Düzeltme eğrisini düzenle</value>
@@ -3553,4 +3553,45 @@ Sunucu: {1}</value>
   <data name="TaskbarPlaybackControls" xml:space="preserve">
     <value>Oynatma denetimleri</value>
   </data>
+  <data name="FavoriteM3u8ImportMenu" xml:space="preserve"><value>M3U8’den favorileri içe aktar…</value></data>
+  <data name="FavoriteM3u8ExportMenu" xml:space="preserve"><value>Tüm favorileri dışa aktar…</value></data>
+  <data name="FavoriteM3u8ImportTitle" xml:space="preserve"><value>Favorilere içe aktar</value></data>
+  <data name="FavoriteM3u8ExportTitle" xml:space="preserve"><value>Tüm favorileri dışa aktar</value></data>
+  <data name="FavoriteM3u8Cancel" xml:space="preserve"><value>İptal</value></data>
+  <data name="FavoriteM3u8Details" xml:space="preserve"><value>Ayrıntıları göster</value></data>
+  <data name="FavoriteM3u8FileName" xml:space="preserve"><value>Favorilerim</value></data>
+  <data name="FavoriteM3u8New" xml:space="preserve"><value>Eklenecek</value></data>
+  <data name="FavoriteM3u8Already" xml:space="preserve"><value>Zaten favorilerde</value></data>
+  <data name="FavoriteM3u8Unresolved" xml:space="preserve"><value>Eşleşmeyen veya doğrulanmayan</value></data>
+  <data name="FavoriteM3u8Sync" xml:space="preserve"><value>Uzak favoriler ve Last.fm, mevcut ayarlarınıza göre eşitlenebilir.</value></data>
+  <data name="FavoriteM3u8MergeCount" xml:space="preserve"><value>{0} şarkıyı birleştir</value></data>
+  <data name="FavoriteM3u8Merge" xml:space="preserve"><value>Favorilerle birleştir</value></data>
+  <data name="FavoriteM3u8ContinueSave" xml:space="preserve"><value>Kaydetmeye devam et…</value></data>
+  <data name="FavoriteM3u8ExportSummary" xml:space="preserve"><value>Kitaplıkta {0} favori var. {1} tanesi favori sırasıyla kaydedilebilir. {2} tanesinde dışa aktarılabilir dosya veya kaynak bilgisi eksik. Filtreler yalnızca görünümü etkiler.</value></data>
+  <data name="FavoriteM3u8NoLocator" xml:space="preserve"><value>Dışa aktarılabilir dosya yolu veya kaynak bilgisi yok.</value></data>
+  <data name="FavoriteM3u8MergeSummary" xml:space="preserve"><value>Yeni favoriler dosyadaki sırasıyla başa eklenir. Mevcut sıra ve tercih edilen sürümler korunur. Bir şarkının tüm sürümleri aynı favori durumunu paylaşır.</value></data>
+  <data name="FavoriteM3u8NoMatches" xml:space="preserve"><value>Eklenecek şarkı yok. Eşleşmeyen şarkıları kitaplığa ekleyin veya klasör eşlemesini ayarlayın.</value></data>
+  <data name="FavoriteM3u8NoNew" xml:space="preserve"><value>Eşleşen şarkılar zaten favorilerde.</value></data>
+  <data name="FavoriteM3u8Duplicates" xml:space="preserve"><value>{0} yinelenen girdi birleştirildi.</value></data>
+  <data name="FavoriteM3u8Ambiguous" xml:space="preserve"><value>Birden çok şarkı eşleşebilir. Girdi atlandı.</value></data>
+  <data name="FavoriteM3u8UnverifiedRemote" xml:space="preserve"><value>Uzak parçanın kaynağı doğrulanamadı. Girdi atlandı.</value></data>
+  <data name="FavoriteM3u8Unmatched" xml:space="preserve"><value>Kitaplıkta eşleşen şarkı yok.</value></data>
+  <data name="FavoriteM3u8MappingSource" xml:space="preserve"><value>Özgün klasör yolu öneki</value></data>
+  <data name="FavoriteM3u8MappingDestination" xml:space="preserve"><value>Yeni klasörü seç</value></data>
+  <data name="FavoriteM3u8MapAndPreview" xml:space="preserve"><value>Klasörü seç ve yeniden önizle…</value></data>
+  <data name="FavoriteM3u8MappingApplied" xml:space="preserve"><value>Önizleme {0} → {1} ile güncellendi.</value></data>
+  <data name="FavoriteM3u8MappingFailed" xml:space="preserve"><value>Klasör eşlemesi uygulanamadı. Klasörü kontrol edip yeniden deneyin.</value></data>
+  <data name="FavoriteM3u8Reading" xml:space="preserve"><value>M3U8 okunuyor…</value></data>
+  <data name="FavoriteM3u8Applying" xml:space="preserve"><value>Favoriler birleştiriliyor…</value></data>
+  <data name="FavoriteM3u8Writing" xml:space="preserve"><value>M3U8 yazılıyor…</value></data>
+  <data name="FavoriteM3u8ImportResultCounts" xml:space="preserve"><value>Eklenen: {0} · Zaten favorilerde: {1} · Atlanan: {2} · Birleştirilen tekrar: {3}</value></data>
+  <data name="FavoriteM3u8Changed" xml:space="preserve"><value>Önizlemeden sonra bazı şarkılar değişti. Güncel sonuçları görmek için yeniden içe aktarın.</value></data>
+  <data name="FavoriteM3u8ImportDone" xml:space="preserve"><value>Favoriler içe aktarıldı</value></data>
+  <data name="FavoriteM3u8ExportDone" xml:space="preserve"><value>Favoriler dışa aktarıldı</value></data>
+  <data name="FavoriteM3u8ExportNotificationBody" xml:space="preserve"><value>{1} favori {0} dosyasına kaydedildi.</value></data>
+  <data name="FavoriteM3u8ExportNotificationPartialBody" xml:space="preserve"><value>{1} favori kaydedildi, {2} atlandı. Dosya: {0}</value></data>
+  <data name="FavoriteM3u8Empty" xml:space="preserve"><value>Dışa aktarılacak favori yok.</value></data>
+  <data name="FavoriteM3u8ImportFailed" xml:space="preserve"><value>Favoriler içe aktarılamadı. M3U8 dosyasının okunabilir ve geçerli olduğunu kontrol edin.</value></data>
+  <data name="FavoriteM3u8ExportFailed" xml:space="preserve"><value>Favoriler dışa aktarılamadı. Kayıt konumunu kontrol edip yeniden deneyin.</value></data>
+  <data name="FavoriteM3u8DetailsFailed" xml:space="preserve"><value>Ayrıntılar açılamadı. Yeniden deneyin.</value></data>
 </root>

@@ -329,6 +329,35 @@ internal static class RemoteSyncStore
         db.Execute("DELETE FROM RemoteSyncFavoriteOrigin WHERE MusicId IN (SELECT Id FROM Music WHERE SongId=(SELECT SongId FROM Music WHERE Id=?))", musicId);
     }
 
+    internal static void RecordFavoriteAdds(SQLiteConnection db, IReadOnlyList<int> musicIds)
+    {
+        if (musicIds.Count == 0) return;
+        db.Execute("UPDATE RemoteSyncConfiguration SET LibraryRevision=LibraryRevision+? WHERE Id=1", musicIds.Count);
+        long initialRevision = db.ExecuteScalar<long>("SELECT LibraryRevision FROM RemoteSyncConfiguration WHERE Id=1") - musicIds.Count;
+        const int batchSize = 128;
+        for (int offset = 0; offset < musicIds.Count; offset += batchSize)
+        {
+            int size = Math.Min(batchSize, musicIds.Count - offset);
+            object[] ids = new object[size];
+            object[] rows = new object[size * 2];
+            for (int i = 0; i < size; i++)
+            {
+                ids[i] = rows[i * 2] = musicIds[offset + i];
+                rows[i * 2 + 1] = initialRevision + offset + i + 1;
+            }
+            string values = string.Join(',', Enumerable.Repeat("(?,?,1)", size));
+            db.Execute($"""
+                INSERT INTO RemoteSyncFavoriteEdit(MusicId,Revision,Loved) VALUES {values}
+                ON CONFLICT(MusicId) DO UPDATE SET Revision=excluded.Revision,Loved=excluded.Loved
+                """, rows);
+            string parameters = string.Join(',', Enumerable.Repeat("?", size));
+            db.Execute($"""
+                DELETE FROM RemoteSyncFavoriteOrigin WHERE MusicId IN (
+                    SELECT Id FROM Music WHERE SongId IN (SELECT SongId FROM Music WHERE Id IN ({parameters})))
+                """, ids);
+        }
+    }
+
     internal static void RecordPlaylistInsert(SQLiteConnection db, PlayList playlist)
     {
         AdvanceRevision(db);

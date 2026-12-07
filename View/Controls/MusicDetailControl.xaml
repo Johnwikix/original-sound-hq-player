@@ -100,10 +100,10 @@
                             <ListView.ItemTemplate>
                                 <DataTemplate x:DataType="vm:MusicVersionItem">
                                     <StackPanel Spacing="4" Padding="0,8" Opacity="{x:Bind vm:MusicVersionItem.RowOpacity(Music.IsMissing), Mode=OneWay}">
-                                        <Grid ColumnDefinitions="Auto,*" ColumnSpacing="12">
-                                            <TextBlock Text="{x:Bind Title}" FontWeight="SemiBold" />
-                                            <TextBlock Grid.Column="1" Text="{x:Bind StateText, Mode=OneWay}" FontSize="12" TextWrapping="Wrap" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
-                                        </Grid>
+                                        <controls:MusicVersionHeadingPanel UseLayoutRounding="False">
+                                            <TextBlock Text="{x:Bind Title}" FontWeight="SemiBold" TextWrapping="Wrap" />
+                                            <TextBlock Text="{x:Bind StateText, Mode=OneWay}" FontSize="12" TextWrapping="Wrap" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                                        </controls:MusicVersionHeadingPanel>
                                         <TextBlock Text="{x:Bind TechnicalInfo}" FontSize="12" />
                                         <TextBlock Text="{x:Bind Path}" FontSize="12" TextWrapping="Wrap" IsTextSelectionEnabled="True" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
                                     </StackPanel>

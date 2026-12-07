@@ -104,7 +104,7 @@ namespace WinUIMusicPlayer.Services
                 MusicDatabaseService.GetEqualizerSettingsAsync(),
                 MusicDatabaseService.GetSettingsAsync(preparedSettings, cancellationToken));
             cancellationToken.ThrowIfCancellationRequested();
-            MusicDatabaseService.LoadWindowAndBrowseState();
+            await MusicDatabaseService.LoadWindowAndBrowseStateAsync(cancellationToken);
             mainWindow.RestoreStartupState();
             App.MainWindow = mainWindow;
             App.Services.GetRequiredService<PlaybackProgressService>().Attach(ipcService, App.MainWindow.DispatcherQueue);
@@ -131,6 +131,8 @@ namespace WinUIMusicPlayer.Services
             var remoteSyncPlayback = App.Services.GetRequiredService<RemoteSync.RemotePlaybackBridge>();
             shutdown.RegisterStop(remoteSyncPlayback.StopAsync);
             shutdown.RegisterStop(remoteSync.StopAsync);
+            var checkpoints = App.Services.GetRequiredService<PlaybackCheckpointCoordinator>();
+            shutdown.RegisterStop(checkpoints.StopAsync);
             shutdown.RegisterStop(App.Services.GetRequiredService<PlaybackCoordinator>().StopGaplessForShutdownAsync);
             shutdown.RegisterStop(remotePlayback.StopForShutdownAsync);
             var remoteSources = App.Services.GetRequiredService<WebDavSourcesViewModel>();
@@ -221,11 +223,10 @@ namespace WinUIMusicPlayer.Services
             shutdown.RegisterCleanup(settingsSync.Dispose);
             settingsSync.Start();
             shutdown.RegisterCleanup(App.Services.GetRequiredService<LicenseService>().Dispose);
-            var stateStore = App.Services.GetRequiredService<PlaybackStatePersistence>();
             var statistics = App.Services.GetRequiredService<PlaybackStatsService>();
             var player = App.Services.GetRequiredService<BassPlayerCommandService>();
             shutdown.RegisterCleanup(player.Dispose);
-            shutdown.RegisterSave(() => stateStore.SaveAsync(App.MainWindow));
+            shutdown.RegisterSave(checkpoints.SaveAsync);
             shutdown.RegisterSave(MusicDatabaseService.FlushSettingsAsync);
             shutdown.RegisterSave(statistics.FlushSessionAsync);
             shutdown.RegisterSave(() => { player.MusicEnd(); App.MainWindow.Hide(); return Task.CompletedTask; });
@@ -331,6 +332,7 @@ namespace WinUIMusicPlayer.Services
         {
             var appViewModel = App.Services.GetRequiredService<AppViewModel>();
             // 主界面已在启动早期注入（StartAsync 内），此处只迁移生命周期状态。
+            App.Services.GetRequiredService<PlaybackCheckpointCoordinator>().Start(App.MainWindow);
             App.Services.GetRequiredService<AppLifecycle>().TransitionTo(AppPhase.Ready);
             // Ready 不再隐含 IPC 已连接：引擎初始化未完成时播放入口保持置灰，完成时由引擎轨再次刷新。
             UpdatePlaybackEngineReady();

@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<UserControl
+    x:Class="WinUIMusicPlayer.View.Controls.FavoriteM3u8Notice"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:tools="using:WinUIMusicPlayer.Utils">
+    <InfoBar
+        x:Name="Notice"
+        IsOpen="{x:Bind ViewModel.IsNoticeOpen, Mode=TwoWay}"
+        Message="{x:Bind ViewModel.NoticeMessage, Mode=OneWay}"
+        Severity="{x:Bind ViewModel.NoticeSeverity, Mode=OneWay}"
+        Title="{x:Bind ViewModel.NoticeTitle, Mode=OneWay}">
+        <InfoBar.ActionButton>
+            <Button
+                Click="Details_Click"
+                Content="{x:Bind tools:ToolUtils.GetString('FavoriteM3u8Details')}"
+                IsEnabled="{x:Bind ViewModel.CanShowDetails, Mode=OneWay}"
+                Visibility="{x:Bind tools:BindUtils.BoolToVisibilityConverter(ViewModel.HasNoticeDetails), Mode=OneWay}" />
+        </InfoBar.ActionButton>
+    </InfoBar>
+</UserControl>

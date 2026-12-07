@@ -16,6 +16,7 @@ public sealed partial class PlaybackMoreButton : UserControl
     private bool _editingCurve;
 
     public DspSettingsViewModel ViewModel { get; } = App.Services.GetRequiredService<DspSettingsViewModel>();
+    public FavoriteM3u8TransferViewModel FavoriteTransfer { get; } = App.Services.GetRequiredService<FavoriteM3u8TransferViewModel>();
 
     public PlaybackMoreButton()
     {
@@ -36,11 +37,12 @@ public sealed partial class PlaybackMoreButton : UserControl
 
     public static bool IsOptionSelected(int currentIndex, int itemIndex) => currentIndex == itemIndex;
 
-    private void OnMenuOpening(object sender, object args)
+    private async void OnMenuOpening(object sender, object args)
     {
         _menuOpen = true;
         _session ??= App.Services.GetRequiredService<EditorSessions>().Attach(ViewModel.StopAsync);
         _ = ViewModel.OnViewLoadedAsync(trackCorrectionDevices: false);
+        await FavoriteTransfer.RefreshMenuAsync();
     }
 
     private void OnMenuClosed(object sender, object args)
@@ -64,6 +66,16 @@ public sealed partial class PlaybackMoreButton : UserControl
         _session = null;
         try { await ViewModel.OnViewUnloadedAsync(); }
         finally { session.Dispose(); }
+    }
+
+    private async void ImportFavorites_Click(object sender, RoutedEventArgs args)
+    {
+        if (XamlRoot is { } root) await FavoriteTransfer.ImportAsync(new FavoriteM3u8Dialogs(root));
+    }
+
+    private async void ExportFavorites_Click(object sender, RoutedEventArgs args)
+    {
+        if (XamlRoot is { } root) await FavoriteTransfer.ExportAsync(new FavoriteM3u8Dialogs(root));
     }
 
     private async void OpenEqualizer_Click(object sender, RoutedEventArgs args) =>

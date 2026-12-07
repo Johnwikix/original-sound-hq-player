@@ -11,6 +11,13 @@ internal static class ActivationFileResolver
 {
     public static string? CapturePath()
     {
+        string[] args = Environment.GetCommandLineArgs();
+        // Passive toast activation shows the existing window. It has no file or other launch payload to resolve.
+        // A secondary COM launch can forward this without waiting for an activator in a process that will exit.
+        for (int index = 1; index < args.Length; index++)
+            if (args[index].StartsWith("----AppNotificationActivated:", StringComparison.Ordinal))
+                return null;
+
         try
         {
             // AppInstance 仅用于取得 MSIX 文件激活参数，不用于单实例判定或重定向。
@@ -20,7 +27,6 @@ internal static class ActivationFileResolver
                     if (IsPlayable(file.Path)) return file.Path;
         }
         catch (Exception ex) { Debug.WriteLine($"读取文件激活参数失败: {ex.Message}"); }
-        string[] args = Environment.GetCommandLineArgs();
         for (int index = 1; index < args.Length; index++)
             if (IsPlayable(args[index])) return args[index];
         return null;

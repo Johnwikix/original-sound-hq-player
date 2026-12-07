@@ -126,16 +126,14 @@ public sealed partial class PlaybackCoordinator
     {
         if (state.State.Playback.TransitionPresentation is not { IsCommitted: true } shown) return;
         bool synchronized = shown.Token > 0 ? progress.GaplessToken == shown.Token
-            : IsLocalStartProgress(shown.Music, _activeLocalPlaybackId, shown.Epoch, progress);
+            : IsLocalStartProgress(_activeLocalPlaybackId, shown.Epoch, progress);
         if (!synchronized) return;
         state.State.Playback.TransitionPresentation = null;
         UpdateGaplessTimer();
     }
 
-    private static bool IsLocalStartProgress(Music music, long playbackId, long previousEpoch, ProgressSnapshot progress)
-        // The playback ID extension is present only for a ranged source.
-        => progress.Playing && progress.Epoch > 0 && progress.Epoch != previousEpoch
-            && progress.PlaybackId == (music.IsCueTrack ? playbackId : 0);
+    private static bool IsLocalStartProgress(long playbackId, long previousEpoch, ProgressSnapshot progress)
+        => progress.Playing && progress.Epoch > 0 && progress.Epoch != previousEpoch && progress.PlaybackId == playbackId;
 
     private void BeginManualNext(bool requested, long entryId, long version)
     {

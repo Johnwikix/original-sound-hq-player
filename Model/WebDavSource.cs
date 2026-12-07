@@ -1,5 +1,7 @@
 using SQLite;
 using System;
+using System.Security.Cryptography;
+using System.Text;
 
 namespace WinUIMusicPlayer.Model;
 
@@ -22,6 +24,16 @@ public sealed class WebDavSource
     public DateTime LastScanUtc { get; set; }
     public RemoteSourceKind Kind { get; set; }
     public int ConfigurationRevision { get; set; }
+
+    // Portable identity for an authenticated DAV catalog; neither the URI nor the login is exported.
+    internal static string? GetDavCatalogNamespace(string address, string login)
+    {
+        if (string.IsNullOrWhiteSpace(login) || !Uri.TryCreate(address, UriKind.Absolute, out var uri) ||
+            uri.Scheme is not ("http" or "https") || uri.UserInfo.Length != 0 || uri.Query.Length != 0 || uri.Fragment.Length != 0)
+            return null;
+        string endpoint = uri.GetLeftPart(UriPartial.Path).TrimEnd('/');
+        return Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes($"0\n{endpoint}\n{login}"))).ToLowerInvariant();
+    }
 }
 
 /// <summary>稳定的远程文件映射。Href 保存 DAV 路径或协议的曲目 ID。</summary>

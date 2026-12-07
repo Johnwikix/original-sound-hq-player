@@ -43,16 +43,20 @@ internal static partial class Regression
         await Task.Delay(75);
         Check(test.Statistics.Starts == 0, "queued/failed playback does not increment play count");
         Check(confirmations == 0, "queued playback does not publish Last.fm confirmation");
-        test.Ipc.Progress = new(2, 11, 20, 10000, System.Diagnostics.Stopwatch.GetTimestamp(), true);
+        long firstPlaybackId = test.Player.LastPlaybackId;
+        test.Ipc.Progress = new(2, 11, 20, 10000, System.Diagnostics.Stopwatch.GetTimestamp(), true, PlaybackId: firstPlaybackId);
         await Task.Delay(100);
         Check(test.Statistics.Starts == 1, "confirmed local playback increments once");
         Check(confirmations == 1, "confirmed playback publishes exactly one Last.fm occurrence");
-        test.Ipc.Progress = new(3, 12, 1000, 10000, System.Diagnostics.Stopwatch.GetTimestamp(), true);
+        test.Ipc.Progress = new(3, 12, 1000, 10000, System.Diagnostics.Stopwatch.GetTimestamp(), true, PlaybackId: firstPlaybackId);
         await Task.Delay(75);
         Check(test.Statistics.Starts == 1, "seek and repeated telemetry do not increment play count");
         Check(confirmations == 1, "seek does not publish a new Last.fm occurrence");
         await test.Coordinator.PlayAsync(music);
-        test.Ipc.Progress = new(4, 13, 20, 10000, System.Diagnostics.Stopwatch.GetTimestamp(), true);
+        test.Ipc.Progress = new(4, 13, 8000, 10000, System.Diagnostics.Stopwatch.GetTimestamp(), true, PlaybackId: firstPlaybackId);
+        await Task.Delay(75);
+        Check(confirmations == 1, "an outgoing ordinary occurrence cannot confirm the new selection");
+        test.Ipc.Progress = new(5, 14, 20, 10000, System.Diagnostics.Stopwatch.GetTimestamp(), true, PlaybackId: test.Player.LastPlaybackId);
         await Task.Delay(100);
         Check(test.Statistics.Starts == 2, "explicit same-track restart counts a new real playback");
         Check(confirmations == 2, "explicit restart publishes a fresh Last.fm occurrence");
@@ -1440,7 +1444,7 @@ internal static partial class Regression
                       && playback.CurrentPlayingMusic == available && playback.TransitionPresentation is { IsCommitted: true, Token: 0 }
                       && version.Player.Played.SequenceEqual([from, available]),
                     "preview follows the playable version and ordinary fallback keeps its clock anchored until a new epoch");
-                version.Ipc.Progress = new(2, 302, 85, 60000, 0, true);
+                version.Ipc.Progress = new(2, 302, 85, 60000, 0, true, PlaybackId: version.Player.LastPlaybackId);
                 await WaitAsync(() => playback.TransitionPresentation == null);
                 Check(shownVersions.SequenceEqual([wanted, available]), "ordinary fallback clock confirmation leaves the presented version intact");
             }

@@ -33,6 +33,7 @@ namespace WinUIMusicPlayer
     public sealed partial class MainWindow : WindowEx, IDisposable
     {
         public AppViewModel ViewModel => App.Services.GetRequiredService<AppViewModel>();
+        internal event Action? EndingSession;
         public event EventHandler themeChanged;
         public event EventHandler styleChanged;
         public event EventHandler customStyleChanged;
@@ -210,6 +211,12 @@ namespace WinUIMusicPlayer
                     int id = (int)wParam;
                     Helper.GlobalHotKeyHook.TryInvokeAction(id);
                     return IntPtr.Zero;
+                }
+                if (msg == 0x0011 || (msg == 0x0016 && wParam != IntPtr.Zero)) // WM_QUERYENDSESSION / WM_ENDSESSION
+                {
+                    // Only queue a best-effort checkpoint. Always let the original procedure handle shutdown.
+                    try { EndingSession?.Invoke(); }
+                    catch (Exception ex) { _logger.LogDebug(ex, "Could not queue a session-ending playback checkpoint"); }
                 }
                 if (msg != 0 && msg == TaskbarHelper.TaskbarButtonCreatedMessage)
                     DispatcherQueue.TryEnqueue(OnTaskbarButtonCreated);

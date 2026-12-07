@@ -58,8 +58,12 @@ static async Task RunAsync()
         confirmedStarts++;
     };
     remote.Failed += (_, _, _) => failures++;
-    await coordinator.PlayAtAsync(0);
+    state.CurrentPlayingMusic = network;
+    state.State.Queue.SelectEntry(state.State.Queue.EntryIdAt(0), network);
+    Check(peer.Prepares == 0, "restoring a WebDAV selection does not open its stream before Play");
+    await coordinator.ResumeCurrentAsync();
     await WaitAsync(() => state.IsPlaying);
+    Check(peer.LastPreparePositionMs == 0, "first explicit Play starts the restored WebDAV track at its beginning");
     Check(confirmedStarts == 1, "first real WebDAV playback confirms one Last.fm occurrence");
     Check((await peer.ReadAsync(0, 1023)).AsSpan().SequenceEqual(origin.Bytes.AsSpan(0, 1024)), "real streaming session supplies origin bytes");
     await origin.DisposeAsync();
@@ -112,6 +116,7 @@ static async Task RunAsync()
     await coordinator.PlayAsync(network);
     await WaitAsync(() => state.IsPlaying);
     Check(!library.IsSourceOffline(10), "explicit retry bypasses cooldown and restores source status");
+    Check(peer.LastPreparePositionMs == 0, "direct WebDAV selection starts at the beginning");
     library.MissingTrack = 99;
     await coordinator.PlayAsync(new Music(99, 10));
     Check(state.CurrentPlayingMusic == network, "failed pending selection preserves current streaming session");

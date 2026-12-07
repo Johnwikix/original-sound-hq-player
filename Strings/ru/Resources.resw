@@ -3157,7 +3157,7 @@ SHA-256: {5}
     <value>Шейдер фона</value>
   </data>
   <data name="PlaybackMoreActions" xml:space="preserve">
-    <value>Дополнительные параметры воспроизведения</value>
+    <value>Дополнительные параметры</value>
   </data>
   <data name="DspEditCorrectionCurve" xml:space="preserve">
     <value>Изменить кривую коррекции</value>
@@ -3553,4 +3553,45 @@ SHA-256: {5}
   <data name="TaskbarPlaybackControls" xml:space="preserve">
     <value>Управление воспроизведением</value>
   </data>
+  <data name="FavoriteM3u8ImportMenu" xml:space="preserve"><value>Импорт избранного из M3U8…</value></data>
+  <data name="FavoriteM3u8ExportMenu" xml:space="preserve"><value>Экспортировать всё избранное…</value></data>
+  <data name="FavoriteM3u8ImportTitle" xml:space="preserve"><value>Импорт в избранное</value></data>
+  <data name="FavoriteM3u8ExportTitle" xml:space="preserve"><value>Экспорт всего избранного</value></data>
+  <data name="FavoriteM3u8Cancel" xml:space="preserve"><value>Отмена</value></data>
+  <data name="FavoriteM3u8Details" xml:space="preserve"><value>Подробнее</value></data>
+  <data name="FavoriteM3u8FileName" xml:space="preserve"><value>Моё избранное</value></data>
+  <data name="FavoriteM3u8New" xml:space="preserve"><value>К добавлению</value></data>
+  <data name="FavoriteM3u8Already" xml:space="preserve"><value>Уже в избранном</value></data>
+  <data name="FavoriteM3u8Unresolved" xml:space="preserve"><value>Не найдено или не проверено</value></data>
+  <data name="FavoriteM3u8Sync" xml:space="preserve"><value>У удалённых источников и Last.fm избранное может синхронизироваться согласно вашим настройкам.</value></data>
+  <data name="FavoriteM3u8MergeCount" xml:space="preserve"><value>Добавить треки ({0})</value></data>
+  <data name="FavoriteM3u8Merge" xml:space="preserve"><value>Добавить в избранное</value></data>
+  <data name="FavoriteM3u8ContinueSave" xml:space="preserve"><value>Перейти к сохранению…</value></data>
+  <data name="FavoriteM3u8ExportSummary" xml:space="preserve"><value>В библиотеке {0} избранных треков. В порядке избранного можно сохранить {1}. Для {2} отсутствуют данные о файле или источнике. Фильтры управляют только отображением.</value></data>
+  <data name="FavoriteM3u8NoLocator" xml:space="preserve"><value>Нет пути к файлу или данных об источнике для экспорта.</value></data>
+  <data name="FavoriteM3u8MergeSummary" xml:space="preserve"><value>Новые треки появятся в начале в порядке файла. Прежний порядок и предпочтительные версии сохранятся. Все версии трека имеют общий статус избранного.</value></data>
+  <data name="FavoriteM3u8NoMatches" xml:space="preserve"><value>Нет треков для добавления. Добавьте ненайденные треки в библиотеку или измените соответствие папок.</value></data>
+  <data name="FavoriteM3u8NoNew" xml:space="preserve"><value>Найденные треки уже в избранном.</value></data>
+  <data name="FavoriteM3u8Duplicates" xml:space="preserve"><value>Объединено повторов: {0}.</value></data>
+  <data name="FavoriteM3u8Ambiguous" xml:space="preserve"><value>Найдено несколько совпадений. Запись пропущена.</value></data>
+  <data name="FavoriteM3u8UnverifiedRemote" xml:space="preserve"><value>Не удалось проверить источник удалённого трека. Запись пропущена.</value></data>
+  <data name="FavoriteM3u8Unmatched" xml:space="preserve"><value>В библиотеке нет подходящего трека.</value></data>
+  <data name="FavoriteM3u8MappingSource" xml:space="preserve"><value>Начало пути к исходной папке</value></data>
+  <data name="FavoriteM3u8MappingDestination" xml:space="preserve"><value>Выбрать заменяющую папку</value></data>
+  <data name="FavoriteM3u8MapAndPreview" xml:space="preserve"><value>Выбрать папку и обновить просмотр…</value></data>
+  <data name="FavoriteM3u8MappingApplied" xml:space="preserve"><value>Просмотр обновлён по правилу {0} → {1}.</value></data>
+  <data name="FavoriteM3u8MappingFailed" xml:space="preserve"><value>Не удалось сопоставить папки. Проверьте папку и повторите попытку.</value></data>
+  <data name="FavoriteM3u8Reading" xml:space="preserve"><value>Чтение M3U8…</value></data>
+  <data name="FavoriteM3u8Applying" xml:space="preserve"><value>Объединение избранного…</value></data>
+  <data name="FavoriteM3u8Writing" xml:space="preserve"><value>Запись M3U8…</value></data>
+  <data name="FavoriteM3u8ImportResultCounts" xml:space="preserve"><value>Добавлено: {0} · Уже в избранном: {1} · Пропущено: {2} · Повторов объединено: {3}</value></data>
+  <data name="FavoriteM3u8Changed" xml:space="preserve"><value>Часть треков изменилась после предпросмотра. Повторите импорт, чтобы увидеть актуальные результаты.</value></data>
+  <data name="FavoriteM3u8ImportDone" xml:space="preserve"><value>Импорт избранного завершён</value></data>
+  <data name="FavoriteM3u8ExportDone" xml:space="preserve"><value>Экспорт избранного завершён</value></data>
+  <data name="FavoriteM3u8ExportNotificationBody" xml:space="preserve"><value>В файл {0} сохранено записей избранного: {1}.</value></data>
+  <data name="FavoriteM3u8ExportNotificationPartialBody" xml:space="preserve"><value>Сохранено: {1}, пропущено: {2}. Файл: {0}</value></data>
+  <data name="FavoriteM3u8Empty" xml:space="preserve"><value>В избранном нет треков для экспорта.</value></data>
+  <data name="FavoriteM3u8ImportFailed" xml:space="preserve"><value>Не удалось импортировать избранное. Убедитесь, что файл M3U8 доступен для чтения и имеет верный формат.</value></data>
+  <data name="FavoriteM3u8ExportFailed" xml:space="preserve"><value>Не удалось экспортировать избранное. Проверьте папку назначения и повторите попытку.</value></data>
+  <data name="FavoriteM3u8DetailsFailed" xml:space="preserve"><value>Не удалось открыть подробности. Повторите попытку.</value></data>
 </root>

@@ -45,8 +45,10 @@ namespace WinUIMusicPlayer.Services
         private SettingsSaveQueue? _settingsSaveQueue;
         private SettingsSnapshotFactory? _settingsCapture;
         public void AttachSettingsCapture(SettingsSnapshotFactory capture) => _settingsCapture = capture;
-        // 播放状态文件同一套互斥（同步读写路径用 Wait() 阻塞进入，临界区仅一次小文件 IO）
-        private readonly SemaphoreSlim _playStateIoGate = new(1, 1);
+        private PlaybackCheckpointStore? _playbackCheckpoints;
+        internal PlaybackCheckpointStore PlaybackCheckpoints => _playbackCheckpoints ??= new(PlayStatePath);
+        internal bool IsStartupPlaybackRestored { get; private set; }
+        private long? _restoredQueueVersion;
         // 桌面歌词窗口状态文件仅同步读写，用 lock 即可
         private readonly object _desktopLyricsStateFileLock = new();
         // 版本记录文件同一套互斥
@@ -274,20 +276,6 @@ namespace WinUIMusicPlayer.Services
             return _dbConnection;
         }
 
-        public async Task SavePlayList(List<Music> currentPlayingList)
-        {
-            await _dbConnection.DeleteAllAsync<LastPlayListState>();
-            // 优化2: 去掉多余的 ToArray()，string.Join 直接接受 IEnumerable<int>
-            // 注意: ZLinq.ValueEnumerable 是 struct，未实现 IEnumerable<T>，
-            //       .AsEnumerable() 会分配 enumerator，所以保留 .ToArray()。
-            var musicIds = string.Join(',', currentPlayingList.AsValueEnumerable().Select(m => m.Id).ToArray());
-            var playListState = new LastPlayListState
-            {
-                PlayListMusicIds = musicIds
-            };
-            await _dbConnection.InsertAsync(playListState);
-        }
-
         public async Task InsertSubFolders(List<SubFolder> subFolder)
         {
             await _dbConnection.InsertAllAsync(subFolder);
@@ -330,19 +318,24 @@ namespace WinUIMusicPlayer.Services
             return await _dbConnection.Table<Folder>().ToListAsync();
         }
 
-        public async Task<List<Music>> LoadPlayList(IEnumerable<Music> AllMusicList)
+        private async Task<List<Music>> LoadPlayList(IEnumerable<Music> library, SavePlayState state)
         {
-            var playListState = await _dbConnection.Table<LastPlayListState>().FirstOrDefaultAsync();
-            if (playListState is null)
+            IReadOnlyList<int>? musicIds = state.QueueMusicIds;
+            if (musicIds is null)
             {
-                return [];
+                // Older installations saved the queue separately in SQLite.
+                var legacy = await _dbConnection.Table<LastPlayListState>().FirstOrDefaultAsync().ConfigureAwait(false);
+                if (legacy is null) return [];
+                musicIds = ParseCsvIntList(legacy.PlayListMusicIds);
             }
-            var musicIds = ParseCsvIntList(playListState.PlayListMusicIds);
             var musicList = new List<Music>(musicIds.Count);
             var byId = new Dictionary<int, Music>();
-            foreach (var music in AllMusicList) byId.TryAdd(music.Id, music);
-            foreach (var musicId in musicIds)
-                if (byId.TryGetValue(musicId, out var music)) musicList.Add(music);
+            foreach (var music in library) byId.TryAdd(music.Id, music);
+            for (int i = 0; i < musicIds.Count; i++)
+                if (byId.TryGetValue(musicIds[i], out var music)) musicList.Add(music);
+
+            if (state.QueueMusicIds is not null && musicList.Count != musicIds.Count)
+                PlaybackCheckpointStore.PruneMissingEntries(state, byId.ContainsKey);
             return musicList;
         }
 
@@ -817,55 +810,6 @@ namespace WinUIMusicPlayer.Services
             }
         }
 
-        public async Task<SavePlayState> GetPlayState()
-        {
-            string path = PlayStatePath;
-            if (!File.Exists(path))
-            {
-                return null;
-            }
-            await _playStateIoGate.WaitAsync();
-            try
-            {
-                string json = await File.ReadAllTextAsync(path);
-                return JsonSerializer.Deserialize(json, PlayStateJsonContext.Default.SavePlayState);
-            }
-            catch (JsonException ex)
-            {
-                // 损坏文件留底后按无状态继续，避免之后一次写入把事故固化成永久丢失
-                _logger.LogError(ex, $"PlayState.json 解析失败，隔离损坏文件后按空状态继续: {ex.Message}");
-                TryPreserveCorruptFile(path);
-                return null;
-            }
-            catch (Exception ex)
-            {
-                _logger.LogError(ex, "读取配置失败：{Path}", path);
-                return null;
-            }
-            finally
-            {
-                _playStateIoGate.Release();
-            }
-        }
-
-        private async Task WritePlayStateToJson(SavePlayState state)
-        {
-            await _playStateIoGate.WaitAsync();
-            try
-            {
-                string json = JsonSerializer.Serialize(state, PlayStateJsonContext.Default.SavePlayState);
-                await File.WriteAllTextAsync(PlayStatePath, json);
-            }
-            catch (Exception ex)
-            {
-                _logger.LogError(ex, $"WritePlayStateToJson 写入播放状态文件时出错: {ex.Message}");
-            }
-            finally
-            {
-                _playStateIoGate.Release();
-            }
-        }
-
         public async Task<SaveEqualizer> GetEqualizer()
         {
             return await _dbConnection.Table<SaveEqualizer>().FirstOrDefaultAsync();
@@ -987,9 +931,8 @@ namespace WinUIMusicPlayer.Services
                 var (songs, mappings) = await Versions.ReadLibraryAsync(includePlaylists: true).ConfigureAwait(false);
                 LocalizeUnknownTags(songs);
                 token.ThrowIfCancellationRequested();
-                var queue = await LoadPlayList(songs).ConfigureAwait(false);
-                bool isFirstTime = !File.Exists(PlayStatePath);
-                var playState = _currentPlayState ?? await GetPlayState().ConfigureAwait(false) ?? new SavePlayState();
+                var playState = _currentPlayState ?? new SavePlayState();
+                var queue = await LoadPlayList(songs, playState).ConfigureAwait(false);
 
                 // 曲库、歌单关系及保存的队列在同一轮 UI 调度中发布，避免等待多次布局。
                 await App.MainWindow.DispatcherQueue.EnqueueAsync(() =>
@@ -1002,7 +945,8 @@ namespace WinUIMusicPlayer.Services
                     PublishRecommendationPreferencesChanged();
                     AppViewModel.SequentialPlayingList = new(queue);
                     AppViewModel.NotifySongsSourceChanged();
-                    RestoreStartupPlayState(playState, isFirstTime);
+                    RestoreStartupPlayState(playState);
+                    IsStartupPlaybackRestored = true;
                 }).ConfigureAwait(false);
             }
             finally { _libraryPublishGate.Release(); }
@@ -1088,48 +1032,37 @@ namespace WinUIMusicPlayer.Services
             return query.OrderBy(m => m.LastLevelFolderPath).ToImmutableList();
         }
 
-        private void RestoreStartupPlayState(SavePlayState playState, bool isFirstTime)
+        private void RestoreStartupPlayState(SavePlayState playState)
         {
             if (playState.LastPlayedMusicId is null && AppViewModel.SongsSource.Count > 0)
             {
                 playState.LastPlayedMusicId = AppViewModel.SongsSource[0].Id;
             }
-            AppViewModel.State.Queue.RestoreEntries(playState.QueueEntryIds, playState.QueueOrderIds,
+            var queue = AppViewModel.State.Queue;
+            long previousQueueVersion = queue.Version;
+            queue.RestoreEntries(playState.QueueEntryIds, playState.QueueOrderIds,
                 playState.QueueMusicIds, playState.CurrentQueueEntryId, playState.QueueRequestedVersionIds,
                 playState.QueueSourceScopes, legacyExact: playState.SchemaVersion == 0, playlistEntries: playState.QueuePlaylistEntryIds,
                 restoreRandomOrder: AppViewModel.CurrentPlayMode == playState.PlayMode);
+            if (queue.Version != previousQueueVersion && AppViewModel.CurrentPlayMode == playState.PlayMode &&
+                playState.SchemaVersion == PlaybackCheckpointStore.SchemaVersion && playState.QueueCheckpointId != Guid.Empty)
+                _restoredQueueVersion = queue.Version;
+
             AppViewModel.CurrentPlayingMusic = LoadCurrentPlayingMusic(playState.LastPlayedMusicId);
-            if (isFirstTime)
-            {
-                _ = WritePlayStateToJson(playState);
-            }
         }
 
-        public void LoadWindowAndBrowseState()
+        internal SavePlayState? GetRestoredQueueCheckpoint(long queueVersion) =>
+            _restoredQueueVersion == queueVersion ? _currentPlayState : null;
+
+        internal async Task LoadWindowAndBrowseStateAsync(CancellationToken token)
         {
-            string path = PlayStatePath;
-            _playStateIoGate.Wait();
-            try
+            var playState = await Task.Run(() => PlaybackCheckpoints.Read((path, ex) =>
             {
-                _currentPlayState = File.Exists(path)
-                    ? JsonSerializer.Deserialize(File.ReadAllText(path), PlayStateJsonContext.Default.SavePlayState) ?? new SavePlayState()
-                    : new SavePlayState();
-            }
-            catch (JsonException ex)
-            {
-                _logger.LogError(ex, $"PlayState.json 解析失败，隔离损坏文件后按空状态继续: {ex.Message}");
-                TryPreserveCorruptFile(path);
-                _currentPlayState = new SavePlayState();
-            }
-            catch (Exception ex)
-            {
-                _logger.LogError(ex, "读取播放状态文件时出错: {Message}", ex.Message);
-                _currentPlayState = new SavePlayState();
-            }
-            finally
-            {
-                _playStateIoGate.Release();
-            }
+                _logger.LogError(ex, "读取播放状态失败: {Path}", path);
+                if (ex is JsonException) TryPreserveCorruptFile(path);
+            }), token);
+            token.ThrowIfCancellationRequested();
+            _currentPlayState = playState ?? new SavePlayState();
             // 首窗控件交互前恢复偏好，后续队列恢复保留用户这期间调整的播放模式和音量。
             AppViewModel.CurrentPlayMode = _currentPlayState.PlayMode;
             AppViewModel.Volume = _currentPlayState.Volume;
@@ -1467,6 +1400,7 @@ namespace WinUIMusicPlayer.Services
 
         public async Task AddToFavourite(Music music)
         {
+            ObserveEditDuringFavoriteTransfer(music.SongId);
             // Capture before the first await: the UI may immediately toggle this same model again.
             var change = new LastFmFavoriteChange(music.Id,
                 new(music.Title?.Trim() ?? "", music.Author?.Trim() ?? "", "", 0), music.IsFavorite, music.Order);
@@ -1503,42 +1437,6 @@ namespace WinUIMusicPlayer.Services
             for (int i = 0; i < queue.Playing.Count; i++)
                 if (queue.EntryIdAt(i) == queue.CurrentEntryId) return queue.Playing[i];
             return saved;
-        }
-
-        public async Task SavePlayStateAsync(SavePlayState playState, IEnumerable<Music> currentPlayingList)
-        {
-            try
-            {
-                await _dbConnection.DeleteAllAsync<LastPlayListState>().ConfigureAwait(false);
-                var musicIds = string.Join(',', currentPlayingList.AsValueEnumerable().Select(m => m.Id).ToArray());
-                await _dbConnection.InsertAsync(new LastPlayListState { PlayListMusicIds = musicIds }).ConfigureAwait(false);
-
-                await WritePlayStateToJson(playState);
-                _currentPlayState = playState;
-            }
-            catch (Exception ex)
-            {
-                _logger.LogError(ex, $"SavePlayStateAsync 异步保存播放状态时出错: {ex.Message}");
-            }
-        }
-
-        public void WritePlayStateJsonSync()
-        {
-            if (_currentPlayState == null) return;
-            _playStateIoGate.Wait();
-            try
-            {
-                string json = JsonSerializer.Serialize(_currentPlayState, PlayStateJsonContext.Default.SavePlayState);
-                File.WriteAllText(PlayStatePath, json);
-            }
-            catch (Exception ex)
-            {
-                _logger.LogError(ex, $"WritePlayStateJsonSync 写入播放状态 JSON 时出错: {ex.Message}");
-            }
-            finally
-            {
-                _playStateIoGate.Release();
-            }
         }
 
         public async Task<List<StorageFile>> GetAllFilesInFolderAndSubfolders(StorageFolder folder)

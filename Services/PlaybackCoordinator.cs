@@ -553,7 +553,7 @@ public sealed partial class PlaybackCoordinator(AppViewModel state, BassPlayerCo
                 token.ThrowIfCancellationRequested();
                 if (_disposed || Volatile.Read(ref _failedLocalPlaybackId) == playbackId
                     || !ReferenceEquals(state.CurrentPlayingMusic, music)) return;
-                if (ipc.TryGetProgressSnapshot(out var progress) && IsLocalStartProgress(music, playbackId, previousEpoch, progress))
+                if (ipc.TryGetProgressSnapshot(out var progress) && IsLocalStartProgress(playbackId, previousEpoch, progress))
                 {
                     await App.MainWindow.DispatcherQueue.EnqueueAsync(() =>
                     {

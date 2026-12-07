@@ -1,4 +1,5 @@
-﻿using static WinUIMusicPlayer.Utils.ToolUtils;
+using System;
+using static WinUIMusicPlayer.Utils.ToolUtils;
 
 namespace WinUIMusicPlayer.Model
 {
@@ -6,6 +7,7 @@ namespace WinUIMusicPlayer.Model
     {
         /// <summary>获取或设置队列存档版本；旧 JSON 默认零。</summary>
         public int SchemaVersion { get; set; }
+        public Guid QueueCheckpointId { get; set; }
         /// <summary>获取或设置各出现项的固定版本。</summary>
         public int[]? QueueRequestedVersionIds { get; set; }
         /// <summary>获取或设置各出现项的来源限制。</summary>
@@ -26,5 +28,22 @@ namespace WinUIMusicPlayer.Model
         public int WindowWidth { get; set; } = 1280;
         public int WindowHeight { get; set; } = 810;
         public bool IsMaximized { get; set; } = false;
+
+        internal SavePlayState WithoutQueue()
+        {
+            var checkpoint = (SavePlayState)MemberwiseClone();
+            checkpoint.CopyQueueFrom(null);
+            return checkpoint;
+        }
+
+        internal void CopyQueueFrom(SavePlayState? state)
+        {
+            QueueRequestedVersionIds = state?.QueueRequestedVersionIds;
+            QueueSourceScopes = state?.QueueSourceScopes;
+            QueuePlaylistEntryIds = state?.QueuePlaylistEntryIds;
+            QueueEntryIds = state?.QueueEntryIds;
+            QueueOrderIds = state?.QueueOrderIds;
+            QueueMusicIds = state?.QueueMusicIds;
+        }
     }
 }

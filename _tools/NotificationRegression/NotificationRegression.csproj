@@ -7,5 +7,7 @@
   </PropertyGroup>
   <ItemGroup>
     <Compile Include="../../Services/NotificationService.cs" />
+    <Compile Include="../../Services/NotificationService.FavoriteM3u8.cs" />
+    <None Include="../../Strings/en/Resources.resw" Link="NotificationResources.resw" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 </Project>

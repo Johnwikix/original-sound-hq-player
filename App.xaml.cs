@@ -10,6 +10,7 @@ using System;
 using System.Diagnostics;
 using System.Globalization;
 using System.IO;
+using System.Linq;
 using System.Runtime;
 using System.Runtime.InteropServices;
 using System.Text;
@@ -78,7 +79,8 @@ namespace WinUIMusicPlayer
                  services.AddSingleton(sp => new WinUIMusicPlayer.Services.LastFm.LastFmFavoriteStore(
                      sp.GetRequiredService<MusicDatabaseService>().GetDbConnection,
                      new System.Collections.Generic.HashSet<string>(AppData.UnknownArtists) { ToolUtils.GetString("UnknownArtist") },
-                     static (db, change) => RemoteSyncStore.RecordFavoriteEdit(db, change.MusicId, change.Loved)));
+                     static (db, change) => RemoteSyncStore.RecordFavoriteEdit(db, change.MusicId, change.Loved),
+                     static (db, changes) => RemoteSyncStore.RecordFavoriteAdds(db, changes.Select(static change => change.MusicId).ToArray())));
                  services.AddSingleton<WinUIMusicPlayer.Services.LastFm.LastFmService>();
                  services.AddSingleton<WinUIMusicPlayer.Services.LastFm.LastFmPlaybackBridge>();
                  services.AddSingleton<WinUIMusicPlayer.Services.LastFm.ILastFmHistorySource>(sp =>
@@ -117,6 +119,7 @@ namespace WinUIMusicPlayer
                  services.AddSingleton<ShutdownCoordinator>();
                  services.AddSingleton(audio);
                  services.AddSingleton<PlaybackStatePersistence>();
+                 services.AddSingleton<PlaybackCheckpointCoordinator>();
                  services.AddSingleton<PlaybackCommands>();
                  services.AddSingleton<OneShotPlaybackService>();
                  services.AddSingleton<TrayViewModel>();
@@ -161,6 +164,7 @@ namespace WinUIMusicPlayer
                  services.AddTransient<ConvolutionCurveViewModel>();
                  services.AddSingleton<AlbumViewModel>();
                  services.AddSingleton<FavouritePlayListViewModel>();
+                 services.AddSingleton<FavoriteM3u8TransferViewModel>();
                  services.AddSingleton<ArtistViewModel>();
                  services.AddSingleton<FolderViewModel>();
                  services.AddSingleton<PlayListViewModel>();
@@ -309,6 +313,8 @@ namespace WinUIMusicPlayer
                 var shutdown = Services.GetRequiredService<ShutdownCoordinator>();
                 shutdown.RegisterStop(_activation.StopAsync);
                 shutdown.RegisterCleanup(Services.GetRequiredService<AudioProcessService>().StopAsync);
+                var dispatcher = Microsoft.UI.Dispatching.DispatcherQueue.GetForCurrentThread();
+                Services.GetRequiredService<NotificationService>().Initialize(() => dispatcher.TryEnqueue(() => HandleActivation(null)));
                 string? activatedFilePath = ActivationFileResolver.CapturePath();
                 if (activatedFilePath is not null)
                 {

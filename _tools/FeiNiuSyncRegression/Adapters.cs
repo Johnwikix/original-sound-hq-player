@@ -1,16 +1,21 @@
 using SQLite;
+using System.Windows.Input;
 using WinUIMusicPlayer.Model;
 
-namespace WinUIMusicPlayer.Model
-{
-    internal sealed class SongVersionSchemaRecord
-    {
-        internal const int CurrentVersion = 5;
-    }
-}
+namespace AnimatedWin2dControls.Messages { }
 
 namespace WinUIMusicPlayer.Services
 {
+    internal static class MusicCommands
+    {
+        public static ICommand PlayCommand => throw new NotSupportedException();
+        public static ICommand PlayPlaylistEntryCommand => throw new NotSupportedException();
+        public static ICommand UpdateFavouriteCommand => throw new NotSupportedException();
+        public static ICommand AddToPlayListCommand => throw new NotSupportedException();
+        public static ICommand OpenSourceCommand => throw new NotSupportedException();
+        public static void OnLyricsOffsetChanged(Music music, int value) { }
+    }
+
     public sealed class MusicDatabaseService(SQLiteAsyncConnection db)
     {
         internal Task WhenInitialized => Task.CompletedTask;

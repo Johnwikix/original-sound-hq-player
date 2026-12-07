@@ -19,6 +19,22 @@
         <Button.Flyout>
             <MenuFlyout Placement="TopEdgeAlignedRight" Opening="OnMenuOpening" Closed="OnMenuClosed">
                 <MenuFlyoutItem
+                    x:Name="ImportFavoritesItem"
+                    Click="ImportFavorites_Click"
+                    IsEnabled="{x:Bind FavoriteTransfer.CanImport, Mode=OneWay}"
+                    Text="{x:Bind tools:ToolUtils.GetString('FavoriteM3u8ImportMenu')}">
+                    <MenuFlyoutItem.Icon><FontIcon Glyph="&#xE896;" /></MenuFlyoutItem.Icon>
+                </MenuFlyoutItem>
+                <MenuFlyoutItem
+                    x:Name="ExportFavoritesItem"
+                    Click="ExportFavorites_Click"
+                    IsEnabled="{x:Bind FavoriteTransfer.CanExport, Mode=OneWay}"
+                    Text="{x:Bind tools:ToolUtils.GetString('FavoriteM3u8ExportMenu')}">
+                    <MenuFlyoutItem.Icon><FontIcon Glyph="&#xE74E;" /></MenuFlyoutItem.Icon>
+                </MenuFlyoutItem>
+                <MenuFlyoutSeparator x:Name="FavoriteTransferSeparator" />
+                <MenuFlyoutItem
+                    x:Name="EqualizerItem"
                     Click="OpenEqualizer_Click"
                     Text="{x:Bind tools:ToolUtils.GetString('DspEqualizer')}">
                     <MenuFlyoutItem.Icon>

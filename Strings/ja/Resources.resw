@@ -3157,7 +3157,7 @@ SHA-256: {5}
     <value>背景シェーダー</value>
   </data>
   <data name="PlaybackMoreActions" xml:space="preserve">
-    <value>その他の再生オプション</value>
+    <value>その他のオプション</value>
   </data>
   <data name="DspEditCorrectionCurve" xml:space="preserve">
     <value>補正カーブを編集</value>
@@ -3553,4 +3553,45 @@ SHA-256: {5}
   <data name="TaskbarPlaybackControls" xml:space="preserve">
     <value>再生コントロール</value>
   </data>
+  <data name="FavoriteM3u8ImportMenu" xml:space="preserve"><value>M3U8 からお気に入りをインポート…</value></data>
+  <data name="FavoriteM3u8ExportMenu" xml:space="preserve"><value>すべてのお気に入りをエクスポート…</value></data>
+  <data name="FavoriteM3u8ImportTitle" xml:space="preserve"><value>お気に入りにインポート</value></data>
+  <data name="FavoriteM3u8ExportTitle" xml:space="preserve"><value>すべてのお気に入りをエクスポート</value></data>
+  <data name="FavoriteM3u8Cancel" xml:space="preserve"><value>キャンセル</value></data>
+  <data name="FavoriteM3u8Details" xml:space="preserve"><value>詳細を表示</value></data>
+  <data name="FavoriteM3u8FileName" xml:space="preserve"><value>お気に入り</value></data>
+  <data name="FavoriteM3u8New" xml:space="preserve"><value>追加予定</value></data>
+  <data name="FavoriteM3u8Already" xml:space="preserve"><value>すでにお気に入り</value></data>
+  <data name="FavoriteM3u8Unresolved" xml:space="preserve"><value>一致なし・未確認</value></data>
+  <data name="FavoriteM3u8Sync" xml:space="preserve"><value>リモートのお気に入りと Last.fm は、現在の設定に従って同期されることがあります。</value></data>
+  <data name="FavoriteM3u8MergeCount" xml:space="preserve"><value>{0} 曲を追加</value></data>
+  <data name="FavoriteM3u8Merge" xml:space="preserve"><value>お気に入りに追加</value></data>
+  <data name="FavoriteM3u8ContinueSave" xml:space="preserve"><value>保存に進む…</value></data>
+  <data name="FavoriteM3u8ExportSummary" xml:space="preserve"><value>ライブラリのお気に入りは {0} 曲です。{1} 曲をお気に入り順で保存できます。{2} 曲はファイルやソース情報が不足しています。フィルターは表示だけに適用されます。</value></data>
+  <data name="FavoriteM3u8NoLocator" xml:space="preserve"><value>エクスポートできるファイルパスやソース情報がありません。</value></data>
+  <data name="FavoriteM3u8MergeSummary" xml:space="preserve"><value>新しいお気に入りをファイルの順に先頭へ追加します。既存の順序と優先バージョンは維持されます。同じ曲の各バージョンはお気に入り状態を共有します。</value></data>
+  <data name="FavoriteM3u8NoMatches" xml:space="preserve"><value>追加できる曲がありません。一致しない曲をライブラリへ追加するか、フォルダーの対応付けを見直してください。</value></data>
+  <data name="FavoriteM3u8NoNew" xml:space="preserve"><value>一致した曲はすでにお気に入りにあります。</value></data>
+  <data name="FavoriteM3u8Duplicates" xml:space="preserve"><value>重複する {0} 件を統合しました。</value></data>
+  <data name="FavoriteM3u8Ambiguous" xml:space="preserve"><value>複数の曲が候補にあるため、この項目をスキップしました。</value></data>
+  <data name="FavoriteM3u8UnverifiedRemote" xml:space="preserve"><value>リモート曲のソースを確認できなかったため、スキップしました。</value></data>
+  <data name="FavoriteM3u8Unmatched" xml:space="preserve"><value>ライブラリに一致する曲がありません。</value></data>
+  <data name="FavoriteM3u8MappingSource" xml:space="preserve"><value>元のフォルダーパス</value></data>
+  <data name="FavoriteM3u8MappingDestination" xml:space="preserve"><value>置換先のフォルダーを選択</value></data>
+  <data name="FavoriteM3u8MapAndPreview" xml:space="preserve"><value>フォルダーを選んで再プレビュー…</value></data>
+  <data name="FavoriteM3u8MappingApplied" xml:space="preserve"><value>{0} → {1} でプレビューを更新しました。</value></data>
+  <data name="FavoriteM3u8MappingFailed" xml:space="preserve"><value>フォルダーの対応付けを適用できませんでした。フォルダーを確認して再試行してください。</value></data>
+  <data name="FavoriteM3u8Reading" xml:space="preserve"><value>M3U8 を読み込み中…</value></data>
+  <data name="FavoriteM3u8Applying" xml:space="preserve"><value>お気に入りを統合中…</value></data>
+  <data name="FavoriteM3u8Writing" xml:space="preserve"><value>M3U8 を書き込み中…</value></data>
+  <data name="FavoriteM3u8ImportResultCounts" xml:space="preserve"><value>追加 {0} · 登録済み {1} · スキップ {2} · 重複統合 {3}</value></data>
+  <data name="FavoriteM3u8Changed" xml:space="preserve"><value>プレビュー後に一部の曲が変更されました。再インポートして最新の結果を確認してください。</value></data>
+  <data name="FavoriteM3u8ImportDone" xml:space="preserve"><value>お気に入りをインポートしました</value></data>
+  <data name="FavoriteM3u8ExportDone" xml:space="preserve"><value>お気に入りをエクスポートしました</value></data>
+  <data name="FavoriteM3u8ExportNotificationBody" xml:space="preserve"><value>お気に入り {1} 曲を {0} に保存しました。</value></data>
+  <data name="FavoriteM3u8ExportNotificationPartialBody" xml:space="preserve"><value>お気に入り {1} 曲を保存しました（未保存 {2} 曲）。ファイル: {0}</value></data>
+  <data name="FavoriteM3u8Empty" xml:space="preserve"><value>エクスポートできるお気に入りがありません。</value></data>
+  <data name="FavoriteM3u8ImportFailed" xml:space="preserve"><value>お気に入りをインポートできませんでした。M3U8 ファイルが有効で読み取れることを確認してください。</value></data>
+  <data name="FavoriteM3u8ExportFailed" xml:space="preserve"><value>お気に入りをエクスポートできませんでした。保存先を確認して再試行してください。</value></data>
+  <data name="FavoriteM3u8DetailsFailed" xml:space="preserve"><value>詳細を開けませんでした。再試行してください。</value></data>
 </root>

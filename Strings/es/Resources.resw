@@ -3157,7 +3157,7 @@ Consulta el registro para ver todos los detalles.</value></data>
     <value>Sombreador de Fondo</value>
   </data>
   <data name="PlaybackMoreActions" xml:space="preserve">
-    <value>Más opciones de reproducción</value>
+    <value>Más opciones</value>
   </data>
   <data name="DspEditCorrectionCurve" xml:space="preserve">
     <value>Editar curva de corrección</value>
@@ -3553,4 +3553,45 @@ Servidor: {1}</value>
   <data name="TaskbarPlaybackControls" xml:space="preserve">
     <value>Controles de reproducción</value>
   </data>
+  <data name="FavoriteM3u8ImportMenu" xml:space="preserve"><value>Importar favoritos desde M3U8…</value></data>
+  <data name="FavoriteM3u8ExportMenu" xml:space="preserve"><value>Exportar todos los favoritos…</value></data>
+  <data name="FavoriteM3u8ImportTitle" xml:space="preserve"><value>Importar a favoritos</value></data>
+  <data name="FavoriteM3u8ExportTitle" xml:space="preserve"><value>Exportar todos los favoritos</value></data>
+  <data name="FavoriteM3u8Cancel" xml:space="preserve"><value>Cancelar</value></data>
+  <data name="FavoriteM3u8Details" xml:space="preserve"><value>Ver detalles</value></data>
+  <data name="FavoriteM3u8FileName" xml:space="preserve"><value>Mis favoritos</value></data>
+  <data name="FavoriteM3u8New" xml:space="preserve"><value>Por añadir</value></data>
+  <data name="FavoriteM3u8Already" xml:space="preserve"><value>Ya en favoritos</value></data>
+  <data name="FavoriteM3u8Unresolved" xml:space="preserve"><value>Sin coincidencia o sin verificar</value></data>
+  <data name="FavoriteM3u8Sync" xml:space="preserve"><value>Los favoritos remotos y Last.fm pueden sincronizarse según tus ajustes.</value></data>
+  <data name="FavoriteM3u8MergeCount" xml:space="preserve"><value>Combinar {0} canciones</value></data>
+  <data name="FavoriteM3u8Merge" xml:space="preserve"><value>Combinar con favoritos</value></data>
+  <data name="FavoriteM3u8ContinueSave" xml:space="preserve"><value>Continuar para guardar…</value></data>
+  <data name="FavoriteM3u8ExportSummary" xml:space="preserve"><value>La biblioteca tiene {0} favoritos. Se pueden guardar {1} en su orden, y a {2} les faltan datos de archivo u origen exportables. Los filtros solo afectan a la vista.</value></data>
+  <data name="FavoriteM3u8NoLocator" xml:space="preserve"><value>Sin ruta de archivo ni información de origen exportable.</value></data>
+  <data name="FavoriteM3u8MergeSummary" xml:space="preserve"><value>Los nuevos favoritos van al principio en el orden del archivo. Se conservan el orden existente y las versiones preferidas. Todas las versiones de una canción comparten su estado de favorito.</value></data>
+  <data name="FavoriteM3u8NoMatches" xml:space="preserve"><value>No hay canciones que se puedan añadir. Añade las canciones sin coincidencia a la biblioteca o ajusta la asignación de carpetas.</value></data>
+  <data name="FavoriteM3u8NoNew" xml:space="preserve"><value>Las canciones encontradas ya están en favoritos.</value></data>
+  <data name="FavoriteM3u8Duplicates" xml:space="preserve"><value>Se combinaron {0} entradas duplicadas.</value></data>
+  <data name="FavoriteM3u8Ambiguous" xml:space="preserve"><value>Varias canciones coinciden. Se omitió la entrada.</value></data>
+  <data name="FavoriteM3u8UnverifiedRemote" xml:space="preserve"><value>No se pudo verificar el origen de esta pista remota. Se omitió la entrada.</value></data>
+  <data name="FavoriteM3u8Unmatched" xml:space="preserve"><value>No hay ninguna canción coincidente en la biblioteca.</value></data>
+  <data name="FavoriteM3u8MappingSource" xml:space="preserve"><value>Prefijo de la carpeta original</value></data>
+  <data name="FavoriteM3u8MappingDestination" xml:space="preserve"><value>Elegir carpeta de destino</value></data>
+  <data name="FavoriteM3u8MapAndPreview" xml:space="preserve"><value>Elegir carpeta y actualizar vista previa…</value></data>
+  <data name="FavoriteM3u8MappingApplied" xml:space="preserve"><value>Vista previa actualizada con {0} → {1}.</value></data>
+  <data name="FavoriteM3u8MappingFailed" xml:space="preserve"><value>No se pudo aplicar la asignación de carpetas. Revisa la carpeta e inténtalo de nuevo.</value></data>
+  <data name="FavoriteM3u8Reading" xml:space="preserve"><value>Leyendo M3U8…</value></data>
+  <data name="FavoriteM3u8Applying" xml:space="preserve"><value>Combinando favoritos…</value></data>
+  <data name="FavoriteM3u8Writing" xml:space="preserve"><value>Escribiendo M3U8…</value></data>
+  <data name="FavoriteM3u8ImportResultCounts" xml:space="preserve"><value>Añadidas: {0} · Ya en favoritos: {1} · Omitidas: {2} · Duplicadas combinadas: {3}</value></data>
+  <data name="FavoriteM3u8Changed" xml:space="preserve"><value>Algunas canciones cambiaron tras la vista previa. Importa de nuevo para ver el resultado actual.</value></data>
+  <data name="FavoriteM3u8ImportDone" xml:space="preserve"><value>Favoritos importados</value></data>
+  <data name="FavoriteM3u8ExportDone" xml:space="preserve"><value>Favoritos exportados</value></data>
+  <data name="FavoriteM3u8ExportNotificationBody" xml:space="preserve"><value>Se guardaron {1} favoritos en {0}.</value></data>
+  <data name="FavoriteM3u8ExportNotificationPartialBody" xml:space="preserve"><value>Se guardaron {1} favoritos y se omitieron {2}. Archivo: {0}</value></data>
+  <data name="FavoriteM3u8Empty" xml:space="preserve"><value>No hay favoritos para exportar.</value></data>
+  <data name="FavoriteM3u8ImportFailed" xml:space="preserve"><value>No se pudieron importar los favoritos. Comprueba que el archivo M3U8 es válido y se puede leer.</value></data>
+  <data name="FavoriteM3u8ExportFailed" xml:space="preserve"><value>No se pudieron exportar los favoritos. Comprueba la ubicación e inténtalo de nuevo.</value></data>
+  <data name="FavoriteM3u8DetailsFailed" xml:space="preserve"><value>No se pudieron abrir los detalles. Inténtalo de nuevo.</value></data>
 </root>

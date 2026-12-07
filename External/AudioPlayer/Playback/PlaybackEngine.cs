@@ -982,7 +982,7 @@ public sealed partial class PlaybackEngine : IDisposable
             long current = session == null ? 0 : GetAudiblePosition(session, session.CurrentMs, delay);
             snapshot = new(0, session?.TimelineEpoch ?? 0, current, session?.TotalMs ?? 0,
                 System.Diagnostics.Stopwatch.GetTimestamp(), playing, _lastProgressSeekId, session?.PlaybackRate ?? 1, _currentGaplessToken,
-                PlaybackId: _activeInput is { SampleRange: not null } ? _activePlaybackId : 0);
+                PlaybackId: _activePlaybackId);
             if (playing && session != null && _gaplessSource?.TryCaptureOverlap(session, out var incoming, out long token, out long position) == true
                 && incoming != null)
             {

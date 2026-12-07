@@ -3156,7 +3156,7 @@ SHA-256：{5}
     <value>背景着色器</value>
   </data>
   <data name="PlaybackMoreActions" xml:space="preserve">
-    <value>更多播放选项</value>
+    <value>更多选项</value>
   </data>
   <data name="DspEditCorrectionCurve" xml:space="preserve">
     <value>编辑校正曲线</value>
@@ -3552,4 +3552,45 @@ SHA-256：{5}
   <data name="TaskbarPlaybackControls" xml:space="preserve">
     <value>播放控制</value>
   </data>
+  <data name="FavoriteM3u8ImportMenu" xml:space="preserve"><value>从 M3U8 导入最爱…</value></data>
+  <data name="FavoriteM3u8ExportMenu" xml:space="preserve"><value>导出全部最爱…</value></data>
+  <data name="FavoriteM3u8ImportTitle" xml:space="preserve"><value>导入到最爱</value></data>
+  <data name="FavoriteM3u8ExportTitle" xml:space="preserve"><value>导出全部最爱</value></data>
+  <data name="FavoriteM3u8Cancel" xml:space="preserve"><value>取消</value></data>
+  <data name="FavoriteM3u8Details" xml:space="preserve"><value>查看详情</value></data>
+  <data name="FavoriteM3u8FileName" xml:space="preserve"><value>我的最爱</value></data>
+  <data name="FavoriteM3u8New" xml:space="preserve"><value>将新增</value></data>
+  <data name="FavoriteM3u8Already" xml:space="preserve"><value>已在最爱</value></data>
+  <data name="FavoriteM3u8Unresolved" xml:space="preserve"><value>未匹配或待确认</value></data>
+  <data name="FavoriteM3u8Sync" xml:space="preserve"><value>远端收藏与 Last.fm 可能按现有设置同步。</value></data>
+  <data name="FavoriteM3u8MergeCount" xml:space="preserve"><value>合并 {0} 首</value></data>
+  <data name="FavoriteM3u8Merge" xml:space="preserve"><value>合并到最爱</value></data>
+  <data name="FavoriteM3u8ContinueSave" xml:space="preserve"><value>继续保存…</value></data>
+  <data name="FavoriteM3u8ExportSummary" xml:space="preserve"><value>全库共有 {0} 首最爱。按收藏顺序可写入 {1} 首，{2} 首缺少可导出的文件或来源信息。页面筛选只影响显示。</value></data>
+  <data name="FavoriteM3u8NoLocator" xml:space="preserve"><value>缺少可导出的文件路径或来源信息。</value></data>
+  <data name="FavoriteM3u8MergeSummary" xml:space="preserve"><value>新增歌曲按文件顺序排在前面。现有收藏顺序和首选版本保留，同一首歌的不同版本共用收藏。</value></data>
+  <data name="FavoriteM3u8NoMatches" xml:space="preserve"><value>没有可新增的歌曲。请先将未匹配的歌曲加入曲库，或调整目录映射。</value></data>
+  <data name="FavoriteM3u8NoNew" xml:space="preserve"><value>可匹配的歌曲已在最爱中。</value></data>
+  <data name="FavoriteM3u8Duplicates" xml:space="preserve"><value>已合并 {0} 个重复条目。</value></data>
+  <data name="FavoriteM3u8Ambiguous" xml:space="preserve"><value>存在多个可能匹配的歌曲，已跳过。</value></data>
+  <data name="FavoriteM3u8UnverifiedRemote" xml:space="preserve"><value>无法验证该远端曲目的来源，已跳过。</value></data>
+  <data name="FavoriteM3u8Unmatched" xml:space="preserve"><value>曲库中没有匹配的歌曲。</value></data>
+  <data name="FavoriteM3u8MappingSource" xml:space="preserve"><value>原目录前缀</value></data>
+  <data name="FavoriteM3u8MappingDestination" xml:space="preserve"><value>选择替换目录</value></data>
+  <data name="FavoriteM3u8MapAndPreview" xml:space="preserve"><value>选择新目录并重新预览…</value></data>
+  <data name="FavoriteM3u8MappingApplied" xml:space="preserve"><value>已按 {0} → {1} 重新预览。</value></data>
+  <data name="FavoriteM3u8MappingFailed" xml:space="preserve"><value>无法应用目录映射。请检查目录并重试。</value></data>
+  <data name="FavoriteM3u8Reading" xml:space="preserve"><value>正在读取 M3U8…</value></data>
+  <data name="FavoriteM3u8Applying" xml:space="preserve"><value>正在合并收藏…</value></data>
+  <data name="FavoriteM3u8Writing" xml:space="preserve"><value>正在写入 M3U8…</value></data>
+  <data name="FavoriteM3u8ImportResultCounts" xml:space="preserve"><value>新增 {0} 首 · 已在最爱 {1} 首 · 跳过 {2} 项 · 合并重复 {3} 项</value></data>
+  <data name="FavoriteM3u8Changed" xml:space="preserve"><value>部分歌曲在预览后已变化。重新导入可查看当前结果。</value></data>
+  <data name="FavoriteM3u8ImportDone" xml:space="preserve"><value>最爱导入完成</value></data>
+  <data name="FavoriteM3u8ExportDone" xml:space="preserve"><value>最爱导出完成</value></data>
+  <data name="FavoriteM3u8ExportNotificationBody" xml:space="preserve"><value>已将 {1} 首最爱保存到 {0}。</value></data>
+  <data name="FavoriteM3u8ExportNotificationPartialBody" xml:space="preserve"><value>已保存 {1} 首最爱，另有 {2} 首未写入。文件：{0}</value></data>
+  <data name="FavoriteM3u8Empty" xml:space="preserve"><value>当前没有可导出的收藏。</value></data>
+  <data name="FavoriteM3u8ImportFailed" xml:space="preserve"><value>无法导入最爱。请确认 M3U8 文件可读取且格式正确。</value></data>
+  <data name="FavoriteM3u8ExportFailed" xml:space="preserve"><value>无法导出最爱。请检查保存位置并重试。</value></data>
+  <data name="FavoriteM3u8DetailsFailed" xml:space="preserve"><value>无法打开详情。请重试。</value></data>
 </root>

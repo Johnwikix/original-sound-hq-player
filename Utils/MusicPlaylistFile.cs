@@ -54,7 +54,7 @@ internal static class MusicPlaylistFile
         WriteEntry(output, item.Music);
     }
 
-    internal static void WriteEntry(StringBuilder output, Music music)
+    internal static void WriteEntry(StringBuilder output, Music music, string? pathOverride = null)
     {
         string title = $"{music.Author} - {music.Title}".Replace('\r', ' ').Replace('\n', ' ');
         output.AppendLine(FormattableString.Invariant($"{ExtInfoPrefix}{music.Duration.TotalSeconds:0.###},{title}"));
@@ -64,7 +64,7 @@ internal static class MusicPlaylistFile
             output.AppendLine(FormattableString.Invariant($"{CueStartPrefix}{(double)music.StartSample / music.SampleRate:0.#########}"));
             output.AppendLine(FormattableString.Invariant($"{CueStopPrefix}{(double)music.EndSample / music.SampleRate:0.#########}"));
         }
-        output.AppendLine(music.Path);
+        output.AppendLine(pathOverride ?? music.Path);
     }
 
     internal static List<Entry> Parse(string content, string sourcePath)
@@ -93,6 +93,8 @@ internal static class MusicPlaylistFile
     }
 
     internal static string NormalizeSourcePath(string path) => Path.GetFullPath(WithoutExtendedPrefix(path));
+
+    internal static string? NormalizeLocalPath(string path) => Normalize(path) is { } value && !IsRemote(value) ? value : null;
 
     private static string? Normalize(string path, string? directory = null)
     {

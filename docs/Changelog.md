@@ -1,3 +1,24 @@
+## 2026-12-07 对齐歌曲版本详情并调整重启播放行为
+
+- `MusicDetailControl` 将格式与状态文字对齐到同一首行基线，统一状态列起点，允许长文本换行。
+- `PlaybackStatePersistence` 在运行中保存当前曲目、队列和播放偏好。曲内播放位置不保存，重启后按下播放从曲首或 CUE 分轨起点开始。
+
+## 2026-12-07 异常退出后恢复播放状态
+
+- `PlaybackCheckpointCoordinator` 在切歌、队列编辑和偏好变更后保存会话状态。音量、播放模式、排序和窗口位置随同保存。
+- `PlaybackStatePersistence`、`PlaybackCheckpointStore` 以同一快照原子写入队列和当前曲目，兼容旧存档。
+- `StartupCoordinator`、`MusicDatabaseService` 恢复同一曲目及其队列出现项，继续遵循原有启播行为。
+
+## 2026-12-07 从播放栏更多选项导入和导出最爱
+
+- `PlaybackMoreButton` 将最爱的两项 M3U8 操作置于更多选项顶部，与播放相关操作分隔。
+- `NotificationService` 在最爱 M3U8 保存成功后发送 Windows 系统通知，显示文件名、保存数量和未写入数量。
+
+## 2026-12-07 最爱支持 M3U8 导入和导出
+
+- `MusicBrowsePage` 在「音乐库 → 最爱」提供导入和导出。支持预览、目录映射、跳过原因和完成汇总。
+- `FavoriteM3u8Transfer` 按歌曲合并收藏，新收藏按文件顺序排在前面，保留既有收藏顺序和首选版本。导出按全库收藏顺序写入 M3U8。
+
 ## 2026-12-07 M3U8 支持直接引用 CUE 文件
 
 - `MusicPlaylistFile`、`MusicDatabaseService` 按 CUE 的曲目顺序展开 `.cue` 条目，保留清单位置、重复引用、各轨的音频源和精确样本范围。

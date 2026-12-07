@@ -1,0 +1,22 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net11.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <DefineConstants Condition="'$(LegacyPlaybackSources)' != ''">$(DefineConstants);LEGACY_PLAYBACK</DefineConstants>
+  </PropertyGroup>
+  <ItemGroup>
+    <FrameworkReference Include="Microsoft.AspNetCore.App" />
+    <PackageReference Include="CommunityToolkit.Mvvm" Version="8.4.2" />
+    <PackageReference Include="sqlite-net-pcl" Version="1.11.285" />
+    <ProjectReference Include="../../External/BassPlayerIpc.Shared/BassPlayerIpc.Shared.csproj" />
+    <PackageReference Include="ZLinq" Version="1.6.1" Condition="'$(LegacyPlaybackSources)' != ''" />
+    <Compile Include="../../Model/BulkObservableCollection.cs;../../State/PlaybackQueueState.cs" />
+    <Compile Include="../../Model/LastPlayListState.cs;../../Services/AppLifecycle.cs;../../Services/ShutdownCoordinator.cs" />
+    <Compile Condition="'$(LegacyPlaybackSources)' != ''" Include="$(LegacyPlaybackSources)/*.cs" />
+    <Compile Condition="'$(LegacyPlaybackSources)' == ''" Include="../../Model/SavePlayState.cs;../../Helper/PlayStateJsonContext.cs" />
+    <Compile Condition="'$(LegacyPlaybackSources)' == ''" Include="../../Services/PlaybackCheckpointStore.cs;../../Services/PlaybackCheckpointWriter.cs" />
+    <Compile Condition="'$(LegacyPlaybackSources)' == ''" Include="../../Services/PlaybackStatePersistence.cs" />
+  </ItemGroup>
+</Project>
