@@ -32,8 +32,8 @@ internal static partial class FavoriteM3u8Regression
                 Check(upgrading, "the v18 database requests migration");
                 await AddLocatorSchemaAsync(db);
                 throw new InvalidOperationException("Failed after v19 locator backfill");
-            }, file => backup = file), "an interrupted v19 initialization leaves the database recoverable");
-        Check(backup is not null && File.Exists(backup), "v19 creates an independent v18 backup");
+            }, file => backup = file), "interrupted locator initialization leaves the v18 database recoverable");
+        Check(backup is not null && File.Exists(backup), "the upgrade creates an independent v18 backup");
         using (var snapshot = new SQLiteConnection(backup!, SQLiteOpenFlags.ReadOnly))
         {
             Check(snapshot.ExecuteScalar<int>("PRAGMA user_version") == 18 &&
@@ -59,19 +59,20 @@ internal static partial class FavoriteM3u8Regression
                 await db.ExecuteScalarAsync<string>("SELECT CueLocatorKey FROM Music WHERE Id=1") == Music.GetLocalLocatorKey(cue) &&
                 remoteHash == new RemoteTrack { Href = "/private/song?access=sample" }.LocatorHrefHash &&
                 remoteHash.Length == 64 && !remoteHash.Contains("private", StringComparison.Ordinal),
-                "the resumed upgrade commits v19, CUE and Unicode keys, and the existing portable remote digest");
+                "the resumed upgrade commits the current generation, CUE and Unicode keys, and the existing portable remote digest");
         }
         finally { await db.CloseAsync(); }
 
         var same = await LibraryDatabaseMigration.OpenAsync(directory, directory, async (store, upgrading) =>
         {
-            Check(!upgrading, "v19 opens without a migration");
+            Check(!upgrading, "the current generation opens without a migration");
             await AddLocatorSchemaAsync(store);
         }, _ => throw new InvalidOperationException("A current database should not create another backup."));
         try
         {
-            Check(Directory.GetFiles(Path.Combine(directory, "Backups"), "MusicDatabase.v18-to-v19.*.db").Length == 1,
-                "same-generation reopen keeps exactly one backup");
+            Check(Directory.GetFiles(Path.Combine(directory, "Backups"), "*.db") is [var original] &&
+                string.Equals(original, backup, StringComparison.OrdinalIgnoreCase),
+                "same-generation reopen keeps the original backup as its only backup");
             var row = await same.GetAsync<Music>(1);
             row.Path = Path.Combine(directory, "Renamed.wav");
             row.CuePath = "renamed.cue";

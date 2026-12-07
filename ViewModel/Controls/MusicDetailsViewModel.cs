@@ -295,7 +295,7 @@ public sealed class MusicDetailsViewModel : ObservableObject
             if (versionStateId is int id)
                 await _database.PublishVersionStateAsync(id);
             else
-                await _app.RefreshSongsSourceAsync();
+                await _app.RefreshLibraryChangesAsync();
             if (_closing) return;
             _reloadRequested = false;
             await ReloadVersionsAsync(chooseAutomatic);
@@ -327,10 +327,11 @@ public sealed class MusicDetailsViewModel : ObservableObject
     }
     private async Task UndoAsync()
     {
-        var operation = await _database.Versions.GetLastOperationAsync(Music.SongId);
-        if (operation is null) throw new InvalidOperationException("SongVersionsNoOperation");
+        int songId = Music.SongId;
         using var lease = await LibraryOperationGate.EnterAsync();
-        await _database.Versions.UndoAsync(operation.Id);
+        int operationId = await _database.Versions.GetLastOperationIdAsync(songId);
+        if (operationId == 0) throw new InvalidOperationException("SongVersionsNoOperation");
+        await _database.Versions.UndoAsync(operationId);
     }
     private bool CanRemoveMissing() => SelectedVersion?.Music.IsMissing == true && CanRestructure();
     private Task RemoveMissingAsync()

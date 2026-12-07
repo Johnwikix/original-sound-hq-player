@@ -28,7 +28,7 @@ internal static class FavoriteOrderScale
         {
             await db.ExecuteAsync("CREATE TABLE Song(Id INTEGER PRIMARY KEY, IsFavorite INTEGER NOT NULL, FavoriteOrder INTEGER NOT NULL, Revision INTEGER NOT NULL)");
             await db.ExecuteAsync("CREATE TABLE Music(Id INTEGER PRIMARY KEY, SongId INTEGER, IsFavorite INTEGER NOT NULL, [Order] INTEGER NOT NULL)");
-            await db.ExecuteAsync("CREATE INDEX IX_Music_SongId ON Music(SongId)");
+            await db.ExecuteAsync("CREATE INDEX IF NOT EXISTS IX_Music_SongId ON Music(SongId)");
             await db.RunInTransactionAsync(tx =>
             {
                 for (int id = 1; id <= count; id++)

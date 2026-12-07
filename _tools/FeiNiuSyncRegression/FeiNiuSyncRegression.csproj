@@ -1,7 +1,7 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
     <OutputType>Exe</OutputType>
-    <TargetFramework>net11.0</TargetFramework>
+    <TargetFramework>net11.0-windows10.0.26100.0</TargetFramework>
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
   </PropertyGroup>
@@ -9,11 +9,14 @@
     <FrameworkReference Include="Microsoft.AspNetCore.App" />
     <PackageReference Include="CommunityToolkit.Mvvm" Version="8.4.2" />
     <PackageReference Include="sqlite-net-pcl" Version="1.11.285" />
+    <ProjectReference Include="../../External/Lyricify.Lyrics.Helper/Lyricify.Lyrics.Helper.csproj" />
     <Compile Include="../../Model/PlayListMusic.cs;../../Model/WebDavSource.cs" />
     <Compile Include="../../Model/Music.cs;../../Model/LocalMusicLocator.cs;../../Model/AdditionalMusicMetadata.cs;../../Model/LyricsDocument.cs;../../Model/PlayListMusicItem.cs;../../Model/SongRecord.cs;../../Model/FavoriteM3u8Transfer.cs" />
+    <Compile Include="../../Services/SongVersionStore*.cs" />
+    <Compile Include="../../Model/MusicLyrics.cs;../../Model/MusicLyricsRecord.cs;../../Services/Lyrics/LyricsRepository.cs;../../Services/Lyrics/LyricsLegacyMigration.cs;../../Services/Lyrics/LyricsParser*.cs" />
     <Compile Include="../../Services/FavoriteM3u8Transfer.cs;../../Services/FavoriteLocatorSchema.cs;../../Services/LibraryPath.cs;../../Services/SongVersionPolicy.cs;../../Utils/MusicPlaylistFile.cs" />
     <Compile Include="../../Services/LastFm/LastFmFavoriteStore*.cs;../../Services/LastFm/LastFmModels.cs;../../Services/LastFm/LastFmHistory.cs;../../Services/LastFm/LastFmStore.cs" />
-    <Compile Include="../../Services/RemoteSync/RemoteSync*.cs;../../Services/RemoteSync/RemoteTrackEligibility.cs;../../Services/LibraryDatabaseMigration.cs" />
+    <Compile Include="../../Services/RemoteSync/RemoteSync*.cs;../../Services/RemoteSync/RemoteTrackEligibility.cs;../../Services/LibraryDatabaseMigration*.cs" />
     <Compile Include="../../Services/RemoteSync/RemotePlaybackStore.cs;../../Services/RemoteSources/IRemoteSyncProvider.cs;../../Services/RemoteSources/RemoteMediaProvider.cs;../../Services/WebDav/WebDavTransport.cs;../../Services/WebDav/WebDavCertificates.cs" />
   </ItemGroup>
 </Project>

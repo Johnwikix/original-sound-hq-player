@@ -84,7 +84,7 @@ internal static partial class M3u8Regression
             var results = await service.ImportM3u8FilesAsync([first, bad, second], UnexpectedConfirmation);
             Check(results.Select(result => result.Status).SequenceEqual([M3u8ImportStatus.Imported, M3u8ImportStatus.Failed, M3u8ImportStatus.Imported]),
                 "batch isolates a bad file and preserves per-source results");
-            Check(ToolUtils.Reads == readCount + 1 && publication.PlaylistRefreshes == 1 && publication.AllPlayList.Count == 2,
+            Check(ToolUtils.Reads == readCount + 1 && publication.PlaylistRefreshes == 1 && publication.AllPlayList.Count == 3,
                 "batch reads each missing supported file once and refreshes the playlist UI once");
 
             var firstSource = await ReadSourceAsync(db, first);
@@ -169,6 +169,7 @@ internal static partial class M3u8Regression
                 "normal folder scan loads audio without importing neighboring M3U8 files");
 
             await CheckTransactionalFailuresAsync(service, db, first, firstId, knownPath, newlyIndexed.Id);
+            await CheckPublicationFailureAsync(service, db, importDir, knownPath);
             await CheckCueAsync(service, db, root);
             await CheckDistinctWhitespacePathsAsync(service, db, root);
         }
@@ -176,6 +177,30 @@ internal static partial class M3u8Regression
         {
             await db.CloseAsync();
         }
+    }
+
+    private static async Task CheckPublicationFailureAsync(MusicDatabaseService service, SQLiteAsyncConnection db,
+        string directory, string trackPath)
+    {
+        string file = Path.Combine(directory, "dispatch-failure.m3u8");
+        File.WriteAllText(file, $"#EXTM3U\n{trackPath}\n");
+        const string failure = "Injected library dispatch rejection";
+        WinUIMusicPlayer.App.MainWindow.DispatcherQueue.BeforeNextEnqueue = () => throw new IOException(failure);
+        try
+        {
+            await service.ImportM3u8FilesAsync([file], UnexpectedConfirmation);
+            throw new InvalidOperationException("Expected the committed import's UI dispatch to fail.");
+        }
+        catch (IOException ex) when (ex.Message == failure) { }
+        int playlist = (await ReadSourceAsync(db, file)).Version.PlaylistId;
+        Check(service.PlaylistPublication.AllPlayList.All(row => row.Id != playlist) &&
+            (await MembersAsync(db, playlist)).Count == 1, "failed dispatch leaves the committed playlist available for retry");
+
+        var retry = (await service.ImportM3u8FilesAsync([file], UnexpectedConfirmation)).Single();
+        Check(retry.Status == M3u8ImportStatus.Unchanged &&
+            service.PlaylistPublication.AllPlayList.Any(row => row.Id == playlist) &&
+            AppData.AllPlayListMusics.Any(row => row.PlayListId == playlist),
+            "retry of unchanged input restores the committed playlist header and entry after a failed dispatch");
     }
 
     private static async Task CheckDistinctWhitespacePathsAsync(MusicDatabaseService service, SQLiteAsyncConnection db, string root)

@@ -101,10 +101,12 @@ public sealed class SongVersionOperationRecord
     [Indexed] public int RelatedSongId { get; set; }
     /// <summary>获取或设置操作类型。</summary>
     public string Kind { get; set; } = "";
-    /// <summary>获取或设置前状态。</summary>
-    public string BeforeJson { get; set; } = "";
-    /// <summary>获取或设置后状态。</summary>
-    public string AfterJson { get; set; } = "";
+    /// <summary>旧版未压缩的前状态。</summary>
+    public string? BeforeJson { get; set; }
+    /// <summary>旧版未压缩的后状态。</summary>
+    public string? AfterJson { get; set; }
+    /// <summary>同一压缩流中的前后快照。</summary>
+    public byte[]? SnapshotData { get; set; }
     /// <summary>获取或设置是否已经撤销。</summary>
     public bool Undone { get; set; }
 }
@@ -113,7 +115,7 @@ public sealed class SongVersionOperationRecord
 [Table("SongVersionSchema")]
 public sealed class SongVersionSchemaRecord
 {
-    public const int CurrentVersion = 6;
+    public const int CurrentVersion = 7;
     /// <summary>获取或设置唯一记录键。</summary>
     [PrimaryKey] public int Id { get; set; } = 1;
     /// <summary>获取或设置已完成结构版本。</summary>

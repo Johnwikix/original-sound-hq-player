@@ -291,6 +291,7 @@ namespace WinUIMusicPlayer.ViewModel
         public IReadOnlyList<Music> FindVersions(int songId) => SongsSource.Where(m => m.SongId == songId).ToArray();
         public Music? FindDisplayVersion(int songId, int source = -1) => Services.SongVersionPolicy.Order(FindVersions(songId), FindVersions(songId).FirstOrDefault()?.SongPreferredMusicId).FirstOrDefault();
         public Task RefreshSongsSourceAsync(CancellationToken token = default) => RefreshVersionsCoreAsync(token);
+        internal Task RefreshLibraryChangesAsync(CancellationToken token = default) => RefreshVersionsCoreAsync(token);
         private async Task RefreshVersionsCoreAsync(CancellationToken token)
         {
             var db = Microsoft.Extensions.DependencyInjection.ServiceProviderServiceExtensions.GetRequiredService<Services.MusicDatabaseService>(App.Services);

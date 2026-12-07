@@ -13,7 +13,7 @@ namespace WinUIMusicPlayer.Services
         public WebDavSource? Stored;
         public TaskCompletionSource? CommitGate;
         public TaskCompletionSource CommitStarted = new(TaskCreationOptions.RunContinuationsAsynchronously);
-        internal Task PublishLibrarySnapshotAsync(CancellationToken token, bool preserveRows) => Task.CompletedTask;
+        internal Task PublishLibraryChangesAsync(CancellationToken token) => Task.CompletedTask;
         public Task<List<WebDavSource>> GetRemoteSourcesAsync()
         {
             ReadThread = Environment.CurrentManagedThreadId;
@@ -48,7 +48,7 @@ namespace WinUIMusicPlayer.Services
         public readonly TaskCompletionSource RefreshStarted = new(TaskCreationOptions.RunContinuationsAsynchronously);
         public TaskCompletionSource? RefreshGate;
         public bool FailRefresh;
-        public async Task RefreshSongsSourceAsync(CancellationToken token = default)
+        public async Task RefreshLibraryChangesAsync(CancellationToken token = default)
         {
             RefreshCount++;
             RefreshStarted.TrySetResult();

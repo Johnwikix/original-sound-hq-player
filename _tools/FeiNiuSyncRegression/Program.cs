@@ -46,10 +46,7 @@ try
                 SampleRate INTEGER NOT NULL DEFAULT 0,BitDepth INTEGER NOT NULL DEFAULT 0,
                 IsFavorite INTEGER NOT NULL DEFAULT 0,[Order] INTEGER NOT NULL DEFAULT 0)
             """);
-        await sql.ExecuteAsync("""
-            CREATE TABLE IF NOT EXISTS Song(Id INTEGER PRIMARY KEY,Title TEXT,MergedIntoSongId INTEGER,IsFavorite INTEGER NOT NULL DEFAULT 0,
-                FavoriteOrder INTEGER NOT NULL DEFAULT 0,Revision INTEGER NOT NULL DEFAULT 0)
-            """);
+        await sql.CreateTableAsync<SongRecord>();
         await RemoteSyncStore.InitializeAsync(sql, upgrading);
         if (interrupted++ == 0) throw new InvalidOperationException("injected startup interruption");
     }

@@ -448,7 +448,7 @@ namespace WinUIMusicPlayer.Services
                     // 无变更不刷新：避免启动时列表在数据未变的情况下被 Reset 二次重置（闪两次）。
                     // 失败也可能已提交部分批次；只刷新库，不重放启动状态或重建用户的播放队列。
                     if (!token.IsCancellationRequested && changed)
-                        await MusicDatabaseService.PublishLibrarySnapshotAsync(token, preserveRows: true);
+                        await MusicDatabaseService.PublishLibraryChangesAsync(token);
                 }
                 logger.LogInformation("启动后台音乐扫描完成，{Result}", changed ? "数据库有变更" : "数据库无变更");
             }

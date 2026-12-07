@@ -54,7 +54,7 @@ namespace WinUIMusicPlayer.Services
             finally
             {
                 // A cancelled later batch can still have earlier committed changes.
-                if (committed) await database.PublishLibrarySnapshotAsync(default, preserveRows: true);
+                if (committed) await database.PublishLibraryChangesAsync();
             }
         }
     }

@@ -1,5 +1,7 @@
 using System.Collections.Concurrent;
 using System.Collections.Specialized;
+using System.Runtime.InteropServices;
+using CommunityToolkit.WinUI;
 using System.Net;
 using System.Text;
 using Microsoft.Extensions.Logging;
@@ -14,6 +16,7 @@ using WinUIMusicPlayer.Model;
 using WinUIMusicPlayer.Services;
 using WinUIMusicPlayer.Services.RemoteSources;
 using WinUIMusicPlayer.Services.WebDav;
+using WinUIMusicPlayer.State;
 using WinUIMusicPlayer.ViewModel;
 
 internal static class CatalogServiceProgram
@@ -48,7 +51,9 @@ internal sealed partial class CatalogServiceApp : Application
         using var deadline = new CancellationTokenSource(TimeSpan.FromMinutes(3));
         try
         {
-            if (Environment.GetEnvironmentVariable("REMOTE_CATALOG_LOCAL_SAVE_AND_SCAN") == "1")
+            if (Environment.GetEnvironmentVariable("REMOTE_CATALOG_LIBRARY_PUBLICATION") == "1")
+                await VerifyLibraryPublicationAsync((Grid)window.Content, window.DispatcherQueue, directory.FullName);
+            else if (Environment.GetEnvironmentVariable("REMOTE_CATALOG_LOCAL_SAVE_AND_SCAN") == "1")
                 await VerifyLocalSaveAndScanAsync(window.DispatcherQueue, directory.FullName, deadline.Token);
             else if (Environment.GetEnvironmentVariable("REMOTE_CATALOG_STARTUP_SCANS") == "1")
             {
@@ -79,6 +84,72 @@ internal sealed partial class CatalogServiceApp : Application
             window.Close();
             Exit();
         }
+    }
+
+    private static async Task VerifyLibraryPublicationAsync(Grid host, DispatcherQueue dispatcher, string directory)
+    {
+        var connection = new SQLiteAsyncConnection(Path.Combine(directory, "publication.db"));
+        try
+        {
+            await connection.CreateTableAsync<Music>();
+            await connection.CreateTableAsync<PlayList>();
+            await connection.CreateTableAsync<PlayListMusic>();
+            await new SongVersionStore(connection).InitializeAsync();
+            var selected = new Music { Title = "B track", Album = "Album", ImageHash = "B-cover" };
+            var renamed = new Music { Title = "C track", Album = "Album", ImageHash = "C-cover" };
+            var removed = new Music { Title = "\U0001F3B5 track", Album = "Album" };
+            var inserted = new Music { Title = "\uE001 track", Album = "Album" };
+            var playlist = new PlayList { Name = "Committed playlist", SortOrder = 1 };
+            await connection.InsertAllAsync(new[] { selected, renamed, removed });
+            var startup = await LibraryChanges.ReadSnapshotAsync(connection, includePlaylists: true);
+            var state = new LibraryState();
+            state.Replace(startup.Music);
+            var queries = new LibraryQueries(state);
+            var visible = new BulkObservableCollection<Music>(state.Songs);
+            var list = new ListView { ItemsSource = visible };
+            host.Children.Add(list);
+            var stable = queries.FindById(selected.Id);
+            list.SelectedItem = stable;
+            Check(queries.FindFirstByAlbum("Album")?.ImageHash == "B-cover", "initial cover does not match the first title");
+            var collectionChanges = new List<NotifyCollectionChangedAction>();
+            visible.CollectionChanged += (_, change) =>
+            {
+                Check(dispatcher.HasThreadAccess, "published library collection changed off the UI thread");
+                collectionChanges.Add(change.Action);
+            };
+
+            await connection.RunInTransactionAsync(db =>
+            {
+                db.Execute("UPDATE Music SET Title='A track' WHERE Id=?", renamed.Id);
+                db.Delete(removed);
+                db.Insert(inserted);
+                db.Insert(playlist);
+                db.Insert(new PlayListMusic { PlayListId = playlist.Id, MusicId = renamed.Id, Order = 10 });
+            });
+            var delta = await LibraryChanges.ReadAsync(connection) ?? throw new CheckException("a managed commit required an unnecessary snapshot");
+            await dispatcher.EnqueueAsync(() =>
+            {
+                LibraryState.ApplyChangedRows(state.Songs, delta.TrackIds, delta.Tracks, static row => row.Id);
+                LibraryState.ApplyChangedRows(startup.Entries, delta.EntryIds, delta.Entries, static row => row.Id);
+                LibraryState.RestoreTrackOrder(state.Songs);
+                queries.Invalidate();
+                var rows = CollectionsMarshal.AsSpan(state.Songs);
+                if (!ObservableListUpdates.TryApplyToSongList(visible, rows)) visible.FillFrom(rows);
+            });
+            Check(visible.Select(row => row.Id).SequenceEqual(new[] { renamed.Id, selected.Id, inserted.Id }),
+                "title edit, removal or insertion did not converge in the WinUI list");
+            Check(ReferenceEquals(stable, list.SelectedItem) && !collectionChanges.Contains(NotifyCollectionChangedAction.Reset),
+                "small library edit reset the WinUI list or discarded an unchanged selection");
+            Check(queries.FindFirstByAlbum("Album")?.ImageHash == "C-cover" && startup.Entries.Single().MusicId == renamed.Id,
+                "sorted album cover or playlist entry missed the committed metadata");
+
+            // Model a failed dispatch after consuming the delta: a full resnapshot must also restore the created title.
+            var recovered = await LibraryChanges.ReadSnapshotAsync(connection, includePlaylists: true);
+            Check(recovered.Playlists?.Single().Name == playlist.Name && recovered.Entries.Single().PlayListId == playlist.Id,
+                "fallback did not restore a committed playlist title and its entry together");
+            Log("PASS: WinUI dispatcher publishes rename/add/remove without resetting selection, cover follows title order, and fallback restores playlist headers and mappings.");
+        }
+        finally { await connection.CloseAsync(); }
     }
 
     private static void VerifySongListUpdates(Grid host)
@@ -205,7 +276,8 @@ internal sealed partial class CatalogServiceApp : Application
                         "manual scan failed to publish while a startup source was still running");
                     await service.CancelScanAsync(sources[0].Id).WaitAsync(token);
                     await configured.WaitAsync(token);
-                    Check(projection.SnapshotPublications == 5 && service.GetStatus(sources[0].Id) is { Phase: "Cancelled" }
+                    // The independent manual scan already published the earlier committed directory change.
+                    Check(projection.SnapshotPublications == 4 && service.GetStatus(sources[0].Id) is { Phase: "Cancelled" }
                         && projection.FindById(tagged.Id) is { IsMissing: true } && projection.FindById(local.Id) == local
                         && projection.SongsSource.Count == 5 && !projection.PublishedOffUiThread,
                         "cancel did not preserve a committed missing flag, the local row, and the independent manual scan");
@@ -221,7 +293,7 @@ internal sealed partial class CatalogServiceApp : Application
                 await service.StartConfiguredScansAsync();
                 await service.GetConfiguredScansForFixture().WaitAsync(token);
                 Check(service.GetStatus(sources[0].Id) is { Phase: "Failed" } && projection.FindById(tagged.Id) is { IsMissing: true }
-                    && projection.SnapshotPublications == 7, "failed startup source did not publish its committed directory changes once");
+                    && projection.SnapshotPublications == 6, "failed startup source did not publish its committed directory changes once");
                 Log("PASS: startup cancellation and failure, committed missing tracks, retry, and concurrent manual and local changes");
 
                 async Task ScanAsync()
@@ -781,6 +853,7 @@ internal sealed partial class CatalogServiceApp : Application
         var database = new MusicDatabaseService(sqlite);
         await database.Versions.InitializeAsync();
         await database.Lyrics.InitializeAsync();
+        await LibraryChanges.ReadSnapshotAsync(sqlite);
         return database;
     }
 

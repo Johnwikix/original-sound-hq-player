@@ -195,7 +195,7 @@ public sealed partial class WebDavLibraryService(MusicDatabaseService database, 
             lock (_gate) _changingSources.Remove(source.Id);
             _sourceWrites.Release();
         }
-        if (_library is not null && !_stop.IsCancellationRequested) await _library.RefreshSongsSourceAsync().ConfigureAwait(false);
+        if (_library is not null && !_stop.IsCancellationRequested) await _library.RefreshLibraryChangesAsync().ConfigureAwait(false);
         if (!_stop.IsCancellationRequested)
             await App.MainWindow.DispatcherQueue.EnqueueAsync(() =>
             {
@@ -314,9 +314,8 @@ public sealed partial class WebDavLibraryService(MusicDatabaseService database, 
             var current = _library.FindById(item.Id);
             if (current is null) { added.Add(item); continue; }
             current.IsRemoteOffline = item.IsRemoteOffline;
-            current.SongId = item.SongId;
-            current.SongPreferredMusicId = item.SongPreferredMusicId;
-            current.HasVersionLyrics = item.HasVersionLyrics;
+            // Grouping is reconciled from the committed changes at scan completion.
+            if (current.MetadataRevision >= item.MetadataRevision) continue;
             current.Title = item.Title; current.Author = item.Author; current.Album = item.Album;
             current.TrackNumber = item.TrackNumber; current.DiskNumber = item.DiskNumber; current.Year = item.Year;
             current.BitDepth = item.BitDepth; current.BitRate = item.BitRate; current.SampleRate = item.SampleRate;

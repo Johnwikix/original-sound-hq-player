@@ -85,7 +85,7 @@ public partial class MusicDatabaseService
             }
             finally
             {
-                if (batch.LibraryChanged || batch.PlaylistsChanged)
+                if (batch.LibraryChanged || batch.PlaylistsChanged || _librarySnapshotRequired)
                 {
                     await PublishM3u8ChangesAsync(batch).ConfigureAwait(false);
                     RemoteSyncDataChanged?.Invoke();
@@ -513,16 +513,14 @@ public partial class MusicDatabaseService
         try
         {
             var dispatcher = App.MainWindow.DispatcherQueue;
-            List<Music>? songs = null;
-            List<PlayListMusic> entries;
-            if (batch.LibraryChanged)
-            {
-                (songs, entries) = await Versions.ReadLibraryAsync(includePlaylists: true).ConfigureAwait(false);
-                LocalizeUnknownTags(songs);
-            }
-            else entries = await _dbConnection.Table<PlayListMusic>().ToListAsync().ConfigureAwait(false);
+            var delta = _librarySnapshotRequired ? null : await LibraryChanges.ReadAsync(_dbConnection).ConfigureAwait(false);
+            var snapshot = delta is null
+                ? await LibraryChanges.ReadSnapshotAsync(_dbConnection, includePlaylists: true).ConfigureAwait(false)
+                : null;
+            var songs = delta?.Tracks ?? snapshot!.Music;
+            LocalizeUnknownTags(songs);
             List<PlayList> created = [];
-            if (batch.NewPlaylists.Count > 0)
+            if (snapshot is null && batch.NewPlaylists.Count > 0)
             {
                 string ids = string.Join(',', batch.NewPlaylists);
                 created = await _dbConnection.QueryAsync<PlayList>($"SELECT * FROM PlayList WHERE Id IN ({ids}) ORDER BY SortOrder,Id")
@@ -531,7 +529,11 @@ public partial class MusicDatabaseService
             await dispatcher.EnqueueAsync(() =>
             {
                 if (!AppViewModel.CanPublishState) return Task.CompletedTask;
-                AppData.AllPlayListMusics = entries;
+                if (snapshot is not null)
+                {
+                    AppData.AllPlayListMusics = snapshot.Entries;
+                    AppViewModel.ApplyLibraryPlaylists(snapshot.Playlists!);
+                }
                 var current = AppViewModel.AllPlayList;
                 if (created.Count > 0)
                 {
@@ -540,21 +542,23 @@ public partial class MusicDatabaseService
                     if (created.Count > 0) current.AddRange(created);
                 }
                 ApplyPlaylistCacheAvailability(batch);
-                if (songs is not null)
-                {
-                    foreach (var song in songs)
-                        if (batch.ProbedRemoteAvailability.TryGetValue(song.Id, out var availability) &&
-                            availability.Revision == _playlistAudioCache.ContentsRevision)
-                            song.IsRemoteCached = availability.Exists;
-                    AppViewModel.ApplyLibrarySnapshot(songs, preserveRows: true);
-                }
-                else
-                {
-                    AppViewModel.RefreshPlayListSummaries();
-                    PublishRecommendationPreferencesChanged();
-                }
+                foreach (var song in songs)
+                    if (batch.ProbedRemoteAvailability.TryGetValue(song.Id, out var availability) &&
+                        availability.Revision == _playlistAudioCache.ContentsRevision)
+                        song.IsRemoteCached = availability.Exists;
+                if (delta is null) AppViewModel.ApplyLibrarySnapshot(songs, preserveRows: true);
+                else if (delta.TrackIds.Count > 0 || delta.EntryIds.Count > 0)
+                    AppViewModel.ApplyLibraryChanges(delta, refreshAllViews: false);
+                else AppViewModel.RefreshPlayListSummaries();
+                PublishRecommendationPreferencesChanged();
+                _librarySnapshotRequired = false;
                 return AppViewModel.RefreshPlayListSongMapping();
             }).ConfigureAwait(false);
+        }
+        catch
+        {
+            _librarySnapshotRequired = true;
+            throw;
         }
         finally { _libraryPublishGate.Release(); }
     }

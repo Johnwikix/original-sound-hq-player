@@ -155,7 +155,7 @@ namespace WinUIMusicPlayer.ViewModel
             LibraryEmptyVisibility = Visibility.Collapsed;
         }
 
-        public async Task RefreshSongsSourceAsync()
+        public async Task RefreshLibraryChangesAsync()
         {
             var db = App.Services.GetRequiredService<Services.MusicDatabaseService>();
             State.Library.Replace(await db.ReadCommittedSongsAsync());

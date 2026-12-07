@@ -1,7 +1,7 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
     <OutputType>Exe</OutputType>
-    <TargetFramework>net11.0</TargetFramework>
+    <TargetFramework>net11.0-windows10.0.26100.0</TargetFramework>
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
     <JsonSerializerIsReflectionEnabledByDefault>false</JsonSerializerIsReflectionEnabledByDefault>
@@ -11,9 +11,12 @@
     <FrameworkReference Include="Microsoft.AspNetCore.App" />
     <PackageReference Include="CommunityToolkit.Mvvm" Version="8.4.2" />
     <PackageReference Include="sqlite-net-pcl" Version="1.11.285" />
+    <ProjectReference Include="../../External/Lyricify.Lyrics.Helper/Lyricify.Lyrics.Helper.csproj" />
     <ProjectReference Include="../../External/BassPlayerIpc.Shared/BassPlayerIpc.Shared.csproj" />
     <Compile Include="../../Model/WebDavSource.cs;../../Model/Music.cs;../../Model/LocalMusicLocator.cs;../../Model/AdditionalMusicMetadata.cs;../../Model/SongRecord.cs;../../Model/LyricsDocument.cs" />
-    <Compile Include="../../Services/MusicDatabaseService.RemoteCatalog.cs;../../Services/MusicMetadataStorage.cs;../../Services/LibraryDatabaseMigration.cs;../../Services/MusicDatabaseService.WebDav.cs;../../Model/PlayListMusic.cs" />
+    <Compile Include="../../Services/SongVersionStore*.cs;../../Services/SongVersionPolicy.cs" />
+    <Compile Include="../../Model/MusicLyrics.cs;../../Model/MusicLyricsRecord.cs;../../Services/Lyrics/LyricsRepository.cs;../../Services/Lyrics/LyricsLegacyMigration.cs;../../Services/Lyrics/LyricsParser*.cs" />
+    <Compile Include="../../Services/MusicDatabaseService.RemoteCatalog.cs;../../Services/MusicMetadataStorage.cs;../../Services/LibraryDatabaseMigration*.cs;../../Services/MusicDatabaseService.WebDav.cs;../../Model/PlayListMusic.cs" />
     <Compile Include="../../Services/RemoteSources/*.cs;../../Services/WebDavLibraryService.RemoteSync.cs" />
     <Compile Include="../../Services/RemoteSync/RemotePlaybackProgress.cs;../../Services/PlaybackRenderClock.cs;../../Services/RemoteSync/RemoteSync*.cs;../../Services/RemoteSync/RemotePlaybackBridge.cs;../../Services/RemoteSync/RemotePlaybackStore.cs;../../Services/RemoteSync/RemoteTrackEligibility.cs" />
     <Compile Include="../../Services/WebDav/WebDavTransport.cs;../../Services/WebDav/WebDavCertificates.cs" />

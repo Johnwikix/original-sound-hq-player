@@ -46,7 +46,12 @@ public sealed partial class SongVersionStore(SQLiteAsyncConnection database)
                 "SELECT Title,Author,Album,IsFavorite,[Order],1,Id FROM Music WHERE SongId=0 OR SongId IS NULL ORDER BY Id");
             db.Execute("UPDATE Music SET SongId=(SELECT Id FROM Song WHERE LyricsSourceMusicId=Music.Id AND MergedIntoSongId IS NULL ORDER BY Id DESC LIMIT 1) " +
                 "WHERE SongId=0 OR SongId IS NULL");
-            db.Execute("UPDATE PlayListMusic SET SongId=(SELECT SongId FROM Music WHERE Id=PlayListMusic.MusicId) WHERE (SongId IS NULL OR SongId=0) AND MusicId>0");
+            if (schema is null || schema.Version < 7)
+                db.Execute("""
+                    UPDATE PlayListMusic SET SongId=m.SongId FROM Music m
+                    WHERE (PlayListMusic.SongId IS NULL OR PlayListMusic.SongId=0)
+                        AND PlayListMusic.MusicId=m.Id AND m.SongId>0
+                    """);
             db.Execute("CREATE INDEX IF NOT EXISTS IX_Music_SongId ON Music(SongId)");
             db.Execute("CREATE INDEX IF NOT EXISTS IX_Playlist_EntryOrder ON PlayListMusic(PlayListId,[Order],Id)");
             db.Execute("CREATE INDEX IF NOT EXISTS IX_Playlist_SongId ON PlayListMusic(SongId)");
@@ -122,21 +127,28 @@ public sealed partial class SongVersionStore(SQLiteAsyncConnection database)
     {
         List<Music> music = [];
         List<PlayListMusic> entries = [];
-        await database.RunInTransactionAsync(db =>
-        {
-            // Lookup keys are used by SQLite and need not be copied into every in-memory track.
-            var columns = db.GetMapping<Music>().Columns.Where(column =>
-                column.Name is not (nameof(Music.LocalLocatorKey) or nameof(Music.CueLocatorKey)));
-            string projection = string.Join(',', columns.Select(column => $"[{column.Name}]"));
-            music = db.Query<Music>($"SELECT {projection} FROM Music WHERE IsDetached=0 ORDER BY Title");
-            var songs = db.Query<SongRecord>("SELECT Id,IsFavorite,FavoriteOrder,PreferredMusicId FROM Song WHERE MergedIntoSongId IS NULL AND (IsFavorite=1 OR FavoriteOrder<>0 OR PreferredMusicId IS NOT NULL)");
-            ApplySongState(music, songs, db.QueryScalars<int>("SELECT MusicId FROM VersionLyricsOverride"));
-            if (includePlaylists) entries = db.Table<PlayListMusic>().ToList();
-        }).ConfigureAwait(false);
+        await database.RunInTransactionAsync(db => (music, entries) = ReadLibrary(db, includePlaylists)).ConfigureAwait(false);
         return (music, entries);
     }
 
-    private static void ApplySongState(IReadOnlyList<Music> versions, List<SongRecord> songs, List<int> overrides)
+    internal static (List<Music> Music, List<PlayListMusic> Entries) ReadLibrary(SQLiteConnection db, bool includePlaylists)
+    {
+        var music = db.Query<Music>($"SELECT {GetLibraryMusicProjection(db)} FROM Music WHERE IsDetached=0 ORDER BY Title,Id");
+        var songs = db.Query<SongRecord>("SELECT Id,IsFavorite,FavoriteOrder,PreferredMusicId FROM Song WHERE MergedIntoSongId IS NULL AND (IsFavorite=1 OR FavoriteOrder<>0 OR PreferredMusicId IS NOT NULL)");
+        ApplySongState(music, songs, db.QueryScalars<int>("SELECT MusicId FROM VersionLyricsOverride"));
+        return (music, includePlaylists ? db.Table<PlayListMusic>().ToList() : []);
+    }
+
+    internal static string GetLibraryMusicProjection(SQLiteConnection db, string? alias = null)
+    {
+        // Lookup keys belong to SQLite and need not be copied into every in-memory track.
+        string prefix = alias is null ? "" : alias + ".";
+        var columns = db.GetMapping<Music>().Columns.Where(column =>
+            column.Name is not (nameof(Music.LocalLocatorKey) or nameof(Music.CueLocatorKey)));
+        return string.Join(',', columns.Select(column => $"{prefix}[{column.Name}]"));
+    }
+
+    internal static void ApplySongState(IReadOnlyList<Music> versions, List<SongRecord> songs, List<int> overrides)
     {
         Dictionary<int, SongRecord> byId = new(songs.Count);
         foreach (var song in songs) byId.Add(song.Id, song);
@@ -306,14 +318,18 @@ public sealed partial class SongVersionStore(SQLiteAsyncConnection database)
     public Task<SongVersionOperationRecord?> GetLastOperationAsync(int songId) => database.FindWithQueryAsync<SongVersionOperationRecord>(
         "SELECT * FROM SongVersionOperation WHERE (SongId=? OR RelatedSongId=?) AND Undone=0 ORDER BY Id DESC LIMIT 1", songId, songId)!;
 
+    public Task<int> GetLastOperationIdAsync(int songId) => database.ExecuteScalarAsync<int>(
+        "SELECT Id FROM SongVersionOperation WHERE (SongId=? OR RelatedSongId=?) AND Undone=0 ORDER BY Id DESC LIMIT 1", songId, songId);
+
     /// <summary>仅在后状态未被修改时恢复；拒绝覆盖后续用户工作。</summary>
     public Task UndoAsync(int operationId, CancellationToken token = default) => database.RunInTransactionAsync(db =>
     {
         token.ThrowIfCancellationRequested();
         var operation = db.Find<SongVersionOperationRecord>(operationId) ?? throw Conflict();
         if (operation.Undone) return;
-        var before = JsonSerializer.Deserialize(operation.BeforeJson, SongVersionJsonContext.Default.SongVersionSnapshot) ?? throw Conflict();
-        var after = JsonSerializer.Deserialize(operation.AfterJson, SongVersionJsonContext.Default.SongVersionSnapshot) ?? throw Conflict();
+        var (beforeJson, afterJson) = ReadOperationJson(operation);
+        var before = DeserializeOperationSnapshot(beforeJson);
+        var after = DeserializeOperationSnapshot(afterJson);
         int[] songIds = new int[after.Songs.Count];
         for (int i = 0; i < songIds.Length; i++) songIds[i] = after.Songs[i].Id;
         if (Serialize(Capture(db, songIds)) != Serialize(after)) throw new InvalidOperationException("SongVersionsRecoveryConflict");
@@ -335,8 +351,7 @@ public sealed partial class SongVersionStore(SQLiteAsyncConnection database)
                 db.InsertOrReplace(new SongAutoLinkRecord { SongId = row.Id, IsExcluded = true });
             db.InsertOrReplace(new SongAutoLinkDirtyRecord { SongId = row.Id });
         }
-        operation.Undone = true;
-        db.Update(operation);
+        db.Execute("UPDATE SongVersionOperation SET Undone=1 WHERE Id=?", operationId);
     });
 
     /// <summary>显式改为共享歌词；旧覆盖保留在操作快照中。</summary>
@@ -353,7 +368,11 @@ public sealed partial class SongVersionStore(SQLiteAsyncConnection database)
     {
         int other = 0;
         foreach (var song in after.Songs) if (song.Id != songId) { other = song.Id; break; }
-        db.Insert(new SongVersionOperationRecord { SongId = songId, RelatedSongId = other, Kind = kind, BeforeJson = Serialize(before), AfterJson = Serialize(after) });
+        db.Insert(new SongVersionOperationRecord
+        {
+            SongId = songId, RelatedSongId = other, Kind = kind,
+            SnapshotData = CompressOperationJson(Serialize(before), Serialize(after))
+        });
     }
 
     private static SongVersionSnapshot Capture(SQLiteConnection db, int[] ids)

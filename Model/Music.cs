@@ -13,7 +13,7 @@ namespace WinUIMusicPlayer.Model
         [PrimaryKey, AutoIncrement]
         public int Id { get; set; }
         /// <summary>获取或设置所属歌曲；文件版本身份仍使用 Id。</summary>
-        [Indexed] public int SongId { get; set; }
+        [Indexed(Name = "IX_Music_SongId")] public int SongId { get; set; }
         /// <summary>获取或设置标签并发修订。</summary>
         public long MetadataRevision { get; set; }
         /// <summary>获取或设置实际编码标识；未知时为空。</summary>

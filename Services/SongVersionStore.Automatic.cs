@@ -1,7 +1,6 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
-using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
 using SQLite;
@@ -297,12 +296,13 @@ public sealed partial class SongVersionStore
     // v1 已有手动拆分/撤销记录时，升级为自动关联也必须尊重这些决定。
     private static void RestoreAutomaticExclusions(SQLiteConnection db)
     {
-        foreach (var operation in db.Query<SongVersionOperationRecord>("SELECT * FROM SongVersionOperation ORDER BY Id"))
+        foreach (var operation in db.DeferredQuery<SongVersionOperationRecord>("SELECT * FROM SongVersionOperation ORDER BY Id"))
         {
             if (operation.Kind == "Split" && !operation.Undone)
             {
-                var before = JsonSerializer.Deserialize(operation.BeforeJson, SongVersionJsonContext.Default.SongVersionSnapshot) ?? throw Conflict();
-                var after = JsonSerializer.Deserialize(operation.AfterJson, SongVersionJsonContext.Default.SongVersionSnapshot) ?? throw Conflict();
+                var (beforeJson, afterJson) = ReadOperationJson(operation);
+                var before = DeserializeOperationSnapshot(beforeJson);
+                var after = DeserializeOperationSnapshot(afterJson);
                 foreach (var song in after.Songs)
                     if (!before.Songs.Exists(row => row.Id == song.Id))
                         db.InsertOrReplace(new SongAutoLinkRecord { SongId = song.Id, IsExcluded = true });
@@ -311,7 +311,7 @@ public sealed partial class SongVersionStore
             {
                 if (operation.Undone)
                 {
-                    var before = JsonSerializer.Deserialize(operation.BeforeJson, SongVersionJsonContext.Default.SongVersionSnapshot) ?? throw Conflict();
+                    var before = DeserializeOperationSnapshot(ReadOperationJson(operation).Before);
                     foreach (var song in before.Songs)
                         db.InsertOrReplace(new SongAutoLinkRecord { SongId = song.Id, IsExcluded = true });
                 }

@@ -159,25 +159,11 @@ public partial class MusicDatabaseService
         }
 
         private Task<List<Music>> GetSongsInFolderAsync(string folderPath, bool recursive)
-        {
-            string root = Path.TrimEndingDirectorySeparator(Path.GetFullPath(folderPath));
-            if (!recursive)
-                return _dbConnection.QueryAsync<Music>("SELECT * FROM Music WHERE FolderPath = ? COLLATE NOCASE", root);
-            string prefix = Path.EndsInDirectorySeparator(root) ? root : root + Path.DirectorySeparatorChar;
-            return _dbConnection.QueryAsync<Music>(
-                "SELECT * FROM Music WHERE FolderPath = ? COLLATE NOCASE OR substr(FolderPath,1,length(?)) = ? COLLATE NOCASE",
-                root, prefix, prefix);
-        }
+            => new LocalFolderQuery(folderPath, recursive).ReadAsync(_dbConnection);
 
-        /// <summary>扫描根下现有歌曲行数（含子目录），与 GetSongsInFolderAsync 的递归口径一致；供重扫进度做分母，不物化行。</summary>
+        /// <summary>统计扫描根及其子目录当前可见的本地歌曲，无需物化曲目。</summary>
         public Task<int> CountSongsInFolderAsync(string folderPath)
-        {
-            string root = Path.TrimEndingDirectorySeparator(Path.GetFullPath(folderPath));
-            string prefix = Path.EndsInDirectorySeparator(root) ? root : root + Path.DirectorySeparatorChar;
-            return _dbConnection.ExecuteScalarAsync<int>(
-                "SELECT COUNT(*) FROM Music WHERE IsDetached=0 AND IsMissing=0 AND COALESCE(IsCueContainer,0)=0 AND (FolderPath = ? COLLATE NOCASE OR substr(FolderPath,1,length(?)) = ? COLLATE NOCASE)",
-                root, prefix, prefix);
-        }
+            => new LocalFolderQuery(folderPath, recursive: true).CountAsync(_dbConnection);
 
         internal event Action? LocalFoldersChanged;
 
@@ -192,18 +178,23 @@ public partial class MusicDatabaseService
                 await RemoveExternalImportsCoreAsync(folder);
                 return;
             }
-            string root = Path.TrimEndingDirectorySeparator(Path.GetFullPath(folder.Path));
-            string prefix = Path.EndsInDirectorySeparator(root) ? root : root + Path.DirectorySeparatorChar;
-            const string inFolder = "SourceId=0 AND IsDetached=0 AND (FolderPath=? COLLATE NOCASE OR substr(FolderPath,1,length(?))=? COLLATE NOCASE)";
+            var scope = new LocalFolderQuery(folder.Path, recursive: true);
             await _dbConnection.RunInTransactionAsync(db =>
             {
-                if (MusicMetadataStorage.HasSongs(db))
-                    db.Execute("UPDATE Music SET IsDetached=1,IsMissing=1 WHERE " + inFolder, root, prefix, prefix);
+                const string attached = "AND IsDetached=0";
+                var (sql, args, checkUnicode) = scope.Select("Id", attached);
+                bool keepVersions = MusicMetadataStorage.HasSongs(db);
+                if (keepVersions && !checkUnicode)
+                    db.Execute($"UPDATE Music SET IsDetached=1,IsMissing=1 WHERE Id IN ({sql})", args);
                 else
-                    foreach (int id in db.QueryScalars<int>("SELECT Id FROM Music WHERE " + inFolder, root, prefix, prefix))
+                    foreach (int id in scope.ReadIds(db, attached))
                     {
-                        db.Delete<Music>(id);
-                        WinUIMusicPlayer.Services.Lyrics.LyricsRepository.DeleteInTransaction(db, id);
+                        if (keepVersions) db.Execute("UPDATE Music SET IsDetached=1,IsMissing=1 WHERE Id=?", id);
+                        else
+                        {
+                            db.Delete<Music>(id);
+                            WinUIMusicPlayer.Services.Lyrics.LyricsRepository.DeleteInTransaction(db, id);
+                        }
                     }
                 db.Execute("DELETE FROM SubFolder WHERE FolderId = ?", folderId);
                 db.Delete<Folder>(folderId);
@@ -273,7 +264,7 @@ public partial class MusicDatabaseService
             }
             finally
             {
-                if (isUpdate && committed) await PublishLibrarySnapshotAsync(default, preserveRows: true);
+                if (isUpdate && committed) await PublishLibraryChangesAsync();
             }
         }
 
@@ -458,10 +449,8 @@ public partial class MusicDatabaseService
             foreach (string path in missingTrees)
             {
                 token.ThrowIfCancellationRequested();
-                string prefix = Path.EndsInDirectorySeparator(path) ? path : path + Path.DirectorySeparatorChar;
-                var rows = await _dbConnection.QueryAsync<Music>(
-                    "SELECT Id,Path FROM Music WHERE SourceId=0 AND IsMissing=0 AND IsDetached=0 AND " +
-                    "(FolderPath=? COLLATE NOCASE OR substr(FolderPath,1,length(?))=? COLLATE NOCASE)", path, prefix, prefix);
+                var rows = await new LocalFolderQuery(path, recursive: true).ReadAsync(_dbConnection,
+                    "Id,Path,FolderPath", "AND IsMissing=0 AND IsDetached=0");
                 await MarkMissingAsync(rows);
             }
 

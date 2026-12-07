@@ -132,9 +132,82 @@ internal static class MigrationBackupChecks
         check(await resumed.ExecuteScalarAsync<int>("PRAGMA user_version") == LibraryDatabaseMigration.CurrentVersion,
             "startup recovers a zero-length database left by an interrupted first install");
         await resumed.CloseAsync();
+        await CheckBackupRetentionAsync(root, check);
         await CheckCueUpgradeAsync(root, check);
         await CheckRetainedV8Async(root, check);
         await CheckRemovedLyricsBadgeAsync(root, check);
+    }
+
+    private static async Task CheckBackupRetentionAsync(string root, Action<bool, string> check)
+    {
+        string directory = Directory.CreateDirectory(Path.Combine(root, "retention")).FullName;
+        string active = Path.Combine(directory, LibraryDatabaseMigration.ActiveFile);
+        string backups = Directory.CreateDirectory(Path.Combine(directory, "Backups")).FullName;
+        DateTime start = new(2020, 1, 1, 0, 0, 0, DateTimeKind.Utc);
+        var history = new List<string>();
+        for (int version = 1; version <= 7; version++)
+        {
+            string seed = Path.Combine(directory, "seed.db");
+            using (var db = new SQLiteConnection(seed))
+            {
+                db.Execute("CREATE TABLE Track(Id INTEGER PRIMARY KEY)");
+                db.Execute($"PRAGMA user_version={version}");
+            }
+            string digest = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(File.ReadAllBytes(seed)));
+            string file = Path.Combine(backups, $"MusicDatabase.v{version}-to-v{version + 1}.{digest}.db");
+            File.Move(seed, file);
+            File.SetLastWriteTimeUtc(file, start.AddDays(version));
+            history.Add(file);
+        }
+
+        string manual = Path.Combine(backups, "MusicDatabase.v1-to-v2.manual.db");
+        File.WriteAllText(manual, "manual backup");
+        using (var db = new SQLiteConnection(active))
+        {
+            db.Execute("CREATE TABLE Track(Id INTEGER PRIMARY KEY)");
+            db.Execute("INSERT INTO Track VALUES(42)");
+            db.Execute($"PRAGMA user_version={LibraryDatabaseMigration.CurrentVersion}");
+        }
+        string archived = Path.Combine(directory, "archived.db");
+        File.Copy(history[0], archived);
+        int warnings = 0;
+        using (File.Open(history[0], FileMode.Open, FileAccess.Read, FileShare.Read))
+        {
+            var locked = await LibraryDatabaseMigration.OpenAsync(null, directory, (_, _) => Task.CompletedTask,
+                _ => throw new Exception("Unexpected same-version backup"), _ => warnings++);
+            await locked.CloseAsync();
+        }
+        check(warnings == 1 && File.Exists(history[0]) && !File.Exists(history[1]),
+            "a locked old backup warns without blocking startup or cleanup of another expired backup");
+        var same = await LibraryDatabaseMigration.OpenAsync(null, directory, (_, _) => Task.CompletedTask,
+            _ => throw new Exception("Unexpected same-version backup"));
+        await same.CloseAsync();
+        check(history.Take(2).All(path => !File.Exists(path)) && history.Skip(2).All(File.Exists) && File.Exists(manual),
+            "current-generation startup keeps the newest five managed backups and preserves manual files");
+
+        using (var db = new SQLiteConnection(active)) db.Execute("PRAGMA user_version=8");
+        string snapshot = "";
+        try
+        {
+            await LibraryDatabaseMigration.OpenAsync(null, directory, (_, _) => throw new InvalidOperationException("stop migration"),
+                path => snapshot = path);
+            throw new Exception("Expected migration failure");
+        }
+        catch (InvalidOperationException ex) when (ex.Message == "stop migration") { }
+        check(File.Exists(snapshot), "failed upgrade retains its verified checkpoint");
+        // A restored timestamp must not make the checkpoint the next deletion candidate.
+        File.SetLastWriteTimeUtc(snapshot, start);
+        File.Copy(archived, history[0]);
+        File.SetLastWriteTimeUtc(history[0], start.AddHours(1));
+        var retry = await LibraryDatabaseMigration.OpenAsync(null, directory, (_, _) => Task.CompletedTask,
+            path => check(path == snapshot, "retry verifies the same recovery point during rotation"));
+        await retry.CloseAsync();
+        check(Directory.GetFiles(backups, "*.db").Length == 6 && history.Take(3).All(path => !File.Exists(path)) &&
+            history.Skip(3).All(File.Exists) && File.Exists(manual), "verified checkpoint takes one of the five slots on retry");
+        File.Copy(snapshot, Path.Combine(directory, "restored.db"));
+        using var restored = new SQLiteConnection(Path.Combine(directory, "restored.db"), SQLiteOpenFlags.ReadOnly);
+        check(restored.ExecuteScalar<int>("SELECT Id FROM Track") == 42 && restored.ExecuteScalar<int>("PRAGMA user_version") == 8,
+            "retained snapshot restores independently after rotation");
     }
 
     private static async Task CheckRemovedLyricsBadgeAsync(string root, Action<bool, string> check)

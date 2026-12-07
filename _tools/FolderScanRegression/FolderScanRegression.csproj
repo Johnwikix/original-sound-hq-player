@@ -7,6 +7,7 @@
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
   </PropertyGroup>
   <ItemGroup>
+    <FrameworkReference Include="Microsoft.AspNetCore.App" />
     <ProjectReference Include="../../External/BassPlayerIpc.Shared/BassPlayerIpc.Shared.csproj" />
     <Compile Include="../../External/AudioPlayer/Decode/PcmSampleRange.cs;../../External/AudioPlayer/Decode/CuePcmSource.cs" />
     <Compile Include="../../Helper/UsbExportPaths.cs" />
@@ -19,15 +20,16 @@
     <Compile Include="../../Services/LibraryPlaybackReconciler.cs" />
     <Compile Include="../../Services/LibraryOperationGate.cs" />
     <Compile Include="../../Services/AutoRescanService.cs;../../Services/LibraryWatcherService.cs" />
-    <Compile Include="../../Services/LibraryPath.cs" />
+    <Compile Include="../../Services/LibraryPath.cs;../../Services/LocalFolderQuery.cs;../../Services/LibraryChanges.cs;../../State/LibraryState.cs" />
     <Compile Include="../../Services/MusicDatabaseService.Scanning.cs" />
-    <Compile Include="../../Services/LibraryDatabaseMigration.cs;../../Services/MusicDatabaseService.M3u8.cs;../../Services/M3u8ImportStore.cs" />
+    <Compile Include="../../Services/LibraryDatabaseMigration*.cs;../../Services/MusicDatabaseService.M3u8.cs;../../Services/M3u8ImportStore.cs" />
     <Compile Include="../../Model/M3u8Import.cs;../../Model/PlayListMusicItem.cs;../../Model/LocalMusicLocator.cs;../../Utils/MusicPlaylistFile.cs;../FeiNiuSyncRegression/PlaylistModelFixture.cs" />
     <Compile Include="../../Model/WebDavSource.cs;../../Services/WebDav/RemoteTrackResource.cs;../../Services/WebDav/RemoteAudioCache.cs;../../Services/WebDav/WebDavCachePaths.cs;../../Services/WebDav/WebDavTransport.cs;../../Services/WebDav/WebDavCertificates.cs" />
     <Compile Include="../../Services/PlaylistSummaryProjection.cs" />
     <Compile Include="../../Services/MusicDatabaseService.ExternalImports.cs" />
     <Compile Include="../../Services/OneShotPlaybackService.cs" />
     <Compile Include="../../Services/MusicDatabaseService.Metadata.cs" />
+    <Compile Include="../../Services/MetadataWriteService.cs;../../Services/AppLifecycle.cs;../../Services/ShutdownCoordinator.cs" />
     <Compile Include="../../Services/AudioFileWriteGate.cs;../../Services/AudioConverterService.cs;../../AudioConverters/FFmpegAudioConverter.cs;../../Model/ConversionMetadata.cs;../../ViewModel/AudioConversionViewModel.cs;../../Services/ApplicationTasks.cs" />
     <Compile Include="../../Model/PendingMetadataWrite.cs" />
     <Compile Include="../../Services/FolderCommands.cs" />

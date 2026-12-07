@@ -149,6 +149,7 @@ namespace WinUIMusicPlayer.ViewModel
             SongsSource.AddRange(batch);
             BatchApplied?.Invoke(batch);
         }
+        public Task RefreshLibraryChangesAsync() => RefreshSongsSourceAsync();
         public async Task RefreshSongsSourceAsync()
         {
             FullRefreshes++;
@@ -166,9 +167,8 @@ namespace WinUIMusicPlayer.Services
         private readonly Microsoft.Extensions.Logging.ILogger<MusicDatabaseService> _logger = Microsoft.Extensions.Logging.Abstractions.NullLogger<MusicDatabaseService>.Instance;
         public Task<LyricsDocument> GetLyricsDocumentAsync(Music music) => Task.FromResult(LyricsDocument.Empty);
         internal int WatchPublications;
-        internal Task PublishLibrarySnapshotAsync(CancellationToken token, bool preserveRows)
+        internal Task PublishLibraryChangesAsync(CancellationToken token = default)
         {
-            if (!preserveRows) throw new InvalidOperationException("Expected an incremental library publication");
             Interlocked.Increment(ref WatchPublications);
             return Task.CompletedTask;
         }
@@ -194,11 +194,13 @@ namespace WinUIMusicPlayer.Services
             await CueLibrarySchema.InitializeAsync(_dbConnection);
             await CueMetadataOverrides.EnsureSchemaAsync(_dbConnection);
             await _dbConnection.CreateTableAsync<PendingMetadataWrite>();
+            await EnsurePendingMetadataRetryIndexAsync(_dbConnection);
             await _dbConnection.CreateTableAsync<Folder>();
             await _dbConnection.CreateTableAsync<SubFolder>();
             await _dbConnection.CreateTableAsync<MusicLyrics>();
             await Lyrics.InitializeAsync();
             await _dbConnection.ExecuteAsync("CREATE INDEX IX_Music_Path_NoCase ON Music(Path COLLATE NOCASE)");
+            await _dbConnection.ExecuteAsync(LocalFolderQuery.CreateIndexSql);
             await _dbConnection.ExecuteAsync("CREATE INDEX IX_Music_LocalLocatorKey ON Music(LocalLocatorKey)");
             await _dbConnection.ExecuteAsync("CREATE INDEX IX_Music_CueLocatorKey ON Music(CueLocatorKey)");
         }

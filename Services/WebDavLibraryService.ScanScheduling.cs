@@ -58,7 +58,7 @@ public sealed partial class WebDavLibraryService
     {
         if (_library is null || !CanPublishCommittedSource) return;
         // Cancel stops provider work. Earlier commits still need to reach the UI until application shutdown.
-        try { await database.PublishLibrarySnapshotAsync(_stop.Token, preserveRows: true).ConfigureAwait(false); }
+        try { await database.PublishLibraryChangesAsync(_stop.Token).ConfigureAwait(false); }
         catch (OperationCanceledException) when (_stop.IsCancellationRequested) { }
         catch (Exception ex)
         {

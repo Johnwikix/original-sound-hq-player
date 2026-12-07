@@ -30,14 +30,25 @@ public partial class MusicDatabaseService
             token.ThrowIfCancellationRequested();
             string path = music.Path;
             if (music.IsRemote) throw new InvalidOperationException(ToolUtils.GetString("WebDavReadOnly"));
+            await _metadataGate.WaitAsync(token);
             try
             {
+                string queuedPath = Path.GetFullPath(path);
+                var pending = await _dbConnection.FindWithQueryAsync<PendingMetadataWrite>(MetadataWriteHeaders + " WHERE Path=?", queuedPath);
+                if (pending is not null)
+                {
+                    await WritePendingMetadataAsync(pending, token);
+                    WakeMetadataWriter();
+                    if (await _dbConnection.ExecuteScalarAsync<int>("SELECT EXISTS(SELECT 1 FROM PendingMetadataWrite WHERE Path=?)", queuedPath) != 0)
+                    {
+                        failed.Add(path);
+                        continue;
+                    }
+                }
                 var (tags, updated) = await Task.Run(() => WriteAlbumTagsCore(path, edit, token), token);
-                token.ThrowIfCancellationRequested();
                 long committedRevision = 0;
                 await _dbConnection.RunInTransactionAsync(db =>
                 {
-                    token.ThrowIfCancellationRequested();
                     committedRevision = db.ExecuteScalar<long>("UPDATE Music SET Album=COALESCE(?,Album),Year=COALESCE(?,Year),UpdateTime=?,MetadataRevision=MetadataRevision+1 WHERE Id=? RETURNING MetadataRevision",
                         edit.Album, edit.Year, updated, music.Id);
                     // 文件全量六项可选标签已在上面读出，此处连同修改一并入库并置已读标记。
@@ -62,22 +73,22 @@ public partial class MusicDatabaseService
                 _logger.LogError(ex, "写入专辑标签失败: {Path}", path);
                 failed.Add(path);
             }
+            finally { _metadataGate.Release(); }
         }
         if (await ApplyAutomaticSongLinksAsync(tracks) > 0 && AppViewModel is not null)
-            await AppViewModel.RefreshSongsSourceAsync();
+            await AppViewModel.RefreshLibraryChangesAsync();
         return failed;
     }
 
-    /// <summary>在写入线程内完成单文件标签重写；文件句柄互斥探测与标签写入必须在同一线程串行。</summary>
+    /// <summary>使用同一个独占句柄读取和重写文件标签。</summary>
     private static (AdditionalMusicMetadata Tags, DateTime Updated) WriteAlbumTagsCore(string path, AlbumTagEdit edit, CancellationToken token)
     {
         // 登记期间媒体扫描跳过该路径，避免与容器级标签重写的独占句柄互相竞争。
         using var gate = AudioFileWriteGate.BeginWrite(path);
-        // 先检查共享锁；暂停播放通常仍持有句柄，必须等真正释放。
-        using (new FileStream(path, FileMode.Open, FileAccess.ReadWrite, FileShare.None)) { }
+        using var stream = new FileStream(path, FileMode.Open, FileAccess.ReadWrite, FileShare.None, bufferSize: 256 * 1024);
         token.ThrowIfCancellationRequested();
         Settings.FileBufferSize = 1024 * 256;
-        Track track = new(path);
+        Track track = new(stream, Path.GetExtension(path));
         if (edit.Album is { } album) track.Album = album;
         if (edit.Year is { } year) track.Year = year;
         // 从文件读取全量可选标签再覆写改动项；未加载可选项的曲目不会被空快照清掉作曲等信息。
@@ -136,6 +147,6 @@ public partial class MusicDatabaseService
             }
         }
         if (await ApplyAutomaticSongLinksAsync(tracks) > 0 && AppViewModel is not null)
-            await AppViewModel.RefreshSongsSourceAsync();
+            await AppViewModel.RefreshLibraryChangesAsync();
     }
 }

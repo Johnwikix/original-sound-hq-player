@@ -97,7 +97,7 @@ public sealed class AudioConversionViewModel(AudioConverterService ConverterServ
         finally
         {
             if (committed && AppViewModel.CanPublishState)
-                await database.PublishLibrarySnapshotAsync(default, preserveRows: true);
+                await database.PublishLibraryChangesAsync();
         }
     }
 

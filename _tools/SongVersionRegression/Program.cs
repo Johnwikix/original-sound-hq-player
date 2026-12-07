@@ -20,7 +20,7 @@ if (args.Length == 2 && args[0] == "--verify-publish")
         ["WinUIMusicPlayer.Model.SongRecord"] = ["get_Id", "set_Id", "get_PreferredMusicId", "set_PreferredMusicId", "get_IsFavorite"],
         ["WinUIMusicPlayer.Model.SongLyricsRecord"] = ["get_SongId", "set_SongId", "get_Revision", "set_Revision"],
         ["WinUIMusicPlayer.Model.VersionLyricsOverrideRecord"] = ["get_MusicId", "set_MusicId"],
-        ["WinUIMusicPlayer.Model.SongVersionOperationRecord"] = ["get_BeforeJson", "set_BeforeJson", "get_AfterJson", "set_AfterJson"],
+        ["WinUIMusicPlayer.Model.SongVersionOperationRecord"] = ["get_BeforeJson", "set_BeforeJson", "get_AfterJson", "set_AfterJson", "get_SnapshotData", "set_SnapshotData"],
         ["WinUIMusicPlayer.Model.SongVersionSchemaRecord"] = ["get_Version", "set_Version"],
         ["WinUIMusicPlayer.Model.SongAutoLinkRecord"] = ["get_SongId", "set_SongId", "get_MatchKey", "set_MatchKey", "get_IsExcluded", "set_IsExcluded"],
         ["WinUIMusicPlayer.Model.SongAutoLinkDirtyRecord"] = ["get_SongId", "set_SongId"],
@@ -56,6 +56,12 @@ if (args.Length == 2 && args[0] == "--verify-publish")
     return;
 }
 
+if (args.Length == 2 && args[0] == "--benchmark-snapshot-writes")
+{
+    StorageV20Checks.CompareSnapshotWrites(args[1]);
+    return;
+}
+
 int checks = 0;
 void Check(bool condition, string name)
 {
@@ -74,7 +80,13 @@ Directory.CreateDirectory(root);
 var database = new SQLiteAsyncConnection(Path.Combine(root, "library.db"));
 try
 {
+    if (args.Length == 2 && args[0] == "--verify-storage-migration")
+    {
+        await StorageV20Checks.RunExistingLibraryAsync(root, args[1], Check);
+        return;
+    }
     await MigrationBackupChecks.RunAsync(root, Check);
+    await StorageV20Checks.RunAsync(root, Check);
     await NavidromeAliasChecks.RunAsync(root, Check);
     await FeiNiuAliasChecks.RunAsync(root, Check);
     await AutomaticChecks.RunAsync(root, Check);

@@ -102,7 +102,9 @@ namespace WinUIMusicPlayer.Services
                 string documents = Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments);
                 string? preferred = string.IsNullOrEmpty(documents) ? null : Path.Combine(documents, "OriginalSoundPlayer", "DataBase");
                 _dbConnection = await LibraryDatabaseMigration.OpenAsync(preferred, ApplicationData.Current.LocalFolder.Path,
-                    InitializeSchemaAsync, path => _logger.LogInformation("已验证曲库迁移前备份：{BackupPath}", path));
+                    InitializeSchemaAsync, path => _logger.LogInformation("已验证曲库迁移前备份：{BackupPath}", path),
+                    ex => _logger.LogWarning(ex, "曲库旧备份清理失败，下次打开曲库时重试"),
+                    ex => _logger.LogWarning(ex, "曲库迁移后的文件压缩未完成，SQLite 会保留并重用空闲页"));
                 AppViewModel = App.Services.GetRequiredService<AppViewModel>();
                 _initializedTcs.TrySetResult();
             }
@@ -122,9 +124,11 @@ namespace WinUIMusicPlayer.Services
             Analysis = new WinUIMusicPlayer.Services.AudioAnalysis.AnalysisRepository(db, () => AppSettings.MusicCoverCache);
             await Analysis.InitializeAsync();
             await db.CreateTableAsync<PendingMetadataWrite>();
+            await EnsurePendingMetadataRetryIndexAsync(db);
             await EnsurePendingMetadataLyricsColumnsAsync(db);
             await MusicMetadataStorage.EnsureSchemaAsync(db);
             await db.ExecuteAsync("CREATE INDEX IF NOT EXISTS IX_Music_Path_NoCase ON Music(Path COLLATE NOCASE)");
+            await db.ExecuteAsync(LocalFolderQuery.CreateIndexSql);
             await db.CreateTableAsync<MusicLyrics>();
             await db.CreateTableAsync<Folder>();
             await db.CreateTableAsync<SaveEqualizer>();
@@ -148,7 +152,12 @@ namespace WinUIMusicPlayer.Services
             try
             {
                 await db.CreateTableAsync<PlaybackHistory>();
-                await db.ExecuteAsync("UPDATE PlaybackHistory SET SongIdAtPlay=COALESCE((SELECT SongId FROM Music WHERE Id=PlaybackHistory.MusicId),0) WHERE SongIdAtPlay IS NULL OR SongIdAtPlay=0");
+                if (upgrading)
+                    await db.ExecuteAsync("""
+                        UPDATE PlaybackHistory SET SongIdAtPlay=m.SongId
+                        FROM Music AS m WHERE PlaybackHistory.MusicId=m.Id AND m.SongId>0
+                            AND (PlaybackHistory.SongIdAtPlay IS NULL OR PlaybackHistory.SongIdAtPlay=0)
+                        """);
                 await db.ExecuteAsync(
                     "CREATE INDEX IF NOT EXISTS IX_PlaybackHistory_StartedAt ON PlaybackHistory(StartedAt)");
             }
@@ -493,6 +502,7 @@ namespace WinUIMusicPlayer.Services
             var ids = musics.Select(static music => music.Id).ToArray();
             await _dbConnection.RunInTransactionAsync(db =>
             {
+                if (db.Find<PlayList>(playListId) is null) return;
                 int order = db.ExecuteScalar<int>("SELECT COALESCE(MAX([Order]),0) FROM PlayListMusic WHERE PlayListId=?", playListId);
                 foreach (int id in ids)
                 {
@@ -849,21 +859,7 @@ namespace WinUIMusicPlayer.Services
 
         private readonly System.Threading.SemaphoreSlim _libraryPublishGate = new(1, 1);
 
-        public async Task GetPlayListMusic()
-        {
-            await _libraryPublishGate.WaitAsync();
-            try
-            {
-                var mappings = await _dbConnection.Table<PlayListMusic>().ToListAsync();
-                await App.MainWindow.DispatcherQueue.EnqueueAsync(() =>
-                {
-                    AppData.AllPlayListMusics = mappings;
-                    AppViewModel.RefreshPlayListSummaries();
-                    PublishRecommendationPreferencesChanged();
-                });
-            }
-            finally { _libraryPublishGate.Release(); }
-        }
+        public Task GetPlayListMusic() => PublishLibraryChangesAsync();
 
         /// <summary>单个版本的可用性或首选变化只回读这一首歌；与全库快照按相同顺序发布。</summary>
         internal async Task PublishVersionStateAsync(int musicId)
@@ -877,22 +873,60 @@ namespace WinUIMusicPlayer.Services
             finally { _libraryPublishGate.Release(); }
         }
 
-        internal async Task PublishLibrarySnapshotAsync(CancellationToken token, bool preserveRows = false,
-            bool refreshAllViews = false)
+        private volatile bool _librarySnapshotRequired;
+
+        internal async Task PublishLibraryChangesAsync(CancellationToken token = default, bool refreshAllViews = false)
         {
             await _libraryPublishGate.WaitAsync(token).ConfigureAwait(false);
             try
             {
-                var (songs, entries) = await Versions.ReadLibraryAsync(includePlaylists: true).ConfigureAwait(false);
-                LocalizeUnknownTags(songs);
+                var delta = _librarySnapshotRequired ? null : await LibraryChanges.ReadAsync(_dbConnection).ConfigureAwait(false);
+                if (delta is null)
+                {
+                    await PublishLibrarySnapshotCoreAsync(token, preserveRows: true, refreshAllViews).ConfigureAwait(false);
+                    return;
+                }
+                if (delta.TrackIds.Count == 0 && delta.EntryIds.Count == 0) return;
+                LocalizeUnknownTags(delta.Tracks);
+                // Once read, committed changes must still be published when the producer is cancelled.
                 await App.MainWindow.DispatcherQueue.EnqueueAsync(() =>
                 {
-                    if (token.IsCancellationRequested || !AppViewModel.CanPublishState) return;
-                    AppData.AllPlayListMusics = entries;
-                    AppViewModel.ApplyLibrarySnapshot(songs, preserveRows, refreshAllViews);
+                    if (!AppViewModel.CanPublishState) return;
+                    AppViewModel.ApplyLibraryChanges(delta, refreshAllViews);
+                    if (delta.EntryIds.Count > 0) PublishRecommendationPreferencesChanged();
                 }).ConfigureAwait(false);
             }
+            catch
+            {
+                // A failed dispatch can have applied only part of the UI changes. Recover from SQLite.
+                _librarySnapshotRequired = true;
+                throw;
+            }
             finally { _libraryPublishGate.Release(); }
+        }
+
+        internal async Task PublishLibrarySnapshotAsync(CancellationToken token, bool preserveRows = false,
+            bool refreshAllViews = false)
+        {
+            await _libraryPublishGate.WaitAsync(token).ConfigureAwait(false);
+            try { await PublishLibrarySnapshotCoreAsync(token, preserveRows, refreshAllViews).ConfigureAwait(false); }
+            finally { _libraryPublishGate.Release(); }
+        }
+
+        private async Task PublishLibrarySnapshotCoreAsync(CancellationToken token, bool preserveRows, bool refreshAllViews)
+        {
+            _librarySnapshotRequired = true;
+            var snapshot = await LibraryChanges.ReadSnapshotAsync(_dbConnection, includePlaylists: true).ConfigureAwait(false);
+            LocalizeUnknownTags(snapshot.Music);
+            await App.MainWindow.DispatcherQueue.EnqueueAsync(() =>
+            {
+                if (token.IsCancellationRequested || !AppViewModel.CanPublishState) return;
+                AppData.AllPlayListMusics = snapshot.Entries;
+                AppViewModel.ApplyLibraryPlaylists(snapshot.Playlists!);
+                AppViewModel.ApplyLibrarySnapshot(snapshot.Music, preserveRows, refreshAllViews);
+                PublishRecommendationPreferencesChanged();
+                _librarySnapshotRequired = false;
+            }).ConfigureAwait(false);
         }
 
         internal async Task PublishRemoteScanBatchAsync(Action publish, CancellationToken token)
@@ -928,7 +962,10 @@ namespace WinUIMusicPlayer.Services
             await _libraryPublishGate.WaitAsync(token).ConfigureAwait(false);
             try
             {
-                var (songs, mappings) = await Versions.ReadLibraryAsync(includePlaylists: true).ConfigureAwait(false);
+                _librarySnapshotRequired = true;
+                var snapshot = await LibraryChanges.ReadSnapshotAsync(_dbConnection).ConfigureAwait(false);
+                var songs = snapshot.Music;
+                var mappings = snapshot.Entries;
                 LocalizeUnknownTags(songs);
                 token.ThrowIfCancellationRequested();
                 var playState = _currentPlayState ?? new SavePlayState();
@@ -947,6 +984,7 @@ namespace WinUIMusicPlayer.Services
                     AppViewModel.NotifySongsSourceChanged();
                     RestoreStartupPlayState(playState);
                     IsStartupPlaybackRestored = true;
+                    _librarySnapshotRequired = false;
                 }).ConfigureAwait(false);
             }
             finally { _libraryPublishGate.Release(); }

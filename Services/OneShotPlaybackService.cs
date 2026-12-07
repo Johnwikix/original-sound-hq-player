@@ -236,8 +236,8 @@ public sealed class OneShotPlaybackService : IDisposable
             bool cue = AddFolderService.IsCueFile(path);
             bool isLibraryRow = music.Id > 0;
             // 首次入库的条目增量发布到内存索引、文件夹计数与页面投影（先于播放派发完成，保证随后同帧可见）。
-            if (isLibraryRow && cue)
-                await _databaseService.PublishLibrarySnapshotAsync(default, preserveRows: true).ConfigureAwait(false);
+            if (isLibraryRow)
+                await _databaseService.PublishLibraryChangesAsync().ConfigureAwait(false);
             if (isLibraryRow) await PublishImportedOnUiAsync(music).ConfigureAwait(false);
             await App.MainWindow.DispatcherQueue.EnqueueAsync(() =>
             {

@@ -138,14 +138,19 @@ namespace WinUIMusicPlayer.Utils
 {
     public static class ToolUtils
     {
-        public static Action<Model.Music, string> WriteMetadata = (music, path) => File.WriteAllText(path, music.Title);
+        public static Action<Model.Music, FileStream> WriteMetadata = (music, file) =>
+        {
+            byte[] data = System.Text.Encoding.UTF8.GetBytes(music.Title);
+            file.Write(data);
+            file.SetLength(file.Position);
+        };
         public static bool LastPreserveLyrics;
         public static Model.Music? LastWrittenMusic;
-        public static void SaveMetaData(Model.Music music, string path, byte[]? cover, string? lyrics, bool preserveLyrics = false)
+        public static void SaveMetaData(Model.Music music, FileStream file, byte[]? cover, string? lyrics, bool preserveLyrics = false)
         {
             LastPreserveLyrics = preserveLyrics;
             LastWrittenMusic = music;
-            WriteMetadata(music, path);
+            WriteMetadata(music, file);
         }
         public static string GetString(string key) => key;
         public static string SanitizeFileName(string name, char[] invalid)

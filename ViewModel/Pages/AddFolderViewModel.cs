@@ -281,7 +281,7 @@ public partial class AddFolderViewModel : ObservableObject
                 // Also reconcile partially committed scans after an enumeration/metadata/database failure.
                 if (_needsReconcile)
                 {
-                    await _appViewModel.RefreshSongsSourceAsync();
+                    await _appViewModel.RefreshLibraryChangesAsync();
                     await LoadFoldersAsync();
                 }
             }

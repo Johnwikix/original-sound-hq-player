@@ -20,6 +20,7 @@ internal static class CueFolderChecks
 
     internal static async Task RunAsync(string fixture)
     {
+        await PendingSourceWritesCheckAsync(fixture);
         string directory = Directory.CreateDirectory(Path.Combine(fixture, "CUE [disc]")).FullName;
         string source = Path.Combine(directory, "歌 [mirror].wav");
         string cue = Path.Combine(directory, "disc.cue");
@@ -175,6 +176,50 @@ internal static class CueFolderChecks
         var afterRemoval = await database.GetMusicByPhysicalPathAsync(freshSource);
         Check(afterRemoval.Count == 3 && afterRemoval.Count(track => !track.IsMissing && !track.IsCueTrack) == 1 &&
             afterRemoval.Where(track => track.IsCueTrack).All(track => track.IsMissing), "retirement creates the replacement whole in one commit and keeps child history");
+    }
+
+    internal static async Task PendingSourceWritesCheckAsync(string fixture)
+    {
+        string directory = Directory.CreateDirectory(Path.Combine(fixture, "CUE with pending write")).FullName;
+        string source = Path.Combine(directory, "mirror.wav");
+        string cue = Path.Combine(directory, "disc.cue");
+        WriteWave(source, 144_137);
+        var database = new MusicDatabaseService(Path.Combine(fixture, "cue-pending.db"));
+        await database.InitializeAsync();
+        var writer = ToolUtils.WriteMetadata;
+        try
+        {
+            await database.CheckFolderBeforeAdd(new StorageFolder(directory));
+            var whole = (await database.GetMusicListAsync()).Single();
+            var unrelated = new Music { Path = Path.Combine(fixture, "unrelated-queued.mp3"), Title = "unrelated" };
+            await File.WriteAllTextAsync(unrelated.Path, "original");
+            await database.Connection.InsertAsync(unrelated);
+            foreach (var edit in new[] { whole, unrelated })
+                await database.QueueMetadataWriteAsync(edit, null, LyricsDocument.Empty, (await database.Lyrics.GetAsync(edit.Id)).Revision);
+            await database.Connection.ExecuteAsync("UPDATE PendingMetadataWrite SET RetryAfterUtcTicks=?", DateTime.UtcNow.AddMinutes(4).Ticks);
+
+            WriteSheet(cue, Path.GetFileName(source), "First", "Second", "00:01:00");
+            using (var held = new FileStream(source, FileMode.Open, FileAccess.Read, FileShare.Read))
+            {
+                await database.ScanChangedFolderAsync(directory);
+                Check(await database.FindCueTrackAsync(cue, 1) is null &&
+                    await database.Connection.FindAsync<PendingMetadataWrite>(source) is { RetryCount: 1 },
+                    "CUE attempts its backed-off source and defers mapping while the file is still shared");
+            }
+
+            ToolUtils.WriteMetadata = (_, file) => File.SetLastWriteTimeUtc(file.SafeFileHandle, DateTime.UtcNow.AddSeconds(-3));
+            await database.ScanChangedFolderAsync(directory);
+            Check(await database.FindCueTrackAsync(cue, 1) is not null &&
+                await database.Connection.FindAsync<PendingMetadataWrite>(source) is null &&
+                await database.Connection.FindAsync<PendingMetadataWrite>(unrelated.Path) is { RetryCount: null },
+                "CUE reparses the just-written source and leaves unrelated pending tasks alone");
+            Console.WriteLine("PASS: CUE force-flushes only related sources and waits for durable tags before mapping.");
+        }
+        finally
+        {
+            ToolUtils.WriteMetadata = writer;
+            await database.Connection.CloseAsync();
+        }
     }
 
     internal static async Task CheckAdditionalFormatsAsync(string fixture)

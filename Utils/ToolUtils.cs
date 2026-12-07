@@ -321,10 +321,10 @@ namespace WinUIMusicPlayer.Utils
             });
         }
 
-        public static void SaveMetaData(Music music, string filePath, byte[]? pic, string? lyricsText = null, bool preserveLyrics = false)
+        public static void SaveMetaData(Music music, FileStream file, byte[]? pic, string? lyricsText = null, bool preserveLyrics = false)
         {
             Settings.FileBufferSize = 1024 * 256;
-            Track theTrack = new(filePath)
+            Track theTrack = new(file, Path.GetExtension(file.Name))
             {
                 Title = music.Title,
                 Album = music.Album,
@@ -347,7 +347,7 @@ namespace WinUIMusicPlayer.Utils
                 theTrack.Lyrics = new List<LyricsInfo> { lyricsInfo };
             }
             if (!theTrack.Save())
-                throw new IOException("Metadata save failed: " + filePath);
+                throw new IOException("Metadata save failed: " + file.Name);
         }
 
         public static T FindVisualChild<T>(DependencyObject parent) where T : DependencyObject

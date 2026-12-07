@@ -55,4 +55,7 @@ public sealed class PendingMetadataWrite
     public bool PreserveFileLyrics { get; set; }
     /// <summary>获取或设置已经报告的错误，避免重复通知。</summary>
     public string? LastError { get; set; }
+    /// <summary>UTC 到期时间。旧任务和新编辑没有重试记录，立即可尝试。</summary>
+    public long? RetryAfterUtcTicks { get; set; }
+    public int? RetryCount { get; set; }
 }

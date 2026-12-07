@@ -98,7 +98,7 @@ public partial class MusicDatabaseService
         var kept = new HashSet<int>();
         var used = new HashSet<int>();
         var cache = new Dictionary<string, CueInput>(CuePathComparer);
-        bool attemptedPending = false;
+        var attemptedWrites = new HashSet<string>(CuePathComparer);
         foreach (string path in inputs.Cues.Order(CuePathComparer).ThenBy(path => path, StringComparer.Ordinal))
         {
             token.ThrowIfCancellationRequested();
@@ -129,15 +129,14 @@ public partial class MusicDatabaseService
 
                 var parsed = await CueSheetReader.ReadAsync(text, cache, token);
                 if (restrictedAudioPaths is not null && parsed.Sources.Any(source => !restrictedAudioPaths.Contains(source.Path))) continue;
-                if (!attemptedPending && await HasPendingCueWritesAsync(parsed))
+                bool attemptedPending = false;
+                foreach (var source in parsed.Sources)
+                    if (attemptedWrites.Add(source.Path) && await TryFlushMetadataWriteAsync(source.Path, token))
+                        attemptedPending = true;
+                if (attemptedPending && !parsed.IsCurrent())
                 {
-                    attemptedPending = true;
-                    await FlushMetadataWritesAsync(token);
-                    if (!parsed.IsCurrent())
-                    {
-                        cache.Clear();
-                        parsed = await CueSheetReader.ReadAsync(await CueSheetReader.ReadTextAsync(path, token), cache, token);
-                    }
+                    cache.Clear();
+                    parsed = await CueSheetReader.ReadAsync(await CueSheetReader.ReadTextAsync(path, token), cache, token);
                 }
                 if (parsed.EncodingName is not ("UTF-8" or "UTF-8 BOM"))
                     _logger.LogInformation("CUE 编码 {Encoding}: {Path}", parsed.EncodingName, path);
@@ -353,13 +352,6 @@ public partial class MusicDatabaseService
             if (a.CueTrackNo != b.CueTrackNo || a.StartSample != b.StartSample || a.EndSample != b.EndSample || !CuePathComparer.Equals(a.Path, b.Path)) return false;
         }
         return true;
-    }
-
-    private async Task<bool> HasPendingCueWritesAsync(CueSheetReader sheet)
-    {
-        foreach (var source in sheet.Sources)
-            if (await _dbConnection.ExecuteScalarAsync<int>("SELECT EXISTS(SELECT 1 FROM PendingMetadataWrite WHERE Path=? COLLATE NOCASE)", source.Path) != 0) return true;
-        return false;
     }
 
     private static bool HasPendingCueWrite(SQLiteConnection db, string path) =>

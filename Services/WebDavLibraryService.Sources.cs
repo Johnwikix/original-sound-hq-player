@@ -136,7 +136,7 @@ public sealed partial class WebDavLibraryService
     private async Task RefreshSavedScopeAsync(int sourceId, CancellationToken token)
     {
         if (_library is null || !_library.CanPublishState || token.IsCancellationRequested) return;
-        try { await _library.RefreshSongsSourceAsync(token).ConfigureAwait(false); }
+        try { await _library.RefreshLibraryChangesAsync(token).ConfigureAwait(false); }
         catch (OperationCanceledException) when (token.IsCancellationRequested) { }
         catch (Exception ex)
         {

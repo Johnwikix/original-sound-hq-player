@@ -8,6 +8,12 @@ if (args is ["--cue-sample", var cuePath])
     return;
 }
 
+if (args is ["--library-read-performance", var databaseCopy])
+{
+    await LibraryPublicationChecks.BenchmarkAsync(databaseCopy);
+    return;
+}
+
 if (args is ["--m3u8-performance"])
 {
     await M3u8Regression.RunPerformanceAsync();
@@ -20,13 +26,20 @@ if (args is ["--m3u8"])
     return;
 }
 
-await FolderAccessRegression.RunAsync();
+if (args is not ["--metadata"]) await FolderAccessRegression.RunAsync();
 
 string artifactsRoot = Path.GetFullPath(Path.Combine(Environment.CurrentDirectory, "artifacts"));
 string root = Path.Combine(artifactsRoot, "FolderScanRegression-" + Guid.NewGuid());
 Directory.CreateDirectory(root);
 try
 {
+    if (args is ["--metadata"])
+    {
+        await MetadataRegression.RunAsync(root);
+        ToolUtils.ScanCueSources = true;
+        await CueFolderChecks.PendingSourceWritesCheckAsync(root);
+        return;
+    }
     for (int i = 0; i < 150; i++) File.WriteAllText(System.IO.Path.Combine(root, $"{i}.mp3"), "");
     File.WriteAllText(System.IO.Path.Combine(root, "slow.mp3"), "");
     var firstBatch = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -49,6 +62,7 @@ try
     WaveSourceChecks.Run(root);
     await ConversionRegression.RunAsync(root);
     await WatcherRegression.RunAsync(root);
+    await LibraryPublicationChecks.RunAsync(root);
     await RegressionSuite.RunAsync(root);
     await ReadonlyQueryChecks.RunAsync(root);
     await MetadataRegression.RunAsync(root);

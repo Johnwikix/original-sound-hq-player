@@ -1,3 +1,13 @@
+## 2026-12-07 曲库 v20 存储迁移与增量刷新
+
+- `LibraryDatabaseMigration`、`SongVersionStore` 压缩版本操作快照并兼容既有格式。迁移前保留可独立恢复的备份，迁移中归档未被歌词表覆盖的旧歌词，清理已确认无引用的歌单行和重复索引。
+- `MusicDatabaseService`、`LibraryChanges`、`LibraryState` 按已提交的曲目和歌单变更刷新视图，文件夹筛选使用曲库路径索引，减少扫描和编辑后的整库重载。
+- `MetadataWriteService`、`MusicDatabaseService.Metadata` 在队列提交后唤醒标签回写，记录重试时间，等文件可写时读取封面。CUE 强制刷写关联音源，专辑直写先处理同路径待写任务。
+
+## 2026-12-07 曲库迁移备份最多保留五份
+
+- `LibraryDatabaseMigration` 打开曲库时轮换自动生成的迁移备份，按修改时间保留最近五份；本次迁移的恢复点优先保留，手动备份不参与轮换。
+
 ## 2026-12-07 修复任务栏歌词启动时弹出独立窗口
 
 - `DesktopLyricsManager`、`TaskbarDesktopLyricsHost` 让任务栏歌词在成功挂接后再显示。任务栏暂时不可用时保持隐藏，恢复后重新挂接。

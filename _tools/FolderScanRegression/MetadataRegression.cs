@@ -1,4 +1,5 @@
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging.Abstractions;
 using WinUIMusicPlayer;
 using WinUIMusicPlayer.Model;
 using WinUIMusicPlayer.Services;
@@ -131,6 +132,275 @@ internal static class MetadataRegression
         Check((await db.Lyrics.GetAsync(imported.Id)) is { SourceKind: "User", Document.Original.Content: "" }, "external clear remains authoritative after import into library");
         await db.Connection.CloseAsync();
         Console.WriteLine("PASS: metadata lock/release, snapshot, replacement, restart, scan protection, failure recovery, unknown-lyrics metadata save, persisted tag preservation and external clear import.");
+        await LockedCoverAllocationAsync(root);
+        await RetrySchemaMigrationAsync(root);
+        await RetrySchedulingAsync(root);
+        await BackgroundLifecycleAsync(root);
+        await AcknowledgeAfterBusyAsync(root);
+    }
+
+    private static async Task LockedCoverAllocationAsync(string root)
+    {
+        var db = new MusicDatabaseService(Path.Combine(root, "metadata-allocation.db"));
+        await db.InitializeAsync();
+        var heldFiles = new List<FileStream>();
+        try
+        {
+            var cover = new byte[1024 * 1024];
+            for (int i = 0; i < 8; i++)
+            {
+                string path = Path.Combine(root, $"locked-cover-{i}.mp3");
+                await File.WriteAllTextAsync(path, "original");
+                var music = new Music { Path = path, Title = "edit" };
+                await db.Connection.InsertAsync(music);
+                await db.QueueMetadataWriteAsync(music, cover, LyricsDocument.Empty, (await db.Lyrics.GetAsync(music.Id)).Revision);
+                heldFiles.Add(new(path, FileMode.Open, FileAccess.Read, FileShare.Read));
+            }
+
+            _ = await db.Connection.Table<PendingMetadataWrite>().ToListAsync();
+            long baselineStart = GC.GetTotalAllocatedBytes(precise: true);
+            int baselineCount = (await db.Connection.Table<PendingMetadataWrite>().ToListAsync()).Count;
+            long baselineAllocated = GC.GetTotalAllocatedBytes(precise: true) - baselineStart;
+            await db.FlushMetadataWritesAsync(default);
+            long start = GC.GetTotalAllocatedBytes(precise: true);
+            await db.FlushMetadataWritesAsync(default);
+            long allocated = GC.GetTotalAllocatedBytes(precise: true) - start;
+            Console.WriteLine($"Metadata queue, eight locked 1 MiB covers: {baselineAllocated:N0} managed bytes in the original full-row read, {allocated:N0} in a new forced pass.");
+            Check(allocated < cover.Length && baselineCount == 8 && await db.Connection.Table<PendingMetadataWrite>().CountAsync() == 8,
+                "locked cover snapshots are not materialized or dropped during a retry");
+        }
+        finally
+        {
+            foreach (var heldFile in heldFiles) heldFile.Dispose();
+            await db.Connection.CloseAsync();
+        }
+    }
+
+    private static async Task RetrySchedulingAsync(string root)
+    {
+        string dbPath = Path.Combine(root, "metadata-retries.db");
+        var db = new MusicDatabaseService(dbPath);
+        await db.InitializeAsync();
+        var heldFiles = new List<FileStream>();
+        var edits = new List<Music>();
+        try
+        {
+            for (int i = 0; i < 18; i++)
+            {
+                var edit = new Music { Path = Path.Combine(root, $"metadata-retry-{i:D2}.mp3"), Title = "edit" };
+                await File.WriteAllTextAsync(edit.Path, "original tag");
+                await db.Connection.InsertAsync(edit);
+                await db.QueueMetadataWriteAsync(edit, null, LyricsDocument.Empty, (await db.Lyrics.GetAsync(edit.Id)).Revision);
+                edits.Add(edit);
+                if (i < 16) heldFiles.Add(new(edit.Path, FileMode.Open, FileAccess.Read, FileShare.Read));
+            }
+            await db.Connection.ExecuteAsync("UPDATE PendingMetadataWrite SET RetryCount=5");
+            Check(await db.FlushDueMetadataWritesAsync(default) == TimeSpan.Zero, "later writable rows remain due after a full page of locked files");
+            Check(await db.FlushDueMetadataWritesAsync(default) > TimeSpan.Zero &&
+                await File.ReadAllTextAsync(edits[^1].Path) == "edit", "locked page gives way to later writable tasks");
+            var deferred = await db.Connection.FindAsync<PendingMetadataWrite>(edits[0].Path);
+            Check(deferred is { RetryCount: 6, LastError: null } && deferred.RetryAfterUtcTicks > DateTime.UtcNow.Ticks,
+                "sharing violation advances durable retry without reporting an error");
+
+            await db.Connection.CloseAsync();
+            db = new MusicDatabaseService(dbPath);
+            Check(await db.FlushDueMetadataWritesAsync(default) > TimeSpan.Zero &&
+                (await db.Connection.FindAsync<PendingMetadataWrite>(edits[0].Path)).RetryAfterUtcTicks == deferred.RetryAfterUtcTicks,
+                "restarted worker preserves a pending retry deadline");
+
+            heldFiles[0].Dispose();
+            edits[0].Title = "replacement edit";
+            await db.QueueMetadataWriteAsync(edits[0], null, LyricsDocument.Empty, (await db.Lyrics.GetAsync(edits[0].Id)).Revision);
+            Check((await db.Connection.FindAsync<PendingMetadataWrite>(edits[0].Path)).RetryAfterUtcTicks is null,
+                "replacement clears the previous attempt's deadline");
+            await db.FlushDueMetadataWritesAsync(default);
+            Check(await File.ReadAllTextAsync(edits[0].Path) == "replacement edit", "replacement attempts immediately");
+
+            heldFiles[1].Dispose();
+            await db.FlushMetadataWritesAsync(default);
+            Check(await File.ReadAllTextAsync(edits[1].Path) == "edit" && await db.Connection.Table<PendingMetadataWrite>().CountAsync() == 14,
+                "a forced flush bypasses durable backoff");
+        }
+        finally
+        {
+            foreach (var heldFile in heldFiles) heldFile.Dispose();
+            await db.Connection.CloseAsync();
+        }
+        Console.WriteLine("PASS: bounded retries, later-task progress, durable backoff, immediate replacement and forced flush.");
+    }
+
+    private static async Task RetrySchemaMigrationAsync(string root)
+    {
+        string directory = Directory.CreateDirectory(Path.Combine(root, "metadata-retry-schema")).FullName;
+        string path = Path.Combine(directory, LibraryDatabaseMigration.ActiveFile);
+        string? originalBackup = null;
+        bool interrupt = true;
+        int previousVersion = LibraryDatabaseMigration.CurrentVersion - 1;
+        using (var old = new SQLite.SQLiteConnection(path))
+        {
+            old.Execute("CREATE TABLE PendingMetadataWrite(Path TEXT PRIMARY KEY COLLATE NOCASE, Cover BLOB, Title TEXT)");
+            old.Execute("INSERT INTO PendingMetadataWrite VALUES('Legacy.mp3', X'012345', 'old edit')");
+            old.Execute($"PRAGMA main.user_version={previousVersion}");
+        }
+        Task<SQLite.SQLiteAsyncConnection> OpenAsync() => LibraryDatabaseMigration.OpenAsync(null, directory, async (database, upgrading) =>
+        {
+            await database.CreateTableAsync<PendingMetadataWrite>();
+            await MusicDatabaseService.EnsurePendingMetadataRetryIndexAsync(database);
+            if (upgrading && interrupt) throw new IOException("Interrupted queue initialization");
+        }, backup =>
+        {
+            originalBackup ??= backup;
+            Check(originalBackup == backup, "a restarted v20 migration reuses the original metadata backup");
+        });
+
+        try { await OpenAsync(); throw new Exception("FAIL: queued metadata migration should have been interrupted"); }
+        catch (IOException e) when (e.Message == "Interrupted queue initialization") { }
+        using (var backup = new SQLite.SQLiteConnection(originalBackup!, SQLite.SQLiteOpenFlags.ReadOnly))
+            Check(backup.ExecuteScalar<int>("PRAGMA main.user_version") == previousVersion &&
+                backup.ExecuteScalar<string>("SELECT hex(Cover) FROM PendingMetadataWrite WHERE Path='legacy.mp3'") == "012345",
+                "independent backup retains the old queue and cover");
+
+        interrupt = false;
+        var migrated = await OpenAsync();
+        try
+        {
+            var row = await migrated.FindAsync<PendingMetadataWrite>("legacy.mp3");
+            Check(row is { RetryAfterUtcTicks: null, RetryCount: null, Title: "old edit" } && row.Cover!.SequenceEqual(new byte[] { 1, 35, 69 }),
+                "old snapshot remains intact and immediately eligible");
+        }
+        finally { await migrated.CloseAsync(); }
+        migrated = await OpenAsync();
+        try
+        {
+            Check(await migrated.ExecuteScalarAsync<int>("PRAGMA main.user_version") == LibraryDatabaseMigration.CurrentVersion &&
+                Directory.GetFiles(Path.Combine(directory, "Backups")).Length == 1,
+                "the current-generation restart doesn't make another queue backup");
+        }
+        finally { await migrated.CloseAsync(); }
+        Console.WriteLine("PASS: v20 queue schema recovers after interruption, retains prior snapshots and reuses its independent backup.");
+    }
+
+    private static async Task BackgroundLifecycleAsync(string root)
+    {
+        var db = new MusicDatabaseService(Path.Combine(root, "metadata-background.db"));
+        await db.InitializeAsync();
+        var lifecycle = new AppLifecycle();
+        var shutdown = new ShutdownCoordinator(lifecycle, NullLogger<ShutdownCoordinator>.Instance);
+        using var worker = new MetadataWriteService(db, lifecycle, shutdown, NullLogger<MetadataWriteService>.Instance);
+        using var releaseFirst = new ManualResetEventSlim();
+        using var releaseSecond = new ManualResetEventSlim();
+        var firstIdleQuery = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var firstSave = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var secondSave = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var native = db.Connection.GetConnection();
+        int deadlineQueries = 0;
+        native.Trace = true;
+        native.Tracer = sql =>
+        {
+            if (!sql.Contains("SELECT COALESCE((SELECT COALESCE(RetryAfterUtcTicks", StringComparison.Ordinal)) return;
+            Interlocked.Increment(ref deadlineQueries);
+            firstIdleQuery.TrySetResult();
+        };
+        var writer = ToolUtils.WriteMetadata;
+        ToolUtils.WriteMetadata = (edit, file) =>
+        {
+            bool first = edit.Title == "first edit";
+            (first ? firstSave : secondSave).TrySetResult();
+            if (!(first ? releaseFirst : releaseSecond).Wait(TimeSpan.FromSeconds(10)))
+                throw new TimeoutException("Timed out waiting for the regression test to release the writer");
+            writer(edit, file);
+        };
+        try
+        {
+            await worker.StartAsync(default);
+            await firstIdleQuery.Task.WaitAsync(TimeSpan.FromSeconds(8));
+            await Task.Delay(TimeSpan.FromMilliseconds(3200));
+            Check(Volatile.Read(ref deadlineQueries) == 1, "idle background worker does not poll the database");
+
+            var music = new Music { Path = Path.Combine(root, "background-write.mp3"), Title = "first edit" };
+            await File.WriteAllTextAsync(music.Path, "original");
+            await db.Connection.InsertAsync(music);
+            await db.QueueMetadataWriteAsync(music, null, LyricsDocument.Empty, (await db.Lyrics.GetAsync(music.Id)).Revision);
+            await firstSave.Task.WaitAsync(TimeSpan.FromSeconds(8));
+
+            music.Title = "later edit with a different length";
+            var replacement = db.QueueMetadataWriteAsync(music, null, LyricsDocument.Empty, (await db.Lyrics.GetAsync(music.Id)).Revision);
+            Check(!replacement.IsCompleted, "replacement waits for the active writer before observing the file baseline");
+            using (var canceled = new CancellationTokenSource())
+            {
+                var flush = db.FlushMetadataWritesAsync(canceled.Token);
+                canceled.Cancel();
+                try { await flush; throw new Exception("FAIL: forced flush should honor cancellation while waiting"); }
+                catch (OperationCanceledException) when (canceled.IsCancellationRequested) { }
+            }
+            releaseFirst.Set();
+            await replacement.WaitAsync(TimeSpan.FromSeconds(8));
+            await secondSave.Task.WaitAsync(TimeSpan.FromSeconds(8));
+
+            var stopping = shutdown.ShutdownAsync();
+            Check(!stopping.IsCompleted, "shutdown waits for a synchronous write already in progress, even before Host registers Stop");
+            releaseSecond.Set();
+            Check(await stopping.WaitAsync(TimeSpan.FromSeconds(8)) &&
+                await File.ReadAllTextAsync(music.Path) == music.Title &&
+                await db.Connection.Table<PendingMetadataWrite>().CountAsync() == 0,
+                "shutdown allows the completed replacement write to acknowledge its queue entry");
+        }
+        finally
+        {
+            releaseFirst.Set();
+            releaseSecond.Set();
+            await worker.StopAsync(default);
+            ToolUtils.WriteMetadata = writer;
+            native.Trace = false;
+            native.Tracer = null;
+            await db.Connection.CloseAsync();
+        }
+        Console.WriteLine("PASS: idle worker sleeps, commits wake it, overlapping edits keep a fresh file baseline, cancellation and shutdown preserve queue ownership.");
+    }
+
+    private static async Task AcknowledgeAfterBusyAsync(string root)
+    {
+        string dbPath = Path.Combine(root, "metadata-acknowledgment.db");
+        var database = new MusicDatabaseService(dbPath);
+        await database.InitializeAsync();
+        var music = new Music { Path = Path.Combine(root, "acknowledgment.mp3"), Title = "written once" };
+        await File.WriteAllTextAsync(music.Path, "original");
+        await database.Connection.InsertAsync(music);
+        await database.QueueMetadataWriteAsync(music, null, LyricsDocument.Empty, (await database.Lyrics.GetAsync(music.Id)).Revision);
+        var writer = ToolUtils.WriteMetadata;
+        using var competingWriter = new SQLite.SQLiteConnection(dbPath);
+        var native = database.Connection.GetConnection();
+        native.BusyTimeout = TimeSpan.Zero;
+        int saves = 0, acknowledgments = 0;
+        native.Trace = true;
+        native.Tracer = sql =>
+        {
+            if (sql.Contains("delete from \"PendingMetadataWrite\"", StringComparison.OrdinalIgnoreCase) && Interlocked.Increment(ref acknowledgments) == 2)
+                competingWriter.Rollback();
+        };
+        ToolUtils.WriteMetadata = (edit, file) =>
+        {
+            Interlocked.Increment(ref saves);
+            writer(edit, file);
+            competingWriter.BeginTransaction();
+            competingWriter.Execute("CREATE TABLE TransientWriterLock (Id INTEGER)");
+        };
+        try
+        {
+            await database.FlushMetadataWritesAsync(default);
+            Check(saves == 1 && acknowledgments == 2 && await File.ReadAllTextAsync(music.Path) == music.Title &&
+                await database.Connection.Table<PendingMetadataWrite>().CountAsync() == 0,
+                "a busy database retries confirmation of the completed file write without replaying it");
+        }
+        finally
+        {
+            ToolUtils.WriteMetadata = writer;
+            native.Trace = false;
+            native.Tracer = null;
+            competingWriter.Rollback();
+            await database.Connection.CloseAsync();
+        }
+        Console.WriteLine("PASS: a competing SQLite writer delays confirmation, and the file write is applied once.");
     }
 
     private static void Check(bool condition, string name)

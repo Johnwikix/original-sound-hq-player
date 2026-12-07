@@ -2,6 +2,7 @@ using System;
 using System.IO;
 using System.Linq;
 using System.Security.Cryptography;
+using System.Text.RegularExpressions;
 using System.Threading.Tasks;
 using SQLite;
 using WinUIMusicPlayer.Model;
@@ -9,25 +10,41 @@ using WinUIMusicPlayer.Model;
 namespace WinUIMusicPlayer.Services;
 
 /// <summary>曲库的唯一迁移入口。新增大规模结构或数据改写时递增 CurrentVersion。</summary>
-internal static class LibraryDatabaseMigration
+internal static partial class LibraryDatabaseMigration
 {
     // 已使用过 v16 的曲库仍受支持，早期版本留下的徽标列由 SQLite 原样保留。
-    internal const int CurrentVersion = 19;
+    internal const int CurrentVersion = 20;
     internal const string ActiveFile = "MusicDatabase.song-v1.db";
     internal const string LegacyFile = "MusicDatabase.db";
     private const string CheckpointTable = "LibraryMigrationCheckpoint";
 
+    private const int BackupLimit = 5;
+
+    [GeneratedRegex(@"\AMusicDatabase\.v[0-9]+-to-v[0-9]+\.[0-9A-F]{64}\.db\z")]
+    private static partial Regex BackupFileName();
+
     internal static async Task<SQLiteAsyncConnection> OpenAsync(string? documentsDirectory, string localDirectory,
-        Func<SQLiteAsyncConnection, bool, Task> initializeSchema, Action<string> backupReady)
+        Func<SQLiteAsyncConnection, bool, Task> initializeSchema, Action<string> backupReady, Action<Exception>? cleanupWarning = null,
+        Action<Exception>? compactionWarning = null)
     {
         // 启动方在 UI 线程。定位、SQLite 在线备份和完整性检查全部在工作线程完成。
-        var prepared = await Task.Run(() => Prepare(documentsDirectory, localDirectory, backupReady)).ConfigureAwait(false);
+        var prepared = await Task.Run(() =>
+        {
+            var result = Prepare(documentsDirectory, localDirectory, backupReady);
+            PruneBackups(result.Path, result.Backup, cleanupWarning);
+            return result;
+        }).ConfigureAwait(false);
         var database = new SQLiteAsyncConnection(prepared.Path);
         try
         {
             await initializeSchema(database, prepared.Upgrade).ConfigureAwait(false);
             if (prepared.Upgrade)
             {
+                if (prepared.Backup is not null)
+                {
+                    await database.RunInTransactionAsync(MigrateStorageV20).ConfigureAwait(false);
+                    await ReclaimMigrationFreePagesAsync(database, compactionWarning).ConfigureAwait(false);
+                }
                 await database.RunInTransactionAsync(db =>
                 {
                     CheckIntegrity(db);
@@ -44,10 +61,10 @@ internal static class LibraryDatabaseMigration
         }
     }
 
-    private static (string Path, bool Upgrade) Prepare(string? documentsDirectory, string localDirectory, Action<string> backupReady)
+    private static (string Path, bool Upgrade, string? Backup) Prepare(string? documentsDirectory, string localDirectory, Action<string> backupReady)
     {
         var (active, source) = LocateDatabase(documentsDirectory, localDirectory);
-        if (source is null) return (active, true);
+        if (source is null) return (active, true, null);
         bool importing = !string.Equals(source, active, StringComparison.OrdinalIgnoreCase);
         // 打开已有活动库时允许 SQLite 回滚上次崩溃留下的热日志。旧库始终只读。
         using var original = new SQLiteConnection(source, importing ? SQLiteOpenFlags.ReadOnly : SQLiteOpenFlags.ReadWrite);
@@ -57,14 +74,14 @@ internal static class LibraryDatabaseMigration
              original.ExecuteScalar<int>("SELECT Version FROM SongVersionSchema WHERE Id=1") > SongVersionSchemaRecord.CurrentVersion))
             throw new InvalidDataException($"此曲库需要更新版本的播放器：{source}");
         bool upgrade = previous < CurrentVersion;
-        if (!upgrade && !importing) return (active, false);
+        if (!upgrade && !importing) return (active, false, null);
 
         if (original.ExecuteScalar<int>("PRAGMA main.page_count") == 0)
         {
             if (!importing && (Exists(Path.Combine(Path.GetDirectoryName(active)!, LegacyFile)) ||
                 Exists(Path.Combine(localDirectory, LegacyFile))))
                 throw new InvalidDataException($"活动曲库为空，旧曲库仍在。请先移走空库再重试：{active}");
-            return (active, true);
+            return (active, true, null);
         }
 
         string backupDirectory = Path.Combine(Path.GetDirectoryName(active)!, "Backups");
@@ -117,7 +134,30 @@ internal static class LibraryDatabaseMigration
                 writable.Execute("INSERT INTO LibraryMigrationCheckpoint(TargetVersion,Sha256) VALUES(?,?)", CurrentVersion, digest);
             });
         }
-        return (active, upgrade);
+        return (active, upgrade, backup);
+    }
+
+    private static void PruneBackups(string active, string? verifiedBackup, Action<Exception>? cleanupWarning)
+    {
+        var directory = new DirectoryInfo(Path.Combine(Path.GetDirectoryName(active)!, "Backups"));
+        string? protectedName = Path.GetFileName(verifiedBackup);
+        try
+        {
+            // 保证迁移中断后仍能用原快照重试，即使恢复文件时保留了较早的时间戳。
+            var expired = directory.EnumerateFiles("MusicDatabase.v*.db")
+                .Where(file => BackupFileName().IsMatch(file.Name))
+                .OrderByDescending(file => string.Equals(file.Name, protectedName, StringComparison.OrdinalIgnoreCase))
+                .ThenByDescending(file => file.LastWriteTimeUtc)
+                .ThenByDescending(file => file.Name, StringComparer.Ordinal)
+                .Skip(BackupLimit);
+            foreach (var file in expired)
+            {
+                try { file.Delete(); }
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { cleanupWarning?.Invoke(ex); }
+            }
+        }
+        catch (DirectoryNotFoundException) { } // 首次迁移前没有备份目录。
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { cleanupWarning?.Invoke(ex); }
     }
 
     private static (string Active, string? Source) LocateDatabase(string? documentsDirectory, string localDirectory)
