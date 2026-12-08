@@ -191,6 +191,8 @@ namespace WinUIMusicPlayer.Utils
 {
     internal static class LocalCoverSource
     {
+        internal static void ClearCache() { }
+        internal static void InvalidatePath(string path) { }
         internal static bool IsCandidate(string path) => Path.GetFileName(path).Equals("cover.jpg", StringComparison.OrdinalIgnoreCase);
         internal static string GetRevision(string directory, bool verifyContent, CancellationToken token, IReadOnlyList<string>? candidates = null)
         {

@@ -242,8 +242,7 @@ namespace WinUIMusicPlayer.Services
             {
                 await playbackRestoration.ConfigureAwait(false);
                 cancellationToken.ThrowIfCancellationRequested();
-                // Keep disk enumeration off the UI thread and before cover restoration.
-                ToolUtils.CleanupStaleCacheFiles(cancellationToken);
+                coverMaintenance.ScheduleInitialTrim();
             }, cancellationToken);
             shutdown.RegisterCleanup(() => libraryInitialization);
             // 输出准备与许可和播放状态恢复并行，首曲和设置仍使用恢复后的状态。

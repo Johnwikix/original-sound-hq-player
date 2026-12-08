@@ -14,7 +14,8 @@ internal static class PlaybackCoverCache
 
     internal static int Generation => Volatile.Read(ref _generation);
     internal static bool IsClearing => Volatile.Read(ref _clearing) != 0;
-    internal static event Action<string>? Published;
+    internal readonly record struct PublishedFile(string Path, long Length, DateTime Written, int Generation);
+    internal static event Action<PublishedFile>? Published;
 
     internal static IDisposable BeginClear()
     {
@@ -46,17 +47,22 @@ internal static class PlaybackCoverCache
         lock (Publication)
         {
             if (_clearing != 0 || generation != _generation) return false;
+            var listener = Published;
+            // Read the complete temporary file's metadata before moving it to the final path.
+            var file = listener is not null ? new FileInfo(temporary) : null;
+            long length = file?.Length ?? 0;
+            DateTime written = file?.LastWriteTimeUtc ?? default;
             File.Move(temporary, path, overwrite: true);
+            listener?.Invoke(new(path, length, written, generation));
         }
-        Published?.Invoke(path);
         return true;
     }
 
-    internal static bool TryEvict(FileInfo file, long length, DateTime written)
+    internal static bool TryEvict(FileInfo file, long length, DateTime written, int generation)
     {
         lock (Publication)
         {
-            if (_clearing != 0) return false;
+            if (_clearing != 0 || generation != _generation) return false;
             file.Refresh();
             if (!file.Exists) return true;
             if (file.Length != length || file.LastWriteTimeUtc != written || (file.Attributes & FileAttributes.ReparsePoint) != 0)

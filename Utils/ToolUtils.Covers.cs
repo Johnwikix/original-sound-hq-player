@@ -9,6 +9,7 @@ using System.IO;
 using System.IO.Hashing;
 using System.Security.Cryptography;
 using System.Text;
+using System.Text.RegularExpressions;
 using System.Threading;
 using System.Threading.Tasks;
 using WinUIMusicPlayer.Helper;
@@ -22,6 +23,10 @@ namespace WinUIMusicPlayer.Utils;
 
 public partial class ToolUtils
 {
+    private static readonly Regex LegacyCoverFileName = new(
+        "[" + Regex.Escape(new string(Path.GetInvalidFileNameChars()) + new string(Path.GetInvalidPathChars())) + "]",
+        RegexOptions.Compiled);
+
     public static async Task<byte[]> GetRawImage(Music music, bool isManual = false,
         CancellationToken cancellationToken = default) =>
         (await ReadCoverAsync(CoverRequest.Capture(music), cancellationToken, isManual).ConfigureAwait(false))?.Bytes ?? [];
@@ -51,23 +56,46 @@ public partial class ToolUtils
         int generation = PlaybackCoverCache.Generation;
         try
         {
-            long audioTicks = File.GetLastWriteTimeUtc(request.Path).Ticks;
             string directory = Path.GetDirectoryName(request.Path) ?? "";
-            string revision = LocalCoverSource.GetRevision(directory, false, token);
-            if (revision == request.CoverSourceStamp && request.ImageHash.Length > 0)
+            var audio = LocalCoverSource.GetAudioState(request.Path);
+            var folder = LocalCoverSource.GetDirectoryState(directory, false, token);
+            byte[]? cachedMatch = null;
+            bool checkedMatch = false;
+            if (request.ImageHash.Length > 0 && request.CoverOverridePath.Length == 0)
             {
                 string cached = GetRawCachePath(request.ImageHash);
-                if (File.Exists(cached) && request.IsLocalCacheCurrent(cached, token) &&
-                    await CoverEncodedData.ReadFileAsync(cached, token).ConfigureAwait(false) is { } cachedBytes &&
-                    ComputeCoverHash(cachedBytes) == request.ImageHash)
-                    return request.IsCurrent() ? new(cachedBytes, request) : null;
+                if (cached.Length > 0 && LocalCoverSource.IsCacheCurrent(audio, folder, request.CoverSourceStamp,
+                        request.CoverAudioWriteTicks, cached))
+                {
+                    if (await CoverEncodedData.ReadFileAsync(cached, token).ConfigureAwait(false) is { } cachedBytes &&
+                        ComputeCoverHash(cachedBytes) == request.ImageHash)
+                        return request.IsCurrent() ? new(cachedBytes, request) : null;
+
+                    if (!isManual && AppSettings.IsAutoCoverEnabled)
+                    {
+                        checkedMatch = true;
+                        cachedMatch = await ReadCachedOnlineCoverAsync(request, GetMatchedCoverPath(request), token).ConfigureAwait(false);
+                        if (cachedMatch is not null && ComputeCoverHash(cachedMatch) == request.ImageHash)
+                            return request.IsCurrent() ? new(cachedMatch, request) : null;
+                    }
+                }
             }
 
-            var picture = await LocalCoverSource.ReadAsync(request, request.Path, revision, ReadEmbeddedPicture, token).ConfigureAwait(false);
+            string revision = folder.Revision;
+            long audioTicks = audio.WrittenUtc.Ticks;
+            var picture = await LocalCoverSource.ReadAsync(request, request.Path, revision, ReadEmbeddedPicture, token, audio).ConfigureAwait(false);
             if (picture.Length > 0 && !await CoverEncodedData.IsDecodableAsync(picture, token).ConfigureAwait(false))
                 picture = [];
-            if (picture.Length == 0) picture = await ReadOnlineCoverAsync(request, isManual, generation, token).ConfigureAwait(false);
+            if (picture.Length == 0 && !isManual && AppSettings.IsAutoCoverEnabled)
+                picture = await ReadOnlineCoverAsync(request, generation, token, cachedMatch, checkedMatch).ConfigureAwait(false);
             token.ThrowIfCancellationRequested();
+            if (!audio.Exists && picture.Length == 0 && request.ImageHash.Length > 0)
+                return request.IsCurrent() ? new([], request) : null;
+
+            if (LocalCoverSource.GetAudioState(request.Path, forceRefresh: true) != audio ||
+                LocalCoverSource.GetDirectoryState(directory, false, token, forceMetadataRefresh: true) != folder)
+                return null;
+
             string hash = picture.Length > 0 ? ComputeCoverHash(picture) : "";
             string target = GetRawCachePath(hash);
             if (target.Length > 0)
@@ -83,9 +111,6 @@ public partial class ToolUtils
             }
 
             var resolved = request with { CoverAudioWriteTicks = audioTicks, CoverSourceStamp = revision, ImageHash = hash };
-            if (File.GetLastWriteTimeUtc(request.Path).Ticks != audioTicks ||
-                LocalCoverSource.GetRevision(directory, false, token, forceMetadataRefresh: true) != revision)
-                return null;
             if (resolved == request) return request.IsCurrent() ? new(picture, request) : null;
             if (!request.IsCurrent() && !resolved.IsCurrent()) return null;
             if (request.Id > 0 && !await App.Services.GetRequiredService<MusicDatabaseService>()
@@ -110,7 +135,11 @@ public partial class ToolUtils
         catch (Exception ex) when (ex is not (OperationCanceledException or OutOfMemoryException))
         {
             _logger.LogWarning(ex, "Failed to resolve cover for {Path}", request.Path);
-            return null;
+            if (isManual || !AppSettings.IsAutoCoverEnabled || !request.IsCurrent()) return null;
+            var fallback = await ReadCachedOnlineCoverAsync(request, GetMatchedCoverPath(request), token).ConfigureAwait(false);
+            return fallback is not null && request.IsCurrent() &&
+                (request.ImageHash.Length == 0 || ComputeCoverHash(fallback) == request.ImageHash)
+                ? new(fallback, request) : null;
         }
     }
 
@@ -177,19 +206,39 @@ public partial class ToolUtils
         return PlaybackCoverImage.GetCachePath(rawPath);
     }
 
-    private static async Task<byte[]> ReadOnlineCoverAsync(CoverRequest request, bool manual, int generation, CancellationToken token)
+    private static string GetMatchedCoverPath(CoverRequest request)
     {
-        if (manual || !AppSettings.IsAutoCoverEnabled) return [];
         string root = AppSettings.MusicCoverCache;
+        if (string.IsNullOrWhiteSpace(root)) return "";
         string title = request.Title, album = request.Album, author = request.Author;
         string identity = string.Create(CultureInfo.InvariantCulture, $"{title.Length}:{title}{album.Length}:{album}{author.Length}:{author}");
         string key = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(identity)));
-        string cachePath = string.IsNullOrWhiteSpace(root) ? "" : Path.Combine(root, "Cache", "Matched", key + ".bin");
-        if (await CoverEncodedData.ReadFileAsync(cachePath, token).ConfigureAwait(false) is { } cached)
+        return Path.Combine(root, "Cache", "Matched", key + ".bin");
+    }
+
+    private static async Task<byte[]?> ReadCachedOnlineCoverAsync(CoverRequest request, string cachePath, CancellationToken token)
+    {
+        if (cachePath.Length == 0) return null;
+        if (await CoverEncodedData.ReadFileAsync(cachePath, token).ConfigureAwait(false) is { } cached &&
+            await CoverEncodedData.IsDecodableAsync(cached, token).ConfigureAwait(false))
             return cached;
 
+        string root = AppSettings.MusicCoverCache;
+        if (!CoverDiskMaintenance.CanReadLegacyMatches(root)) return null;
+        string legacyName = LegacyCoverFileName.Replace($"{request.Title}_{request.Album}_{request.Author}", "_") + ".bin";
+        if (legacyName.Length > 255) return null;
+        var bytes = await CoverEncodedData.ReadFileAsync(Path.Combine(root, legacyName), token).ConfigureAwait(false);
+        return bytes is not null && await CoverEncodedData.IsDecodableAsync(bytes, token).ConfigureAwait(false) ? bytes : null;
+    }
+
+    private static async Task<byte[]> ReadOnlineCoverAsync(CoverRequest request, int generation, CancellationToken token,
+        byte[]? cachedMatch, bool checkedMatch)
+    {
+        string cachePath = GetMatchedCoverPath(request);
+        var cached = checkedMatch ? cachedMatch : await ReadCachedOnlineCoverAsync(request, cachePath, token).ConfigureAwait(false);
+        if (cached is not null) return cached;
         var bytes = await App.Services.GetRequiredService<LrcService>()
-            .GetMixedCoverImageAsync(title, author, album, token).ConfigureAwait(false);
+            .GetMixedCoverImageAsync(request.Title, request.Author, request.Album, token).ConfigureAwait(false);
         if (bytes is not { Length: > 0 }) return [];
         if (cachePath.Length > 0 && request.IsCurrent())
         {

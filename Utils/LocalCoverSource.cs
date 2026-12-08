@@ -14,11 +14,13 @@ internal static class LocalCoverSource
     private static readonly string[] Names =
         ["cover.jpg", "cover.jpeg", "cover.png", "folder.jpg", "folder.jpeg", "folder.png", "front.jpg", "front.jpeg", "front.png"];
     private const int ByteLimit = 16 * 1024 * 1024;
-    private static readonly DateTime MissingFileTimeUtc = DateTime.FromFileTimeUtc(0);
-    private sealed record Snapshot(string Directory, string Metadata, string Revision, long Checked);
+    private const int MetadataLifetimeMs = 10_000;
+    internal readonly record struct AudioState(DateTime WrittenUtc, bool Exists);
+    internal readonly record struct DirectoryState(string Revision, bool Exists);
+    private sealed record AudioSnapshot(string Path, AudioState State, long Checked);
+    private sealed record Snapshot(string Directory, string Metadata, DirectoryState State, long Checked);
     private sealed class Slot
     {
-        internal Snapshot? Snapshot;
         internal readonly SemaphoreSlim Reader = new(1, 1);
         internal string? AudioPath;
         internal string? Revision;
@@ -30,15 +32,44 @@ internal static class LocalCoverSource
     // Bounded independently of library size. The weak reference shares a cold read among active consumers.
     private static readonly Slot[] Slots = Array.ConvertAll(new int[32], static _ => new Slot());
     private static Slot SlotFor(string key) => Slots[(uint)StringComparer.OrdinalIgnoreCase.GetHashCode(key) % Slots.Length];
+    private static readonly AudioSnapshot?[] AudioSnapshots = new AudioSnapshot?[1024];
+    private static readonly Snapshot?[] DirectorySnapshots = new Snapshot?[256];
+    private static readonly Lock MetadataPublication = new();
     private static long _cacheEpoch;
+
+    private static int IndexFor(string key, int length) =>
+        (int)((uint)StringComparer.OrdinalIgnoreCase.GetHashCode(key) % length);
 
     internal static void ClearCache()
     {
-        Interlocked.Increment(ref _cacheEpoch);
-        foreach (var slot in Slots)
+        lock (MetadataPublication)
         {
-            Volatile.Write(ref slot.Snapshot, null);
-            Volatile.Write(ref slot.Picture, null);
+            Array.Clear(AudioSnapshots);
+            Array.Clear(DirectorySnapshots);
+            foreach (var slot in Slots) Volatile.Write(ref slot.Picture, null);
+            Interlocked.Increment(ref _cacheEpoch);
+        }
+    }
+
+    internal static void InvalidatePath(string path)
+    {
+        lock (MetadataPublication)
+        {
+            if (IsCandidate(path))
+            {
+                string directory = Path.GetDirectoryName(path) ?? "";
+                ref var location = ref DirectorySnapshots[IndexFor(directory, DirectorySnapshots.Length)];
+                if (string.Equals(location?.Directory, directory, StringComparison.OrdinalIgnoreCase))
+                    Volatile.Write(ref location, null);
+            }
+            else
+            {
+                ref var audioLocation = ref AudioSnapshots[IndexFor(path, AudioSnapshots.Length)];
+                if (string.Equals(audioLocation?.Path, path, StringComparison.OrdinalIgnoreCase))
+                    Volatile.Write(ref audioLocation, null);
+                Volatile.Write(ref SlotFor(path).Picture, null);
+            }
+            Interlocked.Increment(ref _cacheEpoch);
         }
     }
 
@@ -51,29 +82,37 @@ internal static class LocalCoverSource
     }
 
     internal static string GetRevision(string directory, bool verifyContent, CancellationToken token,
+        IReadOnlyList<string>? candidatePaths = null, bool forceMetadataRefresh = false) =>
+        GetDirectoryState(directory, verifyContent, token, candidatePaths, forceMetadataRefresh).Revision;
+
+    internal static DirectoryState GetDirectoryState(string directory, bool verifyContent, CancellationToken token,
         IReadOnlyList<string>? candidatePaths = null, bool forceMetadataRefresh = false)
     {
-        if (string.IsNullOrEmpty(directory)) return "";
-        var slot = SlotFor(directory);
+        if (string.IsNullOrEmpty(directory)) return new("", false);
         token.ThrowIfCancellationRequested();
         long epoch = Volatile.Read(ref _cacheEpoch);
-        var snapshot = Volatile.Read(ref slot.Snapshot);
+        ref var location = ref DirectorySnapshots[IndexFor(directory, DirectorySnapshots.Length)];
+        var snapshot = Volatile.Read(ref location);
         var previous = string.Equals(snapshot?.Directory, directory, StringComparison.OrdinalIgnoreCase) ? snapshot : null;
         long now = Environment.TickCount64;
-        if (!verifyContent && !forceMetadataRefresh && previous is not null && now - previous.Checked < 1500)
-            return previous.Revision;
+        if (!verifyContent && !forceMetadataRefresh && previous is not null && IsRecent(previous.Checked))
+            return previous.State;
         List<FileInfo>? candidates = null;
-        foreach (string name in Names)
+        bool exists = Directory.Exists(directory);
+        if (exists)
         {
-            token.ThrowIfCancellationRequested();
-            if (candidatePaths is not null && !ContainsName(candidatePaths, name)) continue;
-            var info = new FileInfo(Path.Combine(directory, name));
-            if (info.Exists && info.Length is > 0 and <= ByteLimit) (candidates ??= []).Add(info);
+            foreach (string name in Names)
+            {
+                token.ThrowIfCancellationRequested();
+                if (candidatePaths is not null && !ContainsName(candidatePaths, name)) continue;
+                var info = new FileInfo(Path.Combine(directory, name));
+                if (info.Exists && info.Length is > 0 and <= ByteLimit) (candidates ??= []).Add(info);
+            }
         }
         string metadata = candidates is null ? "" : string.Join("|", candidates.ConvertAll(
             static f => string.Concat(f.Name, "/", f.Length, "/", f.LastWriteTimeUtc.Ticks)));
         string revision = "";
-        if (!verifyContent && previous?.Metadata == metadata) revision = previous.Revision;
+        if (!verifyContent && previous?.Metadata == metadata) revision = previous.State.Revision;
         else if (candidates is not null)
         {
             using var hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
@@ -93,18 +132,19 @@ internal static class LocalCoverSource
             revision = metadata + "|" + Convert.ToHexString(hash.GetHashAndReset());
         }
         token.ThrowIfCancellationRequested();
-        var inspected = new Snapshot(directory, metadata, revision, now);
+        var state = new DirectoryState(revision, exists);
+        var inspected = new Snapshot(directory, metadata, state, now);
         // A watcher verifying content must not lose to a simultaneous metadata-only refresh.
-        if (epoch == Volatile.Read(ref _cacheEpoch) &&
-            !ReferenceEquals(Interlocked.CompareExchange(ref slot.Snapshot, inspected, snapshot), snapshot) &&
-            verifyContent)
+        lock (MetadataPublication)
         {
-            var latest = Volatile.Read(ref slot.Snapshot);
-            if (latest is not null && string.Equals(latest.Directory, directory, StringComparison.OrdinalIgnoreCase) &&
-                latest.Metadata == metadata && latest.Revision == previous?.Revision)
-                Interlocked.CompareExchange(ref slot.Snapshot, inspected, latest);
+            var latest = location;
+            if (epoch == _cacheEpoch && (ReferenceEquals(latest, snapshot) ||
+                verifyContent && latest is not null &&
+                string.Equals(latest.Directory, directory, StringComparison.OrdinalIgnoreCase) &&
+                latest.Metadata == metadata && latest.State.Revision == previous?.State.Revision))
+                Volatile.Write(ref location, inspected);
         }
-        return revision;
+        return state;
     }
 
     private static bool ContainsName(IReadOnlyList<string> paths, string name)
@@ -114,29 +154,55 @@ internal static class LocalCoverSource
         return false;
     }
 
-    internal static bool IsCacheCurrent(Music music, string cache, CancellationToken token = default) =>
-        IsCacheCurrent(music.Path, music.IsRemote, music.ImageHash ?? "", music.CoverSourceStamp ?? "",
-            music.CoverOverridePath ?? "", music.CoverAudioWriteTicks, cache, token);
+    private static bool IsRecent(long checkedAt) => Environment.TickCount64 - checkedAt < MetadataLifetimeMs;
 
-    internal static bool IsCacheCurrent(string path, bool isRemote, string imageHash, string sourceStamp,
-        string overridePath, long expectedAudioTicks, string cache, CancellationToken token)
+    internal static AudioState GetAudioState(string path, bool forceRefresh = false)
     {
-        token.ThrowIfCancellationRequested();
-        if (!string.IsNullOrEmpty(overridePath))
-            return File.Exists(overridePath) && imageHash == Path.GetFileNameWithoutExtension(overridePath);
-        if (isRemote) return true;
-        if (string.IsNullOrEmpty(path)) return false;
-        long audioTicks = File.GetLastWriteTimeUtc(path).Ticks;
-        if (expectedAudioTicks != audioTicks &&
-            (expectedAudioTicks != 0 || File.GetLastWriteTimeUtc(cache).Ticks <= audioTicks)) return false;
-        return GetRevision(Path.GetDirectoryName(path) ?? "", false, token) == sourceStamp;
+        if (string.IsNullOrEmpty(path)) return new(DateTime.FromFileTimeUtc(0), false);
+        long epoch = Volatile.Read(ref _cacheEpoch);
+        ref var location = ref AudioSnapshots[IndexFor(path, AudioSnapshots.Length)];
+        var snapshot = Volatile.Read(ref location);
+        if (!forceRefresh && snapshot is not null && string.Equals(snapshot.Path, path, StringComparison.OrdinalIgnoreCase) &&
+            IsRecent(snapshot.Checked))
+            return snapshot.State;
+
+        var file = new FileInfo(path);
+        var state = new AudioState(file.LastWriteTimeUtc, file.Exists);
+        lock (MetadataPublication)
+        {
+            if (epoch == _cacheEpoch && ReferenceEquals(location, snapshot))
+                Volatile.Write(ref location, new AudioSnapshot(path, state, Environment.TickCount64));
+        }
+        return state;
+    }
+
+    internal static bool IsKnownCacheCurrent(string path, string sourceStamp, long expectedAudioTicks)
+    {
+        long epoch = Volatile.Read(ref _cacheEpoch);
+        var audio = Volatile.Read(ref AudioSnapshots[IndexFor(path, AudioSnapshots.Length)]);
+        if (audio is null || !string.Equals(audio.Path, path, StringComparison.OrdinalIgnoreCase) || !IsRecent(audio.Checked))
+            return false;
+        ReadOnlySpan<char> directory = Path.GetDirectoryName(path.AsSpan());
+        int index = (int)((uint)string.GetHashCode(directory, StringComparison.OrdinalIgnoreCase) % DirectorySnapshots.Length);
+        var folder = Volatile.Read(ref DirectorySnapshots[index]);
+        return folder is not null && directory.Equals(folder.Directory, StringComparison.OrdinalIgnoreCase) &&
+            IsRecent(folder.Checked) && IsCacheCurrent(audio.State, folder.State, sourceStamp, expectedAudioTicks) &&
+            epoch == Volatile.Read(ref _cacheEpoch);
+    }
+
+    internal static bool IsCacheCurrent(AudioState audio, DirectoryState folder, string sourceStamp,
+        long expectedAudioTicks, string? cache = null)
+    {
+        if (folder.Revision != sourceStamp && (audio.Exists || folder.Exists)) return false;
+        return !audio.Exists || expectedAudioTicks == audio.WrittenUtc.Ticks ||
+            (expectedAudioTicks == 0 && cache is not null && File.GetLastWriteTimeUtc(cache) > audio.WrittenUtc);
     }
 
     internal static Task<byte[]> ReadAsync(Music music, string revision, Func<Music, byte[]> embedded, CancellationToken token) =>
         ReadAsync(music, music.Path, revision, embedded, token);
 
     internal static async Task<byte[]> ReadAsync<T>(T source, string path, string revision, Func<T, byte[]> embedded,
-        CancellationToken token)
+        CancellationToken token, AudioState? inspectedAudio = null)
     {
         var slot = SlotFor(path);
         await slot.Reader.WaitAsync(token).ConfigureAwait(false);
@@ -144,8 +210,9 @@ internal static class LocalCoverSource
         {
             token.ThrowIfCancellationRequested();
             long epoch = Volatile.Read(ref _cacheEpoch);
-            var audioTime = File.GetLastWriteTimeUtc(path);
-            bool audioExists = audioTime != MissingFileTimeUtc || File.Exists(path);
+            var audio = inspectedAudio ?? GetAudioState(path, forceRefresh: true);
+            var audioTime = audio.WrittenUtc;
+            bool audioExists = audio.Exists;
             if (slot.AudioPath == path && slot.AudioTime == audioTime && slot.AudioExists == audioExists
                 && slot.Revision == revision && Volatile.Read(ref slot.Picture) is { } picture &&
                 picture.TryGetTarget(out var cached)) return cached;
@@ -183,13 +250,19 @@ internal static class LocalCoverSource
             }
             // An unavailable file can reappear without a new library publication.
             token.ThrowIfCancellationRequested();
-            if ((audioExists || bytes.Length > 0) && epoch == Volatile.Read(ref _cacheEpoch))
+            if (audioExists || bytes.Length > 0)
             {
-                slot.AudioPath = path;
-                slot.AudioTime = audioTime;
-                slot.AudioExists = audioExists;
-                slot.Revision = revision;
-                slot.Picture = new(bytes);
+                lock (MetadataPublication)
+                {
+                    if (epoch == _cacheEpoch)
+                    {
+                        slot.AudioPath = path;
+                        slot.AudioTime = audioTime;
+                        slot.AudioExists = audioExists;
+                        slot.Revision = revision;
+                        Volatile.Write(ref slot.Picture, new WeakReference<byte[]>(bytes));
+                    }
+                }
             }
             return bytes;
         }

@@ -59,6 +59,10 @@ public sealed partial class App
             await CheckQueueCancellationAndVersionAsync(png, otherPng);
             await CheckQueueDimensionsAsync();
             await CheckQueueFullAsync(png);
+            await CheckQueueCacheDuringStalledReadsAsync(png);
+            await CheckQueueForegroundAsync(png);
+            await CheckLegacyThumbnailAsync();
+            await CheckTransientQueueFailureAsync(png);
             await CheckVisibleCoversAsync(frame, new ListView(), png, otherPng);
             await CheckVisibleCoversAsync(frame, new GridView(), png, otherPng);
             await CheckFixedArtworkAsync(frame, png);
@@ -84,6 +88,8 @@ public sealed partial class App
             tall is WriteableBitmap { PixelWidth: 30, PixelHeight: 150 },
             "WIC preserves small originals and bounds portraits by their longest edge");
         Check(CoverLoadQueue.GetPhysicalSize(158, 158, 2, 150) == 320 &&
+            CoverLoadQueue.GetPhysicalSize(52, 52, 1.25, 24) == 80 &&
+            CoverLoadQueue.GetPhysicalSize(52, 52, 1.5, 24) == 80 &&
             CoverLoadQueue.GetPhysicalSize(52, 52, 1, 200) == 200 &&
             CoverLoadQueue.GetPhysicalSize(52, 52, 1, 0) == 1536,
             "physical pixel selection accounts for DPI, configured quality and the original-size budget");

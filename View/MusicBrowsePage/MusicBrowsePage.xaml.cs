@@ -5,6 +5,7 @@ using Microsoft.UI.Xaml.Navigation;
 using System.ComponentModel;
 using WinUIMusicPlayer.Model;
 using WinUIMusicPlayer.Services;
+using WinUIMusicPlayer.Utils;
 using WinUIMusicPlayer.ViewModel;
 
 namespace WinUIMusicPlayer.View
@@ -84,7 +85,11 @@ namespace WinUIMusicPlayer.View
         private void DeactivateView()
         {
             if (!_active) return;
-            if (ActiveTabPage is ILibraryTab tab) tab.Deactivate();
+            if (ActiveTabPage is { } page)
+            {
+                LibraryCoverScope.SetActive(page, false);
+                ((ILibraryTab)page).Deactivate();
+            }
             _pendingSelectorTag = null;
             _active = false;
             ViewModel.PropertyChanged -= OnBrowsePropertyChanged;
@@ -118,8 +123,13 @@ namespace WinUIMusicPlayer.View
                 _ => new SongListPage()
             });
 
-            if (ActiveTabPage is ILibraryTab previous && !ReferenceEquals(previous, page))
-                previous.Deactivate();
+            if (ActiveTabPage is { } previous && !ReferenceEquals(previous, page))
+            {
+                LibraryCoverScope.SetActive(previous, false);
+                ((ILibraryTab)previous).Deactivate();
+            }
+
+            LibraryCoverScope.SetActive(page, true);
 
             AppData.CurrentPage = page.GetType();
             if (tag is "song" or "favourite")

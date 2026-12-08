@@ -9,7 +9,7 @@ using WinUIMusicPlayer.Utils;
 
 namespace WinUIMusicPlayer.Behaviors;
 
-public class AlbumCoverBehavior : Behavior<Image>
+public class AlbumCoverBehavior : Behavior<Image>, IBehavior
 {
     public static readonly DependencyProperty MusicProperty =
         DependencyProperty.Register(nameof(Music), typeof(Music), typeof(AlbumCoverBehavior),
@@ -50,6 +50,17 @@ public class AlbumCoverBehavior : Behavior<Image>
         image.Loaded += OnLoaded;
         image.Unloaded += OnUnloaded;
         if (image.IsLoaded) Activate(image);
+    }
+
+    void IBehavior.Detach()
+    {
+        // Interaction also detaches on a stale Unloaded after WinUI reuses an already loaded image.
+        // Keep its hooks while it is still loaded and still owns this behavior instance.
+        if (AssociatedObject is { IsLoaded: true } image &&
+            image.GetValue(Interaction.BehaviorsProperty) is BehaviorCollection behaviors &&
+            behaviors.Contains(this)) return;
+
+        Detach();
     }
 
     protected override void OnDetaching()

@@ -1169,18 +1169,6 @@ namespace WinUIMusicPlayer.Utils
             }
         }
 
-        public static void CleanupStaleCacheFiles(CancellationToken token = default)
-        {
-            try
-            {
-                string root = AppSettings.MusicCoverCache;
-                CoverDiskMaintenance.Trim(root, token: token);
-                CoverDiskMaintenance.TrimRemote(root, token: token);
-            }
-            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException)
-            { _logger.LogWarning(ex, "清理封面缓存失败"); }
-        }
-
         public static string PlayModeToString(PlayMode playMode)
         {
             return playMode switch

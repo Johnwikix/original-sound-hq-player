@@ -124,6 +124,8 @@ namespace WinUIMusicPlayer.Utils
 {
     internal static class LocalCoverSource
     {
+        internal static void ClearCache() { }
+        internal static void InvalidatePath(string path) { }
         private static readonly HashSet<string> CandidateNames = new(StringComparer.OrdinalIgnoreCase)
         {
             "cover.jpg", "cover.jpeg", "cover.png", "folder.jpg", "folder.jpeg", "folder.png", "front.jpg", "front.jpeg", "front.png"

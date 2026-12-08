@@ -12,10 +12,14 @@
     <ImplicitUsings>enable</ImplicitUsings><Nullable>enable</Nullable><NuGetAudit>false</NuGetAudit>
     <DefineConstants>$(DefineConstants);DISABLE_XAML_GENERATED_MAIN</DefineConstants>
   </PropertyGroup>
+  <PropertyGroup Condition="'$(LibraryCoverCheck)' == 'true'">
+    <DefineConstants>$(DefineConstants);LIBRARY_COVER_CHECK</DefineConstants>
+  </PropertyGroup>
   <ItemGroup>
     <Compile Include="../../Services/UiLayoutDiagnostics.cs;../SettingsNavigationUiRegression/SelectorStress.cs" />
     <Compile Include="../../Helper/Animations/*.cs" />
-    <PackageReference Include="Microsoft.WindowsAppSDK" Version="2.5.1" />
+    <PackageReference Include="Microsoft.WindowsAppSDK" Version="2.5.1" Condition="'$(LibraryCoverCheck)' != 'true'" />
+    <PackageReference Include="Microsoft.WindowsAppSDK" Version="2.7.0" Condition="'$(LibraryCoverCheck)' == 'true'" />
     <PackageReference Include="Microsoft.Windows.CsWinRT" Version="2.3.2-prerelease.261026.1-nogcpressure" />
     <PackageReference Include="CommunityToolkit.Mvvm" Version="8.4.2" />
     <PackageReference Include="Microsoft.Extensions.DependencyInjection" Version="10.0.13" />
@@ -31,12 +35,28 @@
     <Compile Include="../../Services/MusicCommands.cs;../../Model/MusicDetailsRequest.cs;../../Helper/ListViewInteraction.cs;../../Model/MusicGroup.cs;../../Model/FolderLocation.cs;../../State/ShellState.cs;../../State/BrowseState.cs;../../Behaviors/PlaybackSelectionTracker.cs" />
     <Compile Include="../../State/LibraryViewState.cs" />
     <Compile Include="../../State/PlaybackQueueState.cs;../../Behaviors/ListViewCentering.cs;../../Helper/CurrentTrackLookup.cs;../../Model/BulkObservableCollection.cs;../../Model/MenuModel.cs;../../Extensions/MenuFlyoutExtensions.cs;../../Utils/PlaylistPresentation.cs" />
-    <Compile Include="../../View/SongListPage.xaml.cs;../../View/FavouritePlayListPage.xaml.cs;../../View/MusicBrowsePage/MusicBrowsePage.xaml.cs" />
+    <Compile Include="../../Utils/LibraryCoverScope.cs;../../View/SongListPage.xaml.cs;../../View/FavouritePlayListPage.xaml.cs;../../View/MusicBrowsePage/MusicBrowsePage.xaml.cs" />
     <Compile Include="../../ViewModel/Pages/SongListViewModel.cs;../../ViewModel/Pages/FavouritePlayListViewModel.cs;../../ViewModel/Pages/MusicBrowseViewModel.cs;../../ViewModel/Pages/MainViewModel.cs;../../Services/LibraryNavigationService.cs" />
     <Page Include="../../View/SongListPage.xaml" Link="View/SongListPage.xaml" />
     <Page Include="../../View/FavouritePlayListPage.xaml" Link="View/FavouritePlayListPage.xaml" />
     <Page Include="../../Style/FloatingCommandStyle.xaml" Link="Style/FloatingCommandStyle.xaml" />
     <Content Include="../../Assets/LocateCurrentTrack.png" Link="Assets/LocateCurrentTrack.png" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
     <PRIResource Include="../../Strings/en/Resources.resw" Link="Strings/en/Resources.resw" />
+  </ItemGroup>
+  <ItemGroup Condition="'$(LibraryCoverCheck)' == 'true'">
+    <Page Remove="MusicBrowsePage.xaml;AlbumPage.xaml;ArtistPage.xaml" />
+    <Page Include="../../View/MusicBrowsePage/MusicBrowsePage.xaml" Link="View/MusicBrowsePage.xaml" />
+    <Page Include="../../View/AlbumPage.xaml" Link="View/AlbumPage.xaml" />
+    <Page Include="../../View/ArtistPage.xaml" Link="View/ArtistPage.xaml" />
+    <Page Include="../../View/Controls/MusicListRowControl.xaml" Link="View/Controls/MusicListRowControl.xaml" />
+    <Page Include="../../View/Controls/MusicGroupGridCardControl.xaml" Link="View/Controls/MusicGroupGridCardControl.xaml" />
+    <Page Include="../../Themes/Generic.xaml" Link="Themes/Generic.xaml" />
+    <Page Include="../../Style/BtnStyle.xaml" Link="Style/BtnStyle.xaml" />
+    <Page Include="../../Style/CoverGridItemHover.xaml" Link="Style/CoverGridItemHover.xaml" />
+    <Compile Include="../../Model/UsbStorageDevice.cs;../../Behaviors/AlbumCoverBehavior.cs;../../Behaviors/CoverGridItemHover.cs;../../Utils/VisibleCoverLoader.cs;../../Utils/CoverRequest.cs;../../Utils/CoverScrollViewport.cs" />
+    <Compile Include="../../Controls/AutoScrollView.cs;../../Controls/RedirectVisualView.cs;../../Controls/CompositionShadow*.cs" />
+    <Compile Include="../../View/Controls/MusicListRowControl.xaml.cs;../../View/Controls/MusicGroupGridCardControl.xaml.cs;../../View/Controls/MusicGroupGridCardActions.cs;../../Converters/CollectionViewGroupsConverter.cs" />
+    <PackageReference Include="Microsoft.Xaml.Behaviors.WinUI.Managed" Version="3.0.1" />
+    <PackageReference Include="Microsoft.Graphics.Win2D" Version="1.4.0" />
   </ItemGroup>
 </Project>

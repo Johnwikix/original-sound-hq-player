@@ -1,3 +1,4 @@
+using System.IO;
 using System.Threading;
 using WinUIMusicPlayer.Model;
 
@@ -19,9 +20,20 @@ internal readonly record struct CoverRequest(
 
     internal bool IsCurrent() => this == Capture(Music);
 
-    internal bool IsLocalCacheCurrent(string cache, CancellationToken token) =>
-        LocalCoverSource.IsCacheCurrent(Path, IsRemote, ImageHash, CoverSourceStamp, CoverOverridePath,
-            CoverAudioWriteTicks, cache, token);
+    internal bool IsKnownLocalCacheCurrent() => CoverOverridePath.Length == 0 &&
+        (IsRemote || LocalCoverSource.IsKnownCacheCurrent(Path, CoverSourceStamp, CoverAudioWriteTicks));
+
+    internal bool IsLocalCacheCurrent(string cache, CancellationToken token)
+    {
+        token.ThrowIfCancellationRequested();
+        if (CoverOverridePath.Length != 0)
+            return File.Exists(CoverOverridePath) && ImageHash == System.IO.Path.GetFileNameWithoutExtension(CoverOverridePath);
+        if (IsRemote) return true;
+        if (Path.Length == 0) return false;
+        var audio = LocalCoverSource.GetAudioState(Path);
+        var folder = LocalCoverSource.GetDirectoryState(System.IO.Path.GetDirectoryName(Path) ?? "", false, token);
+        return LocalCoverSource.IsCacheCurrent(audio, folder, CoverSourceStamp, CoverAudioWriteTicks, cache);
+    }
 
     internal static bool IsCoverProperty(string? name) => name is null or "" or
         nameof(Music.Id) or nameof(Music.SourceId) or nameof(Music.Path) or nameof(Music.ImageHash) or

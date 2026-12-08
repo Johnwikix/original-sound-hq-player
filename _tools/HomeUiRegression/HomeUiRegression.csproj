@@ -42,7 +42,7 @@
     <Compile Include="../../Model/Recommendations/*.cs;../../Services/Recommendations/*.cs;../../Services/MusicDatabaseService.Recommendations.cs;../../Services/SettingsSaveQueue.cs" />
     <Compile Include="../../ViewModel/Pages/HomeViewModel.cs;../../Services/AppLifecycle.cs;../../Model/Music.cs;../../Model/LocalMusicLocator.cs;../../Model/BulkObservableCollection.cs;../../State/LibraryState.cs;../../Utils/ArtistHelper.cs" />
     <Compile Include="../../View/HomePage.xaml.cs;../../View/Controls/FeaturedCarousel.xaml.cs;../../View/Controls/HomeHeroCard.xaml.cs;../../View/Controls/MusicCoverControl.xaml.cs" />
-    <Compile Include="../../Utils/CoverLoadQueue.cs;../../Utils/CoverRequest.cs;../../Utils/VisibleCoverLoader.cs;../../Helper/PlaybackCoverCache.cs" />
+    <Compile Include="../../Utils/CoverLoadQueue.cs;../../Utils/CoverRequest.cs;../../Utils/VisibleCoverLoader.cs;../../Utils/CoverScrollViewport.cs;../../Utils/LibraryCoverScope.cs;../../Helper/PlaybackCoverCache.cs" />
     <Compile Include="../../External/AnimatedWin2dControls/AnimatedWin2dControls/Impressionist/CoverThumbnail.cs;../../External/AnimatedWin2dControls/AnimatedWin2dControls/Impressionist/CoverImageLimits.cs" />
     <PackageReference Include="Microsoft.Graphics.Win2D" Version="1.4.0" />
     <Compile Include="../../View/Controls/CarouselArtworkShadow.cs;../../View/Controls/HomeCarouselTile.xaml.cs;../../View/Controls/RecommendationShelf.xaml.cs;../../View/Controls/HomeSongPreview.xaml.cs" />

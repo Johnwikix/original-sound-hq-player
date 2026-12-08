@@ -67,6 +67,10 @@ namespace WinUIMusicPlayer.View.Controls
     public sealed partial class MusicGroupDetailControl : UserControl
     {
         public FixtureDetailViewModel ViewModel { get; } = new();
+#if LIBRARY_COVER_CHECK
+        public string DetailKind { get; set; } = "";
+        public string PlaySourceTag { get; set; } = "";
+#endif
         public Border DetailCoverBorder => CoverBorder;
         public MusicGroupDetailControl()
         {

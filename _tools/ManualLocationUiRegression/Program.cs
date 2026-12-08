@@ -54,6 +54,12 @@ internal sealed partial class RegressionApp : Application, IXamlMetadataProvider
     {
         Resources.MergedDictionaries.Add(new XamlControlsResources());
         Resources.MergedDictionaries.Add(new ResourceDictionary { Source = new Uri("ms-appx:///Style/FloatingCommandStyle.xaml") });
+#if LIBRARY_COVER_CHECK
+        Resources.MergedDictionaries.Add(new ResourceDictionary { Source = new Uri("ms-appx:///Style/BtnStyle.xaml") });
+        Resources.MergedDictionaries.Add(new ResourceDictionary { Source = new Uri("ms-appx:///Themes/Generic.xaml") });
+        Resources["CollectionViewGroupsConverter"] = new WinUIMusicPlayer.Converters.CollectionViewGroupsConverter();
+        Resources["NoBorderGridViewHeaderItemStyle"] = new Style(typeof(GridViewHeaderItem));
+#endif
         UiLayoutDiagnostics.Initialize(Program.Output, () => App.MainWindow?.Content, _ => { });
         UnhandledException += (_, error) =>
         {
@@ -104,6 +110,9 @@ internal sealed partial class TestWindow : Window
         services.AddSingleton<BassPlayerCommandService>().AddSingleton<SystemMediaControlsService>().AddSingleton<MusicDatabaseService>()
             .AddSingleton<UsbDeviceService>().AddSingleton<PlaybackCoordinator>().AddSingleton<PlaybackCommands>().AddSingleton<CoverPresentationService>()
             .AddSingleton<AddFolderViewModel>();
+#if LIBRARY_COVER_CHECK
+        services.AddSingleton<WebDavSourcesViewModel>();
+#endif
         services.AddSingleton(provider => new LibraryNavigationService(() => _shell, NullLogger<LibraryNavigationService>.Instance));
         App.Services = services.BuildServiceProvider();
         App.MainWindow = this;
@@ -129,7 +138,8 @@ internal sealed partial class TestWindow : Window
         _root.Loaded += async (_, _) => await Run("ready", async () =>
         {
             await _app.ListSongs.ReplaceAllAsync(_all);
-            await _app.FavoriteSongs.ReplaceAllAsync(_all);
+            if (Environment.GetEnvironmentVariable("LIBRARY_COVER_CHECK") != "1")
+                await _app.FavoriteSongs.ReplaceAllAsync(_all);
             _app.SongsSource.AddRange(_all);
             PrepareGroupSources();
             await _app.AlbumSongs.ReplaceAllAsync(_all);
@@ -137,6 +147,14 @@ internal sealed partial class TestWindow : Window
             await _app.FolderSongs.ReplaceAllAsync(_all);
             _shell.NavigateToMusicBrowsePage();
             await Wait(() => _shell.CurrentLibraryPage?.IsLoaded == true);
+#if LIBRARY_COVER_CHECK
+            if (Environment.GetEnvironmentVariable("LIBRARY_COVER_CHECK") == "1")
+            {
+                try { await CheckLibraryCovers(); }
+                finally { if (!_coverWindowClosed) DispatcherQueue.TryEnqueue(Close); }
+                return;
+            }
+#endif
             await Task.Delay(400);
             if (Environment.GetEnvironmentVariable("FRAME_CACHE_MEMORY") == "1")
             {

@@ -7,6 +7,7 @@ using Windows.Foundation;
 using WinUIMusicPlayer.Helper;
 using WinUIMusicPlayer.Services;
 using WinUIMusicPlayer.Services.WebDav;
+using WinUIMusicPlayer.Utils;
 
 string fixtures = Path.Combine(AppContext.BaseDirectory, "fixtures");
 Directory.CreateDirectory(fixtures);
@@ -69,6 +70,7 @@ using (var pngStream = pngFile.AsRandomAccessStream())
 Console.WriteLine("PASS: JPEG EXIF 旋转与 PNG 透明度");
 
 await CheckDirectoryCoverAsync(fixtures, jpeg, png);
+await CheckLocalCoverCacheAsync(fixtures, jpeg);
 File.Delete(shared);
 var merged = await Task.WhenAll(PlaybackCoverImage.GetOrCreateAsync(large, default),
     PlaybackCoverImage.GetOrCreateAsync(large, default));
@@ -346,6 +348,7 @@ static async Task CheckBoundedCacheAsync(string fixtures)
         error => throw new InvalidOperationException("Automatic cover maintenance failed.", error));
     try
     {
+        maintenance.ScheduleInitialTrim();
         await PlaybackCoverCache.StoreAsync(recentRaw, bmp, default);
         await PlaybackCoverCache.StoreAsync(recentRemote, bmp, default);
         await WaitForEviction(raw);
@@ -356,6 +359,11 @@ static async Task CheckBoundedCacheAsync(string fixtures)
         await WaitForEviction(oldRemote);
         Check(File.Exists(recentRaw) && File.Exists(recentRemote) && File.Exists(matched) &&
             File.Exists(marker) && File.Exists(version), "Background eviction removed a current or user-owned file.");
+        string legacyMatch = Path.Combine(root, "track_album_artist.bin");
+        File.WriteAllBytes(legacyMatch, bmp);
+        using (PlaybackCoverCache.BeginClear()) CoverDiskMaintenance.Clear(root);
+        Check(File.Exists(legacyMatch) && !CoverDiskMaintenance.CanReadLegacyMatches(root) && !File.Exists(recentRaw),
+            "Clear restored legacy matches or removed user-owned root files.");
     }
     finally
     {
@@ -363,6 +371,47 @@ static async Task CheckBoundedCacheAsync(string fixtures)
     }
     Console.WriteLine("PASS: encoded sizes, source dimensions, BMP format, stale cache writes, budget and original preservation");
     Console.WriteLine("PASS: production cache publication enforces local and remote budgets and preserves old open readers");
+}
+
+static async Task CheckLocalCoverCacheAsync(string fixtures, string jpeg)
+{
+    string directory = Path.Combine(fixtures, "source-" + Guid.NewGuid().ToString("N"));
+    Directory.CreateDirectory(directory);
+    string path = Path.Combine(directory, "audio.flac");
+    string sidecar = Path.Combine(directory, "cover.jpg");
+    File.WriteAllBytes(path, [1]);
+    File.Copy(jpeg, sidecar);
+    var audio = LocalCoverSource.GetAudioState(path);
+    var folder = LocalCoverSource.GetDirectoryState(directory, false, default);
+    long ticks = audio.WrittenUtc.Ticks;
+    Check(LocalCoverSource.IsKnownCacheCurrent(path, folder.Revision, ticks), "Previously validated local art missed memory.");
+
+    File.SetLastWriteTimeUtc(path, audio.WrittenUtc.AddMinutes(1));
+    LocalCoverSource.InvalidatePath(path);
+    Check(!LocalCoverSource.IsKnownCacheCurrent(path, folder.Revision, ticks) &&
+        !LocalCoverSource.IsCacheCurrent(LocalCoverSource.GetAudioState(path), folder, folder.Revision, ticks),
+        "A watched audio change reused an old thumbnail revision.");
+    ticks = LocalCoverSource.GetAudioState(path).WrittenUtc.Ticks;
+    File.Delete(sidecar);
+    LocalCoverSource.InvalidatePath(sidecar);
+    Check(!LocalCoverSource.IsKnownCacheCurrent(path, folder.Revision, ticks) &&
+        LocalCoverSource.GetDirectoryState(directory, false, default).Revision == "",
+        "A watched folder change reused an old thumbnail revision.");
+
+    File.Copy(jpeg, sidecar);
+    await Task.Delay(TimeSpan.FromMilliseconds(10_050));
+    Check(!LocalCoverSource.IsKnownCacheCurrent(path, "", ticks) &&
+        LocalCoverSource.GetDirectoryState(directory, false, default) == folder,
+        "An unmonitored directory did not refresh after the metadata lifetime.");
+
+    Directory.Delete(directory, recursive: true);
+    LocalCoverSource.ClearCache();
+    audio = LocalCoverSource.GetAudioState(path);
+    var offline = LocalCoverSource.GetDirectoryState(directory, false, default);
+    Check(!audio.Exists && !offline.Exists && LocalCoverSource.IsCacheCurrent(audio, offline, folder.Revision, ticks) &&
+        LocalCoverSource.IsKnownCacheCurrent(path, folder.Revision, ticks),
+        "An unplugged source invalidated its previously verified artwork.");
+    Console.WriteLine("PASS: warm local metadata, watched changes, bounded unmonitored refresh, and offline reuse");
 }
 
 static void WriteSizedFile(string path, long length)

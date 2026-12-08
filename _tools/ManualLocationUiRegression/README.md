@@ -11,6 +11,16 @@ dotnet restore _tools/ManualLocationUiRegression/ManualLocationUiRegression.cspr
 
 覆盖范围包括按需创建和重复点击、同一调度回合快切、离开后的视觉树脱离、SelectorBar 焦点、外层实例切换、跨链接与详情返回、缓存滚动位置、活动源刷新、隐藏页集合变化与空库收藏占位。生产曲库的命令栏、导入/数据库、全量本地化及剪裁产物仍由完整应用验证。
 
+## 收藏封面首屏
+
+在 Windows 桌面的 PowerShell 7 中运行。脚本构建 Release/x64，窗口不抢占焦点，打印实测时序及 DPI，并在退出后删除本轮构建产物。使用 `-ScalePercent 125` 或 `-ScalePercent 150` 可指定连接的显示器缩放比例。
+
+```powershell
+& ./_tools/ManualLocationUiRegression/Run-LibraryCover.ps1
+```
+
+封面检查直接编译生产曲库页签、歌曲及收藏列表与行模板，复用真实的 SelectorBar、SwitchPresenter 与滚动容器。测试为封面请求提供延迟返回的可见图片，覆盖收藏数据迟到、缓存页重新挂入后静止首屏、远处滚动位置恢复、快速切页取消和屏外虚拟化容器。
+
 ## 旧版 Frame 验证记录（2026-10-30）
 
 以下记录对应切换到 SwitchPresenter 之前的夹具和应用。

@@ -21,8 +21,11 @@ namespace WinUIMusicPlayer.Utils;
 internal static class CoverLoadQueue
 {
     private const int OrdinaryCapacity = 64;
+    private const int ForegroundReserve = 8;
     private const int PriorityReserve = 8;
     private const int PriorityBurst = 4;
+    private const int ThumbnailWorkers = 2;
+    private const int LocalWorkers = 4;
     private const int PixelCacheBudget = 8 * 1024 * 1024;
     private const int MaxCachedCoverBytes = 512 * 1024;
     private const int MaxCachedCovers = 512;
@@ -30,9 +33,9 @@ internal static class CoverLoadQueue
     private sealed class LogCategory;
 
     private static readonly Lock Gate = new();
-    private static readonly Lane Local = new();
-    private static readonly Lane Remote = new();
-    private static readonly Dictionary<RequestKey, Pending> PendingRequests = [];
+    private static readonly Lane Thumbnails = new(TryReadThumbnailAsync);
+    private static readonly Lane Local = new(LoadAndDecodeAsync);
+    private static readonly Lane Remote = new(LoadAndDecodeAsync);
     private static readonly Dictionary<PixelKey, LinkedListNode<CacheEntry>> PixelCache = [];
     private static readonly LinkedList<CacheEntry> Recency = [];
     private static Task? _workers;
@@ -59,20 +62,63 @@ internal static class CoverLoadQueue
     private readonly record struct CacheEntry(PixelKey Key, CoverThumbnail.Pixels Pixels);
     private readonly record struct DecodedCover(CoverRequest Version, CoverThumbnail.Pixels? Pixels);
 
-    private sealed class Lane
+    private enum WorkPriority { Ordinary, Foreground, Priority }
+
+    private sealed class WorkList(int capacity)
     {
-        internal readonly LinkedList<Pending> Ordinary = [];
-        internal readonly LinkedList<Pending> Priority = [];
+        internal readonly LinkedList<Pending> Requests = [];
+        internal readonly int Capacity = capacity;
+        internal int Admissions;
+    }
+
+    private sealed class Lane(Func<Pending, CancellationToken, Task<DecodedCover?>> load)
+    {
+        private readonly WorkList _ordinary = new(OrdinaryCapacity);
+        private readonly WorkList _foreground = new(ForegroundReserve);
+        private readonly WorkList _priority = new(PriorityReserve);
+        private int _consecutivePreferred;
+        private int _consecutivePriority;
+
+        internal readonly Func<Pending, CancellationToken, Task<DecodedCover?>> Load = load;
+        internal readonly Dictionary<RequestKey, Pending> Pending = [];
         internal TaskCompletionSource? WorkAvailable;
         internal TaskCompletionSource? SpaceAvailable;
-        internal int ConsecutivePriority;
-        internal int OrdinaryAdmissions;
-        internal int PriorityAdmissions;
+
+        internal WorkList ForPriority(WorkPriority priority) => priority switch
+        {
+            WorkPriority.Priority => _priority,
+            WorkPriority.Foreground => _foreground,
+            _ => _ordinary
+        };
+
+        internal Pending? Take()
+        {
+            var list = _ordinary;
+            if (_ordinary.Requests.Count == 0 || _consecutivePreferred < PriorityBurst)
+            {
+                if (_priority.Requests.Count > 0 &&
+                    (_foreground.Requests.Count == 0 || _consecutivePriority < PriorityBurst)) list = _priority;
+                else if (_foreground.Requests.Count > 0) list = _foreground;
+            }
+
+            if (list.Requests.First is not { } node) return null;
+            _consecutivePreferred = list == _ordinary || _ordinary.Requests.Count == 0
+                ? 0 : Math.Min(PriorityBurst, _consecutivePreferred + 1);
+            if (list == _priority && _foreground.Requests.Count > 0)
+                _consecutivePriority = Math.Min(PriorityBurst, _consecutivePriority + 1);
+            else if (list != _ordinary)
+                _consecutivePriority = 0;
+
+            list.Requests.RemoveFirst();
+            var request = node.Value;
+            request.Node = null;
+            ReleaseAdmission(request);
+            return request;
+        }
 
         internal void ReleaseAdmission(Pending request)
         {
-            if (request.PriorityAdmission) PriorityAdmissions--;
-            else OrdinaryAdmissions--;
+            request.Admission.Admissions--;
             SignalSpace();
         }
 
@@ -87,19 +133,45 @@ internal static class CoverLoadQueue
             SpaceAvailable?.TrySetResult();
             SpaceAvailable = null;
         }
+
+        internal void Stop()
+        {
+            foreach (var request in Pending.Values) Retire(request);
+            Pending.Clear();
+            SignalWork();
+            SignalSpace();
+        }
     }
 
-    private sealed class Pending(RequestKey key, string root, int diskGeneration, bool priorityAdmission)
+    private sealed class Pending(Lane lane, RequestKey key, string root, int diskGeneration, WorkPriority priority)
     {
         internal readonly CancellationTokenSource WorkCancellation = new();
         internal readonly TaskCompletionSource<DecodedCover?> Result = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        internal readonly Lane Lane = lane;
         internal readonly RequestKey Key = key;
         internal readonly string CacheRoot = root;
         internal readonly int DiskGeneration = diskGeneration;
-        internal readonly bool PriorityAdmission = priorityAdmission;
+        internal readonly WorkList Admission = lane.ForPriority(priority);
+        internal WorkPriority Priority = priority;
+        internal Pending? OriginRequest;
         internal Task? Canceling;
         internal LinkedListNode<Pending>? Node;
         internal int Waiters;
+    }
+
+    private sealed class Waiter(Pending request)
+    {
+        private Pending? _pending = request;
+
+        internal void Release()
+        {
+            lock (Gate)
+            {
+                if (_pending is not { } pending) return;
+                _pending = null;
+                if (--pending.Waiters == 0 && RemovePending(pending)) Retire(pending);
+            }
+        }
     }
 
     internal readonly record struct CoverArtwork(ImageSource? Source, Color EdgeColor, CoverRequest? Version);
@@ -116,9 +188,10 @@ internal static class CoverLoadQueue
             prioritize: false, readColor: true);
 
     internal static async Task<CoverArtwork> EnqueueVisibleAsync(CoverRequest version, DispatcherQueue dispatcher,
-        CancellationToken token, int pixelSize, bool prioritize, bool readColor)
+        CancellationToken token, int pixelSize, bool prioritize, bool readColor, bool foreground = false)
     {
-        var decoded = await EnqueuePixelsAsync(version, NormalizeSize(pixelSize), prioritize, token).ConfigureAwait(false);
+        var priority = prioritize ? WorkPriority.Priority : foreground ? WorkPriority.Foreground : WorkPriority.Ordinary;
+        var decoded = await EnqueuePixelsAsync(version, NormalizeSize(pixelSize), priority, token).ConfigureAwait(false);
         token.ThrowIfCancellationRequested();
         if (decoded is not { } result || !result.Version.IsCurrent()) return default;
         if (result.Pixels is not { } pixels) return new(null, default, result.Version);
@@ -142,65 +215,112 @@ internal static class CoverLoadQueue
         return new(bitmap, color, version);
     }
 
-    private static async Task<DecodedCover?> EnqueuePixelsAsync(CoverRequest version, int size, bool prioritize, CancellationToken token)
+    private static async Task<DecodedCover?> EnqueuePixelsAsync(CoverRequest version, int size, WorkPriority priority, CancellationToken token)
     {
-        Lane lane = version.IsRemote ? Remote : Local;
-        Pending? request;
+        var origin = version.IsRemote ? Remote : Local;
+        bool probeCache = CanUseThumbnail(version);
+        Pending? probeMiss = null;
         while (true)
         {
             token.ThrowIfCancellationRequested();
-            Task space;
+            Pending? request = null;
+            Waiter? waiter = null;
+            CancellationTokenRegistration registration = default;
+            Task? space = null;
             lock (Gate)
             {
                 if (_stopped || !version.IsCurrent()) return null;
                 RefreshCacheRoot();
                 var key = new RequestKey(version, size, _cacheEpoch);
-                if (PendingRequests.TryGetValue(key, out request))
+                if (probeCache && string.IsNullOrWhiteSpace(_cacheRoot)) probeCache = false;
+                if (probeCache && !PlaybackCoverCache.IsClearing &&
+                    PixelCache.TryGetValue(new(version.ImageHash, size), out var cached) &&
+                    version.IsKnownLocalCacheCurrent())
                 {
-                    request.Waiters++;
-                    if (prioritize && request.Node?.List == lane.Ordinary)
+                    Recency.Remove(cached);
+                    Recency.AddFirst(cached);
+                    return new(version, cached.Value.Pixels);
+                }
+
+                var lane = origin;
+                // Share one origin attempt with all the waiters of this probe, even if it has
+                // completed before a later waiter resumes (for example, an empty result).
+                if (probeMiss?.OriginRequest is { } forwarded && forwarded.Key == key && !forwarded.Result.Task.IsCanceled)
+                    request = forwarded;
+                else if (!origin.Pending.TryGetValue(key, out request) && probeCache)
+                {
+                    lane = Thumbnails;
+                    lane.Pending.TryGetValue(key, out request);
+                }
+                else probeCache = false;
+
+                if (request is not null)
+                {
+                    if (priority > request.Priority && request.Node is { } node)
                     {
-                        lane.Ordinary.Remove(request.Node);
-                        lane.Priority.AddLast(request.Node);
+                        request.Priority = priority;
+                        node.List!.Remove(node);
+                        lane.ForPriority(priority).Requests.AddLast(node);
                     }
-                    break;
                 }
-
-                if (prioritize ? lane.PriorityAdmissions < PriorityReserve : lane.OrdinaryAdmissions < OrdinaryCapacity)
+                else
                 {
-                    request = new Pending(key, _cacheRoot!, PlaybackCoverCache.Generation, prioritize) { Waiters = 1 };
-                    PendingRequests.Add(key, request);
-                    request.Node = (prioritize ? lane.Priority : lane.Ordinary).AddLast(request);
-                    if (prioritize) lane.PriorityAdmissions++;
-                    else lane.OrdinaryAdmissions++;
-                    StartWorkers();
-                    lane.SignalWork();
-                    break;
+                    var admission = lane.ForPriority(priority);
+                    if (admission.Admissions < admission.Capacity)
+                    {
+                        request = new Pending(lane, key, _cacheRoot!, PlaybackCoverCache.Generation, priority);
+                        lane.Pending.Add(key, request);
+                        request.Node = admission.Requests.AddLast(request);
+                        admission.Admissions++;
+                        StartWorkers();
+                        lane.SignalWork();
+                    }
+                    else
+                    {
+                        // Waiting producers have no queue entry or work CTS until a slot opens.
+                        space = (lane.SpaceAvailable ??= new(TaskCreationOptions.RunContinuationsAsynchronously)).Task;
+                    }
                 }
 
-                // Backpressure belongs to the caller. Saturated producers have no queue entry,
-                // work CTS or pending dictionary registration until a slot is available.
-                space = (lane.SpaceAvailable ??= new(TaskCreationOptions.RunContinuationsAsynchronously)).Task;
+                if (request is not null)
+                {
+                    if (probeMiss is not null) probeMiss.OriginRequest = request;
+                    request.Waiters++;
+                    if (token.CanBeCanceled)
+                    {
+                        waiter = new Waiter(request);
+                        registration = token.UnsafeRegister(static state => ((Waiter)state!).Release(), waiter);
+                    }
+                }
             }
-            await space.WaitAsync(token).ConfigureAwait(false);
-        }
 
-        try { return await request.Result.Task.WaitAsync(token).ConfigureAwait(false); }
-        finally
-        {
-            lock (Gate)
+            if (space is not null)
             {
-                if (--request.Waiters == 0 && RemovePending(request))
-                    Retire(lane, request);
+                await space.WaitAsync(token).ConfigureAwait(false);
+                continue;
             }
+
+            DecodedCover? decoded;
+            try { decoded = await request!.Result.Task.WaitAsync(token).ConfigureAwait(false); }
+            finally
+            {
+                registration.Dispose();
+                waiter?.Release();
+            }
+
+            if (decoded is not null || !probeCache) return decoded;
+            probeMiss = request;
+            probeCache = false;
         }
     }
 
     private static void StartWorkers()
     {
         if (_workers is not null) return;
-        var workers = new Task[5];
-        for (int i = 0; i < workers.Length - 1; i++)
+        var workers = new Task[ThumbnailWorkers + LocalWorkers + 1];
+        for (int i = 0; i < ThumbnailWorkers; i++)
+            workers[i] = Task.Run(() => WorkerAsync(Thumbnails));
+        for (int i = ThumbnailWorkers; i < workers.Length - 1; i++)
             workers[i] = Task.Run(() => WorkerAsync(Local));
         workers[^1] = Task.Run(() => WorkerAsync(Remote));
         _workers = Task.WhenAll(workers);
@@ -208,20 +328,20 @@ internal static class CoverLoadQueue
 
     private static bool RemovePending(Pending request)
     {
-        if (!PendingRequests.TryGetValue(request.Key, out var registered) || !ReferenceEquals(registered, request))
-            return false;
-        return PendingRequests.Remove(request.Key);
+        var pending = request.Lane.Pending;
+        return pending.TryGetValue(request.Key, out var registered) && ReferenceEquals(registered, request) &&
+            pending.Remove(request.Key);
     }
 
     // Gate is held. Retirement removes the instance before a future waiter can join.
-    private static void Retire(Lane lane, Pending request)
+    private static void Retire(Pending request)
     {
         if (request.Node is { } node)
         {
             node.List!.Remove(node);
             request.Node = null;
             request.WorkCancellation.Dispose();
-            lane.ReleaseAdmission(request);
+            request.Lane.ReleaseAdmission(request);
         }
         else
         {
@@ -234,32 +354,14 @@ internal static class CoverLoadQueue
     {
         while (true)
         {
-            Pending? request = null;
+            Pending? request;
             Task? work = null;
             lock (Gate)
             {
                 if (_stopped) return;
-                if (lane.Priority.First is { } first &&
-                    (lane.ConsecutivePriority < PriorityBurst || lane.Ordinary.Count == 0))
-                {
-                    request = first.Value;
-                    lane.Priority.RemoveFirst();
-                    lane.ConsecutivePriority = Math.Min(PriorityBurst, lane.ConsecutivePriority + 1);
-                }
-                else if (lane.Ordinary.First is { } ordinary)
-                {
-                    request = ordinary.Value;
-                    lane.Ordinary.RemoveFirst();
-                    lane.ConsecutivePriority = 0;
-                }
-
+                request = lane.Take();
                 if (request is null)
                     work = (lane.WorkAvailable ??= new(TaskCreationOptions.RunContinuationsAsynchronously)).Task;
-                else
-                {
-                    request.Node = null;
-                    lane.ReleaseAdmission(request);
-                }
             }
 
             if (work is not null)
@@ -275,7 +377,7 @@ internal static class CoverLoadQueue
         DecodedCover? result = null;
         try
         {
-            result = await LoadAndDecodeAsync(request, token).ConfigureAwait(false);
+            result = await request.Lane.Load(request, token).ConfigureAwait(false);
         }
         catch (OperationCanceledException) when (token.IsCancellationRequested) { }
         catch (Exception ex)
@@ -301,27 +403,40 @@ internal static class CoverLoadQueue
         }
     }
 
+    // Thumbnail I/O is bounded separately from the audio and network lanes. A cache miss hands
+    // off to those lanes only after releasing its thumbnail worker and the probe's queue slot.
+    private static async Task<DecodedCover?> TryReadThumbnailAsync(Pending request, CancellationToken token)
+    {
+        var version = request.Key.Version;
+        int size = request.Key.Size;
+        token.ThrowIfCancellationRequested();
+        if (!version.IsCurrent()) return null;
+        var key = new PixelKey(version.ImageHash, size);
+        string path = GetThumbCachePath(request.CacheRoot, version.ImageHash, size);
+        var cached = GetCachedPixels(key, request.Key.Epoch);
+        var pixels = await ReadThumbnailFileAsync(path, request, cached, token).ConfigureAwait(false)
+            ?? await ReadThumbnailFileAsync(GetLegacyThumbCachePath(request.CacheRoot, version.ImageHash, size),
+                request, cached, token).ConfigureAwait(false);
+        token.ThrowIfCancellationRequested();
+        if (pixels is null || !version.IsCurrent()) return null;
+        if (CanPublish(version, request, token)) RememberPixels(key, pixels, request.Key.Epoch);
+        return new(version, pixels);
+    }
+
+    private static async Task<CoverThumbnail.Pixels?> ReadThumbnailFileAsync(string path, Pending request,
+        CoverThumbnail.Pixels? cached, CancellationToken token)
+    {
+        // Check for a thumbnail before probing an audio file or a directory on the source volume.
+        if (!File.Exists(path) || !request.Key.Version.IsLocalCacheCurrent(path, token)) return null;
+        return cached ?? await CoverThumbnail.TryReadAsync(path, request.Key.Size, token).ConfigureAwait(false);
+    }
+
     private static async Task<DecodedCover?> LoadAndDecodeAsync(Pending request, CancellationToken token)
     {
         var version = request.Key.Version;
         int size = request.Key.Size;
         token.ThrowIfCancellationRequested();
         if (!version.IsCurrent()) return null;
-        if (TryGetThumbCachePath(request.CacheRoot, version, size) is { } path &&
-            version.IsLocalCacheCurrent(path, token))
-        {
-            var key = new PixelKey(version.ImageHash, size);
-            var cached = GetCachedPixels(key, request.Key.Epoch)
-                ?? await CoverThumbnail.TryReadAsync(path, size, token).ConfigureAwait(false);
-            if (cached is not null)
-            {
-                token.ThrowIfCancellationRequested();
-                if (!version.IsCurrent()) return null;
-                if (CanPublish(version, request, token)) RememberPixels(key, cached, request.Key.Epoch);
-                return new(version, cached);
-            }
-        }
-
         var raw = await ToolUtils.ReadCoverAsync(version, token).ConfigureAwait(false);
         token.ThrowIfCancellationRequested();
         if (raw is not { } data || !data.Version.IsCurrent()) return null;
@@ -478,16 +593,21 @@ internal static class CoverLoadQueue
             : "";
     }
 
+    private static bool CanUseThumbnail(CoverRequest version) =>
+        WebDavCachePaths.IsCoverKey(version.ImageHash) &&
+        (version.CoverOverridePath.Length == 0 || WebDavCachePaths.IsVersionCoverKey(version.ImageHash) &&
+            Path.GetFileNameWithoutExtension(version.CoverOverridePath) == version.ImageHash);
+
     private static string? TryGetThumbCachePath(string root, CoverRequest version, int coverSize) =>
-        !string.IsNullOrEmpty(root) && WebDavCachePaths.IsCoverKey(version.ImageHash) &&
-        (string.IsNullOrEmpty(version.CoverOverridePath) ||
-            WebDavCachePaths.IsVersionCoverKey(version.ImageHash) &&
-            Path.GetFileNameWithoutExtension(version.CoverOverridePath) == version.ImageHash)
+        !string.IsNullOrWhiteSpace(root) && CanUseThumbnail(version)
             ? GetThumbCachePath(root, version.ImageHash, coverSize)
             : null;
 
     private static string GetThumbCachePath(string root, string imageHash, int size) =>
         Path.Combine(root, "Cache", "Thumbnails", FormattableString.Invariant($"{imageHash}_{size}.bmp"));
+
+    private static string GetLegacyThumbCachePath(string root, string imageHash, int size) =>
+        Path.Combine(root, "Cache", FormattableString.Invariant($"{imageHash}_{size}.bmp"));
 
     public static async Task ShutdownAsync()
     {
@@ -497,13 +617,9 @@ internal static class CoverLoadQueue
             if (!_stopped)
             {
                 _stopped = true;
-                foreach (var request in PendingRequests.Values)
-                    Retire(request.Key.Version.IsRemote ? Remote : Local, request);
-                PendingRequests.Clear();
-                Local.SignalWork();
-                Remote.SignalWork();
-                Local.SignalSpace();
-                Remote.SignalSpace();
+                Thumbnails.Stop();
+                Local.Stop();
+                Remote.Stop();
                 ClearPixelCache();
             }
             workers = _workers;

@@ -173,30 +173,29 @@ public sealed class LibraryWatcherService(MusicDatabaseService database, AppView
         logger.LogWarning(e.GetException(), "文件监视器丢失事件，安排重新扫描");
         QueueChange((FileSystemWatcher)sender, null);
     }
-    private void Changed(object sender, FileSystemEventArgs e)
-    {
-        var watcher = (FileSystemWatcher)sender;
-        string? oldPath = (e as RenamedEventArgs)?.OldFullPath;
-        if (watcher.NotifyFilter == NotifyFilters.DirectoryName)
-            QueueChange(watcher, e.FullPath, oldPath);
-        else
-        {
-            string? path = RelevantFile(e.FullPath);
-            oldPath = RelevantFile(oldPath);
-            if (path is not null || oldPath is not null) QueueChange(watcher, path ?? oldPath, oldPath);
-        }
-
-        static string? RelevantFile(string? path) =>
-            path is not null && (AddFolderService.IsCueFile(path) || LocalCoverSource.IsCandidate(path) ||
-                ToolUtils.IsMusicFile(Path.GetExtension(path)) && !AudioFileWriteGate.IsOwnWriteEvent(path))
-                ? path : null;
-    }
+    private void Changed(object sender, FileSystemEventArgs e) =>
+        QueueChange((FileSystemWatcher)sender, e.FullPath, (e as RenamedEventArgs)?.OldFullPath);
 
     private void QueueChange(FileSystemWatcher watcher, string? path, string? oldPath = null)
     {
         lock (_pendingLock)
         {
             if (_stopped || !state.IsFolderWatchEnabled || !_watchers.Contains(watcher)) return;
+            bool directoryChange = watcher.NotifyFilter == NotifyFilters.DirectoryName;
+            if (path is null || directoryChange)
+            {
+                // A lost event or renamed directory may affect several cached source paths.
+                LocalCoverSource.ClearCache();
+            }
+            else
+            {
+                InvalidateCoverPath(path);
+                InvalidateCoverPath(oldPath);
+                oldPath = RelevantFile(oldPath);
+                path = RelevantFile(path) ?? oldPath;
+                if (path is null) return;
+            }
+
             string root = watcher.Path;
             if (path is null)
                 _pending[root] = null;
@@ -205,7 +204,7 @@ public sealed class LibraryWatcherService(MusicDatabaseService database, AppView
                 if (!_pending.TryGetValue(root, out var paths))
                     _pending[root] = paths = new();
                 if (paths is null) return;
-                if (watcher.NotifyFilter == NotifyFilters.DirectoryName)
+                if (directoryChange)
                     paths.AddDirectory(path, oldPath);
                 else
                     paths.AddFile(path, oldPath);
@@ -213,6 +212,17 @@ public sealed class LibraryWatcherService(MusicDatabaseService database, AppView
             }
             _changes.Writer.TryWrite(true);
         }
+
+        static void InvalidateCoverPath(string? path)
+        {
+            if (path is not null && (LocalCoverSource.IsCandidate(path) || ToolUtils.IsMusicFile(Path.GetExtension(path))))
+                LocalCoverSource.InvalidatePath(path);
+        }
+
+        static string? RelevantFile(string? path) =>
+            path is not null && (AddFolderService.IsCueFile(path) || LocalCoverSource.IsCandidate(path) ||
+                ToolUtils.IsMusicFile(Path.GetExtension(path)) && !AudioFileWriteGate.IsOwnWriteEvent(path))
+                ? path : null;
     }
     private async Task RunAsync(CancellationToken token)
     {
