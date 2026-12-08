@@ -3,6 +3,7 @@ using System.Runtime.InteropServices.WindowsRuntime;
 using WinUIMusicPlayer.Helper;
 using WinUIMusicPlayer.Services.WebDav;
 using System;
+using System.Collections.Generic;
 using System.IO;
 using System.Threading;
 using System.Threading.Tasks;
@@ -30,6 +31,26 @@ internal static class ListeningReportImages
     {
         string path = ToolUtils.FindRawCachePath(hash);
         if (path.Length > 0 && !File.Exists(path)) path = ToolUtils.GetDisplayCoverCachePath(path);
+        if (await DecodeFileAsync(path, token).ConfigureAwait(false) is { } cover) return cover;
+
+        int configuredSize = CoverLoadQueue.NormalizeSize(CoverLoadQueue.CoverSize);
+        if (await DecodeThumbnailAsync(hash, configuredSize, token).ConfigureAwait(false) is { } preferred) return preferred;
+        var commonSizes = CoverLoadQueue.GetThumbnailFallbackSizes(configuredSize);
+        if (await DecodeAlternativesAsync(commonSizes).ConfigureAwait(false) is { } common) return common;
+        var historical = await CoverLoadQueue.GetOtherCachedThumbnailSizesAsync(hash, configuredSize, commonSizes, token)
+            .ConfigureAwait(false);
+        return await DecodeAlternativesAsync(historical).ConfigureAwait(false);
+
+        async Task<SoftwareBitmap?> DecodeAlternativesAsync(List<int> sizes)
+        {
+            foreach (int size in sizes)
+                if (await DecodeThumbnailAsync(hash, size, token).ConfigureAwait(false) is { } thumbnail) return thumbnail;
+            return null;
+        }
+    }
+
+    private static async Task<SoftwareBitmap?> DecodeFileAsync(string path, CancellationToken token)
+    {
         try
         {
             if (File.Exists(path))
@@ -51,10 +72,17 @@ internal static class ListeningReportImages
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException ||
             ((uint)ex.HResult & 0xffffff00u) == 0x88982f00u) { }
+        return null;
+    }
 
-        string thumbPath = CoverLoadQueue.GetThumbCachePath(hash, 150);
-        var pixels = await CoverThumbnail.TryReadAsync(thumbPath, (int)CoverSize, token).ConfigureAwait(false);
-        if (pixels is null) return null;
+    private static async Task<SoftwareBitmap?> DecodeThumbnailAsync(string hash, int size, CancellationToken token)
+    {
+        var (path, legacy) = CoverLoadQueue.GetThumbCachePaths(hash, size);
+        var pixels = await CoverThumbnail.TryReadAsync(path, (int)CoverSize, token).ConfigureAwait(false) ??
+            await CoverThumbnail.TryReadAsync(legacy, (int)CoverSize, token).ConfigureAwait(false);
+        if (pixels is null)
+            return size <= CoverSize ? null : await DecodeFileAsync(path, token).ConfigureAwait(false) ??
+                await DecodeFileAsync(legacy, token).ConfigureAwait(false);
         var bitmap = new SoftwareBitmap(BitmapPixelFormat.Bgra8, pixels.Width, pixels.Height, BitmapAlphaMode.Premultiplied);
         try
         {

@@ -196,13 +196,15 @@ public sealed partial class RemoteSyncSettingsControl : UserControl
 
         var issue = row.Issue;
         if (issue.Kind == "Create") AddAction("RemoteSyncChoosePlaylists", () => findPlaylist = true);
+        if (issue.Kind == "Delete" && !issue.CanRetry && ViewModel.CanManagePlaylists)
+            AddAction("RemoteSyncOtherPlaylists", () => findPlaylist = true);
         if (issue.CanKeepLocal) AddAction("RemoteSyncKeepLocal", () => resolution = RemoteIssueResolution.KeepLocal);
         if (issue.CanUseRemote) AddAction("RemoteSyncUseRemote", () => resolution = RemoteIssueResolution.UseRemote);
         if (issue.CanRetry) AddAction("RemoteSyncRetryIssue", () => resolution = RemoteIssueResolution.Retry);
 
         await ShowOwnedDialogAsync(session, dialog, root);
         if (!IsCurrent(session)) return;
-        if (findPlaylist) await ShowPlaylistsAsync(session, row);
+        if (findPlaylist) await ShowPlaylistsAsync(session, issue.Kind == "Delete" ? null : row);
         else if (resolution is { } choice) await ViewModel.ResolveIssueAsync(row, choice);
     }
 

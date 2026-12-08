@@ -6,6 +6,7 @@ using Microsoft.UI.Xaml.Media;
 using Microsoft.UI.Xaml.Media.Imaging;
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.IO;
 using System.Runtime.InteropServices.WindowsRuntime;
 using System.Threading;
@@ -29,6 +30,8 @@ internal static class CoverLoadQueue
     private const int PixelCacheBudget = 8 * 1024 * 1024;
     private const int MaxCachedCoverBytes = 512 * 1024;
     private const int MaxCachedCovers = 512;
+    private const int DefaultCoverSize = 150;
+    private static readonly int[] CommonThumbnailSizes = [100, DefaultCoverSize, 200, 300, 400];
     private static readonly ILogger _logger = App.GetLogger<LogCategory>();
     private sealed class LogCategory;
 
@@ -38,20 +41,26 @@ internal static class CoverLoadQueue
     private static readonly Lane Remote = new(LoadAndDecodeAsync);
     private static readonly Dictionary<PixelKey, LinkedListNode<CacheEntry>> PixelCache = [];
     private static readonly LinkedList<CacheEntry> Recency = [];
+    private static readonly ThumbnailSizeIndex HistoricalSizes = new();
     private static Task? _workers;
     private static bool _stopped;
     private static int _cachedBytes;
     private static long _cacheEpoch;
     private static string? _cacheRoot;
-    private static int _coverSize = 150;
+    private static int _coverSize = DefaultCoverSize;
+    private static int _previousCoverSize = DefaultCoverSize;
 
     public static int CoverSize
     {
         get => Volatile.Read(ref _coverSize);
         set
         {
-            if (Interlocked.Exchange(ref _coverSize, value) != value)
+            int previousSize = Interlocked.Exchange(ref _coverSize, value);
+            if (previousSize != value)
+            {
+                Volatile.Write(ref _previousCoverSize, previousSize);
                 CoverSizeChanged?.Invoke();
+            }
         }
     }
 
@@ -174,7 +183,7 @@ internal static class CoverLoadQueue
         }
     }
 
-    internal readonly record struct CoverArtwork(ImageSource? Source, Color EdgeColor, CoverRequest? Version);
+    internal readonly record struct CoverArtwork(ImageSource? Source, Color EdgeColor, CoverRequest? Version, bool IsFallback = false);
 
     public static async Task<ImageSource?> EnqueueAsync(Music music, CancellationToken token, bool prioritize = false)
     {
@@ -191,31 +200,64 @@ internal static class CoverLoadQueue
         CancellationToken token, int pixelSize, bool prioritize, bool readColor, bool foreground = false)
     {
         var priority = prioritize ? WorkPriority.Priority : foreground ? WorkPriority.Foreground : WorkPriority.Ordinary;
-        var decoded = await EnqueuePixelsAsync(version, NormalizeSize(pixelSize), priority, token).ConfigureAwait(false);
+        int size = NormalizeSize(pixelSize);
+        var decoded = await EnqueuePixelsAsync(version, size, priority, token).ConfigureAwait(false);
+        bool isFallback = false;
+        if (decoded?.Pixels is null && version.IsCurrent() && CanUseThumbnail(version))
+        {
+            // The requested resolution may be new for this display. An existing thumbnail remains
+            // useful when the current original is unavailable, including when the source is offline.
+            var commonSizes = GetThumbnailFallbackSizes(size);
+            var fallback = await ReadFallbackAsync(commonSizes).ConfigureAwait(false);
+            if (fallback is null && version.IsCurrent())
+            {
+                var historicalSizes = await GetOtherCachedThumbnailSizesAsync(version.ImageHash, size, commonSizes, token)
+                    .ConfigureAwait(false);
+                fallback = await ReadFallbackAsync(historicalSizes).ConfigureAwait(false);
+            }
+            if (fallback is not null)
+            {
+                decoded = fallback;
+                isFallback = true;
+            }
+
+            async Task<DecodedCover?> ReadFallbackAsync(IReadOnlyList<int> sizes)
+            {
+                for (int i = 0; i < sizes.Count; i++)
+                {
+                    var alternative = await EnqueuePixelsAsync(version, sizes[i], priority, token, thumbnailOnly: true)
+                        .ConfigureAwait(false);
+                    if (alternative is not null) return alternative;
+                }
+                return null;
+            }
+        }
         token.ThrowIfCancellationRequested();
         if (decoded is not { } result || !result.Version.IsCurrent()) return default;
         if (result.Pixels is not { } pixels) return new(null, default, result.Version);
 
         var color = readColor ? ReadEdgeColor(pixels) : default;
-        if (dispatcher.HasThreadAccess) return CreateArtwork(result.Version, pixels, color, token);
-        return await dispatcher.EnqueueAsync(() => CreateArtwork(result.Version, pixels, color, token),
+        if (dispatcher.HasThreadAccess) return CreateArtwork(result.Version, pixels, color, isFallback, token);
+        return await dispatcher.EnqueueAsync(() => CreateArtwork(result.Version, pixels, color, isFallback, token),
             prioritize ? DispatcherQueuePriority.High : DispatcherQueuePriority.Normal)
             .WaitAsync(token).ConfigureAwait(false);
     }
 
     // A bitmap belongs to the dispatcher and consumer that requested it. Its native backing
     // storage is independent of all other consumers and of the queue's managed pixel cache.
-    private static CoverArtwork CreateArtwork(CoverRequest version, CoverThumbnail.Pixels pixels, Color color, CancellationToken token)
+    private static CoverArtwork CreateArtwork(CoverRequest version, CoverThumbnail.Pixels pixels, Color color, bool isFallback,
+        CancellationToken token)
     {
         if (token.IsCancellationRequested || Volatile.Read(ref _stopped) || !version.IsCurrent()) return default;
         var bitmap = new WriteableBitmap(pixels.Width, pixels.Height);
         using (var stream = bitmap.PixelBuffer.AsStream())
             stream.Write(pixels.Bytes);
         bitmap.Invalidate();
-        return new(bitmap, color, version);
+        return new(bitmap, color, version, isFallback);
     }
 
-    private static async Task<DecodedCover?> EnqueuePixelsAsync(CoverRequest version, int size, WorkPriority priority, CancellationToken token)
+    private static async Task<DecodedCover?> EnqueuePixelsAsync(CoverRequest version, int size, WorkPriority priority, CancellationToken token,
+        bool thumbnailOnly = false)
     {
         var origin = version.IsRemote ? Remote : Local;
         bool probeCache = CanUseThumbnail(version);
@@ -233,6 +275,7 @@ internal static class CoverLoadQueue
                 RefreshCacheRoot();
                 var key = new RequestKey(version, size, _cacheEpoch);
                 if (probeCache && string.IsNullOrWhiteSpace(_cacheRoot)) probeCache = false;
+                if (thumbnailOnly && (!probeCache || PlaybackCoverCache.IsClearing)) return null;
                 if (probeCache && !PlaybackCoverCache.IsClearing &&
                     PixelCache.TryGetValue(new(version.ImageHash, size), out var cached) &&
                     version.IsKnownLocalCacheCurrent())
@@ -247,7 +290,7 @@ internal static class CoverLoadQueue
                 // completed before a later waiter resumes (for example, an empty result).
                 if (probeMiss?.OriginRequest is { } forwarded && forwarded.Key == key && !forwarded.Result.Task.IsCanceled)
                     request = forwarded;
-                else if (!origin.Pending.TryGetValue(key, out request) && probeCache)
+                else if ((thumbnailOnly || !origin.Pending.TryGetValue(key, out request)) && probeCache)
                 {
                     lane = Thumbnails;
                     lane.Pending.TryGetValue(key, out request);
@@ -308,7 +351,7 @@ internal static class CoverLoadQueue
                 waiter?.Release();
             }
 
-            if (decoded is not null || !probeCache) return decoded;
+            if (decoded is not null || !probeCache || thumbnailOnly) return decoded;
             probeMiss = request;
             probeCache = false;
         }
@@ -418,8 +461,8 @@ internal static class CoverLoadQueue
             ?? await ReadThumbnailFileAsync(GetLegacyThumbCachePath(request.CacheRoot, version.ImageHash, size),
                 request, cached, token).ConfigureAwait(false);
         token.ThrowIfCancellationRequested();
-        if (pixels is null || !version.IsCurrent()) return null;
-        if (CanPublish(version, request, token)) RememberPixels(key, pixels, request.Key.Epoch);
+        if (pixels is null || !CanPublish(version, request, token)) return null;
+        RememberPixels(key, pixels, request.Key.Epoch);
         return new(version, pixels);
     }
 
@@ -452,8 +495,9 @@ internal static class CoverLoadQueue
             {
                 await CoverThumbnail.WriteAsync(destination, pixels, (temporary, path) =>
                 {
-                    if (CanPublish(data.Version, request, token))
-                        PlaybackCoverCache.TryPublish(temporary, path, request.DiskGeneration);
+                    if (CanPublish(data.Version, request, token) &&
+                        PlaybackCoverCache.TryPublish(temporary, path, request.DiskGeneration))
+                        HistoricalSizes.Record(request.CacheRoot, request.DiskGeneration, data.Version.ImageHash, size);
                 }, token)
                     .ConfigureAwait(false);
             }
@@ -558,11 +602,16 @@ internal static class CoverLoadQueue
         if (root == _cacheRoot) return;
         _cacheRoot = root;
         ClearPixelCache();
+        HistoricalSizes.Invalidate(root);
     }
 
     internal static void ClearMemoryCache()
     {
-        lock (Gate) ClearPixelCache();
+        lock (Gate)
+        {
+            ClearPixelCache();
+            if (PlaybackCoverCache.IsClearing) HistoricalSizes.Invalidate();
+        }
     }
 
     private static void ClearPixelCache()
@@ -576,6 +625,40 @@ internal static class CoverLoadQueue
     internal static int NormalizeSize(int size) => size <= 0
         ? (int)CoverImageLimits.MaxOutputDimension
         : Math.Min(size, (int)CoverImageLimits.MaxOutputDimension);
+
+    internal static List<int> GetThumbnailFallbackSizes(int requestedSize)
+    {
+        // A cold fallback only probes the last preferences and common existing cache sizes.
+        // Matching a single cover never needs to enumerate the cache directory.
+        List<int> sizes = new(CommonThumbnailSizes.Length + 2);
+        Add(NormalizeSize(CoverSize));
+        Add(NormalizeSize(Volatile.Read(ref _previousCoverSize)));
+        foreach (int size in CommonThumbnailSizes) Add(size);
+        SortSizes(sizes, requestedSize);
+        return sizes;
+
+        void Add(int size)
+        {
+            if (size != requestedSize && !sizes.Contains(size)) sizes.Add(size);
+        }
+    }
+
+    internal static async Task<List<int>> GetOtherCachedThumbnailSizesAsync(string hash, int requestedSize,
+        List<int> alreadyTried, CancellationToken token)
+    {
+        var sizes = await HistoricalSizes.GetAsync(AppSettings.MusicCoverCache, hash, token).ConfigureAwait(false);
+        sizes.RemoveAll(size => size == requestedSize || alreadyTried.Contains(size));
+        SortSizes(sizes, requestedSize);
+        return sizes;
+    }
+
+    private static void SortSizes(List<int> sizes, int requestedSize)
+    {
+        // Prefer the smallest thumbnail that fits the request, then try smaller images by size.
+        sizes.Sort((left, right) => Rank(left).CompareTo(Rank(right)));
+        int Rank(int size) => size >= requestedSize ? size - requestedSize
+            : (int)CoverImageLimits.MaxOutputDimension + requestedSize - size;
+    }
 
     internal static int GetPhysicalSize(double width, double height, double scale, int preferredSize)
     {
@@ -591,6 +674,14 @@ internal static class CoverLoadQueue
         return !string.IsNullOrWhiteSpace(root) && WebDavCachePaths.IsCoverKey(imageHash)
             ? GetThumbCachePath(root, imageHash, NormalizeSize(coverSize))
             : "";
+    }
+
+    internal static (string Current, string Legacy) GetThumbCachePaths(string imageHash, int coverSize)
+    {
+        string root = AppSettings.MusicCoverCache;
+        if (string.IsNullOrWhiteSpace(root) || !WebDavCachePaths.IsCoverKey(imageHash)) return ("", "");
+        int size = NormalizeSize(coverSize);
+        return (GetThumbCachePath(root, imageHash, size), GetLegacyThumbCachePath(root, imageHash, size));
     }
 
     private static bool CanUseThumbnail(CoverRequest version) =>
@@ -609,9 +700,142 @@ internal static class CoverLoadQueue
     private static string GetLegacyThumbCachePath(string root, string imageHash, int size) =>
         Path.Combine(root, "Cache", FormattableString.Invariant($"{imageHash}_{size}.bmp"));
 
+    private sealed class ThumbnailSizeIndex
+    {
+        private const int MaxIndexedThumbnails = 32_768;
+        private static readonly EnumerationOptions ScanOptions = new()
+        {
+            AttributesToSkip = FileAttributes.ReparsePoint,
+            IgnoreInaccessible = true
+        };
+
+        private sealed class Inventory(string root, int generation)
+        {
+            internal readonly string Root = root;
+            internal readonly int Generation = generation;
+            internal readonly Dictionary<string, List<int>> Sizes = new(StringComparer.OrdinalIgnoreCase);
+            internal Task Work = Task.CompletedTask;
+            internal int Count;
+            internal volatile bool Retired;
+
+            internal void Record(string hash, int size)
+            {
+                if (Count >= MaxIndexedThumbnails) return;
+                if (!Sizes.TryGetValue(hash, out var sizes)) Sizes.Add(hash, sizes = new(1));
+                if (sizes.Contains(size)) return;
+                sizes.Add(size);
+                Count++;
+            }
+        }
+
+        private readonly Lock _gate = new();
+        private Inventory? _active;
+        private Task _lastScan = Task.CompletedTask;
+        private bool _stopped;
+
+        internal async Task<List<int>> GetAsync(string root, string hash, CancellationToken token)
+        {
+            if (string.IsNullOrWhiteSpace(root) || !WebDavCachePaths.IsCoverKey(hash)) return [];
+            Inventory inventory;
+            lock (_gate)
+            {
+                if (_stopped || PlaybackCoverCache.IsClearing) return [];
+                int generation = PlaybackCoverCache.Generation;
+                if (_active is not { } active || active.Generation != generation || active.Root != root)
+                {
+                    if (_active is { } previous) previous.Retired = true;
+                    active = new(root, generation);
+                    var previousScan = _lastScan;
+                    active.Work = _lastScan = Task.Run(async () =>
+                    {
+                        await previousScan.ConfigureAwait(false);
+                        if (!active.Retired) Inspect(active);
+                    });
+                    _active = active;
+                }
+                inventory = active;
+            }
+
+            await inventory.Work.WaitAsync(token).ConfigureAwait(false);
+            lock (_gate)
+                return !inventory.Retired && inventory.Generation == PlaybackCoverCache.Generation &&
+                    inventory.Sizes.TryGetValue(hash, out var sizes) ? new(sizes) : [];
+        }
+
+        private void Inspect(Inventory inventory)
+        {
+            try
+            {
+                var cache = new DirectoryInfo(Path.Combine(inventory.Root, "Cache"));
+                if (!OwnsDirectory(cache)) return;
+                InspectDirectory(cache, inventory);
+                var thumbnails = new DirectoryInfo(Path.Combine(cache.FullName, "Thumbnails"));
+                if (!inventory.Retired && OwnsDirectory(thumbnails)) InspectDirectory(thumbnails, inventory);
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException)
+            { _logger.LogDebug(ex, "无法建立旧缩略图尺寸索引"); }
+        }
+
+        private void InspectDirectory(DirectoryInfo directory, Inventory inventory)
+        {
+            foreach (var file in directory.EnumerateFiles("*.bmp", ScanOptions))
+            {
+                if (inventory.Retired) return;
+                string name = file.Name;
+                int separator = name.LastIndexOf('_');
+                if (separator is <= 0 or > 128 || !name.EndsWith(".bmp", StringComparison.OrdinalIgnoreCase)) continue;
+                var sizeText = name.AsSpan(separator + 1, name.Length - separator - ".bmp".Length - 1);
+                if (sizeText.Length is < 1 or > 4 || sizeText[0] == '0' ||
+                    !int.TryParse(sizeText, NumberStyles.None, CultureInfo.InvariantCulture, out int size) ||
+                    size > CoverImageLimits.MaxOutputDimension) continue;
+                string hash = name[..separator];
+                if (!WebDavCachePaths.IsCoverKey(hash)) continue;
+                lock (_gate)
+                {
+                    if (inventory.Retired || inventory.Count >= MaxIndexedThumbnails) return;
+                    inventory.Record(hash, size);
+                }
+            }
+        }
+
+        private static bool OwnsDirectory(DirectoryInfo directory) =>
+            directory.Exists && (directory.Attributes & FileAttributes.ReparsePoint) == 0;
+
+        internal void Record(string root, int generation, string hash, int size)
+        {
+            lock (_gate)
+                if (_active is { } inventory && inventory.Root == root && inventory.Generation == generation)
+                    inventory.Record(hash, size);
+        }
+
+        internal void Invalidate(string? currentRoot = null)
+        {
+            lock (_gate)
+            {
+                if (_active is { } inventory && inventory.Root != currentRoot) Retire(inventory);
+            }
+        }
+
+        internal Task Stop()
+        {
+            lock (_gate)
+            {
+                _stopped = true;
+                if (_active is { } inventory) Retire(inventory);
+                return _lastScan;
+            }
+        }
+
+        private void Retire(Inventory inventory)
+        {
+            inventory.Retired = true;
+            _active = null;
+        }
+    }
+
     public static async Task ShutdownAsync()
     {
-        Task? workers;
+        Task workers;
         lock (Gate)
         {
             if (!_stopped)
@@ -622,9 +846,8 @@ internal static class CoverLoadQueue
                 Remote.Stop();
                 ClearPixelCache();
             }
-            workers = _workers;
+            workers = Task.WhenAll(_workers ?? Task.CompletedTask, HistoricalSizes.Stop());
         }
-        if (workers is null) return;
         try { await workers.WaitAsync(TimeSpan.FromSeconds(3)).ConfigureAwait(false); }
         catch (TimeoutException) { _logger.LogWarning("封面加载队列超过退出等待时限"); }
     }

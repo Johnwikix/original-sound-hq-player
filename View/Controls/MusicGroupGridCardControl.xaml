@@ -25,7 +25,7 @@
                     </Grid>
                     <Image HorizontalAlignment="Center" VerticalAlignment="Center" Stretch="UniformToFill">
                         <interactivity:Interaction.Behaviors>
-                            <behaviors:AlbumCoverBehavior Music="{x:Bind Music, Mode=OneWay}" />
+                            <behaviors:AlbumCoverBehavior Music="{x:Bind GetCoverSource(Music, Music.ArtistTileSource), Mode=OneWay}" />
                         </interactivity:Interaction.Behaviors>
                     </Image>
                 </Grid>

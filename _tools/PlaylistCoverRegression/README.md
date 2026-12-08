@@ -6,12 +6,13 @@ Windows x64 的独立 WinUI 测试程序，不读取或修改用户音乐库、�
 
 1.2.5.0 的卡片通过 `PlayListCoverMusicConverter(Id)` 读取歌曲映射，绑定只监听不变的 ID。`47bc32a6` 为提前显示主界面而调整了启动顺序，卡片可能在映射加载前完成首次绑定，后续数据到达没有对应属性通知。
 
-测试链接生产 `PlayListPage.xaml`、`PlayList`、`PlaylistSummaryProjection`、`LibraryQueries`、`LibraryState` 和 `AlbumCoverBehavior`，使用真实 WinUI 绑定、Dispatcher、可视树与异步图片加载时序。`Adapters.cs` 替代无关的应用服务/导航，以内存图片替代文件读取；不覆盖完整应用的 SQLite 读写、启动协调器或用户现有图片文件。
+测试链接生产 `PlayListPage.xaml`、`PlayList`、`PlaylistSummaryProjection`、`LibraryQueries`、`LibraryState` 和 `AlbumCoverBehavior`，使用真实 WinUI 绑定、Dispatcher、可视树、可见性调度和 WIC 解码。测试图片来自隔离目录中的 PNG 文件，适配器替代实际音频文件的封面提取、应用服务和导航。详情使用生产 XAML，在独立宿主中发布封面来源。
 
 覆盖：
 
 - 卡片先显示，歌曲库与映射异步到达；ID 和已有歌曲数量不变时也刷新图片。
 - 空索引失效、失效歌曲映射、空歌单、新歌单。
+- 歌单详情固定页头在首屏显示封面，跟踪封面来源的更换与清空。
 - 歌曲数量不变的排序、音乐库删除、移除全部成员。
 - UI 线程属性通知；SQLite 映射忽略 `CoverMusic`，无需数据库迁移。
 

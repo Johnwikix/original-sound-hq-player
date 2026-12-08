@@ -23,6 +23,14 @@ public sealed partial class RemoteSyncService
         """;
     private const string VisibleRemoteSyncOperationSql = "o.AccountKey=?1 AND o.Kind<>'TrackChoice' AND (o.Kind<>'Delete' OR " +
         CurrentPlaylistDeleteSql + ")";
+    private const string PlaylistDeleteRetryAuthorizedSql = """
+        CASE WHEN o.Kind='Delete' THEN EXISTS(
+            SELECT 1 FROM RemoteSyncPlaylistBinding b JOIN WebDavSource s ON s.Id=b.DeleteSourceId
+            WHERE b.AccountKey=o.AccountKey AND b.LocalId=o.LocalId AND b.RemoteGuid=o.ItemKey
+              AND b.Detached=0 AND b.DeleteRequested=1 AND b.DeleteSourceId=?2 AND s.Enabled=1
+              AND b.DeleteSourceRevision=s.ConfigurationRevision AND b.DeleteSnapshot<>'' AND b.DeleteRemoteSnapshot<>''
+        ) ELSE 0 END
+        """;
     private readonly MusicDatabaseService _database;
     private readonly WebDavLibraryService _library;
     private readonly IRemoteSyncApi _api;
@@ -631,13 +639,16 @@ public sealed partial class RemoteSyncService
         var settings = (await GetWorkerAsync(sourceId, token).ConfigureAwait(false)).Settings;
         if (settings.AccountKey.Length == 0) return [];
         var rows = await Db.QueryAsync<RemoteSyncOperation>(
-            $"SELECT o.* FROM RemoteSyncOperation o WHERE {VisibleRemoteSyncOperationSql} AND o.Conflict=1 ORDER BY o.Id",
+            $"""
+            SELECT o.*, {PlaylistDeleteRetryAuthorizedSql} AS DeleteRetryAuthorized
+            FROM RemoteSyncOperation o WHERE {VisibleRemoteSyncOperationSql} AND o.Conflict=1 ORDER BY o.Id
+            """,
             RemoteSyncStore.Scope(settings), sourceId)
             .ConfigureAwait(false);
         return rows.Select(row => new RemoteSyncIssue(row.Id, row.Kind, row.Title,
             row.Kind is "Rename" or "Member" or "Create" or "Delete" or "Unavailable" or "Verification",
             row.Kind is "Rename" or "Member",
-            row.Kind is "Create" or "Delete" or "Favorite" or "Member",
+            row.Kind is "Create" or "Favorite" or "Member" || row.DeleteRetryAuthorized,
             row.Kind == "Favorite" ? row.LocalId : 0,
             row.Kind == "Favorite" ? 0 : row.LocalId,
             row.Kind is "Create" or "Delete" or "Unavailable" or "Verification" ? row.ItemKey : null)).ToArray();
@@ -647,11 +658,13 @@ public sealed partial class RemoteSyncService
         ChangeAccountStateAsync(sourceId, run => InTransactionAsync(run, db =>
         {
             var row = db.FindWithQuery<RemoteSyncOperation>(
-                $"SELECT o.* FROM RemoteSyncOperation o WHERE {VisibleRemoteSyncOperationSql} AND o.Id=?3 AND o.Conflict=1",
+                $"""
+                SELECT o.*, {PlaylistDeleteRetryAuthorizedSql} AS DeleteRetryAuthorized
+                FROM RemoteSyncOperation o WHERE {VisibleRemoteSyncOperationSql} AND o.Id=?3 AND o.Conflict=1
+                """,
                 run.Scope, sourceId, id);
             if (row is null) return;
-            if (row.Kind == "Delete" && resolution == RemoteIssueResolution.Retry &&
-                FindBinding(db, run.Scope, row.LocalId)?.DeleteSourceId != sourceId)
+            if (row.Kind == "Delete" && resolution == RemoteIssueResolution.Retry && !row.DeleteRetryAuthorized)
                 throw new RemoteSyncException(RemoteSyncFailure.Forbidden);
             if (resolution == RemoteIssueResolution.KeepLocal && row.Kind is "Unavailable" or "Create" or "Delete" or "Verification")
             {

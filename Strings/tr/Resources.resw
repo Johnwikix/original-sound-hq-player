@@ -3617,4 +3617,7 @@ Sunucu: {1}</value>
   <data name="RemoteSyncManualNoChanges" xml:space="preserve"><value>Eşitlenecek değişiklik yok.</value></data>
   <data name="RemoteSyncManualPartial" xml:space="preserve"><value>Bazı değişiklikler bekliyor veya onay gerektiriyor.</value></data>
   <data name="RemoteSyncManualCancelled" xml:space="preserve"><value>Eşitleme iptal edildi.</value></data>
+  <data name="RemoteSyncIssueDeleteApproval" xml:space="preserve">
+    <value>Bu silme işlemini yeniden onaylayın. Yerel çalma listesini tutabilir veya çalma listelerini yönetme ekranında her iki kopyanın silinmesini yeniden onaylayabilirsiniz.</value>
+  </data>
 </root>

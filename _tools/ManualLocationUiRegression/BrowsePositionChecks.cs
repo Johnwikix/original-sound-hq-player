@@ -16,10 +16,19 @@ internal sealed partial class TestWindow
 
     private void PrepareGroupSources()
     {
+#if LIBRARY_COVER_CHECK
+        foreach (var song in _tiles) song.Author += " & Guest";
+#endif
         var groups = _tiles.Select((song, index) => (song, index))
             .GroupBy(x => x.index / 8).Select(g => new MusicGroup("G" + g.Key.ToString("D3"), g.Select(x => x.song))).ToArray();
         _app.AlbumPageSource.Source = groups;
+#if LIBRARY_COVER_CHECK
+        _app.ArtistPageSource.Source = groups.Select(group => new MusicGroup(group.Key,
+            group.Select(song => WinUIMusicPlayer.Utils.ArtistHelper.CreateArtistTile(song,
+                WinUIMusicPlayer.Utils.ArtistHelper.GetArtistNames(song.Author)[0])))).ToArray();
+#else
         _app.ArtistPageSource.Source = groups;
+#endif
         _app.FolderPageSource.Source = groups;
     }
 

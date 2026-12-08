@@ -621,6 +621,9 @@ static async Task DeleteAuthorizationChecksAsync(string directory, Func<SQLiteAs
         Check(next.GetStatus(1) is { Pending: 0, Conflicts: 4 } && ownerIssues.Count == 4 &&
             next.GetStatus(2) is { Pending: 0, Conflicts: 1 } && aliasIssues.Single().LocalPlaylistId == legacy.Id,
             "badges include the same delete conflicts as the source-specific issue enumeration");
+        Check(aliasIssues.Single() is { CanRetry: false, CanKeepLocal: true } &&
+            ownerIssues.Single(issue => issue.LocalPlaylistId == racedLocal.Id).CanRetry,
+            "legacy deletion offers recovery without advertising a retry that has no authorization");
 
         var ownerIssue = ownerIssues.Single(issue => issue.LocalPlaylistId == racedLocal.Id);
         await next.ResolveIssueAsync(1, ownerIssue.Id, RemoteIssueResolution.Retry);
@@ -631,6 +634,18 @@ static async Task DeleteAuthorizationChecksAsync(string directory, Func<SQLiteAs
             next.GetStatus(2) is { Pending: 0, Conflicts: 1 } &&
             (await next.GetIssuesAsync(2)).Single().LocalPlaylistId == legacy.Id && api.DeleteCalls == 1,
             "retry and a stale issue ID leave the other source's pending badge, issue list and write permissions unchanged");
+        var legacyIssue = aliasIssues.Single();
+        try
+        {
+            await next.ResolveIssueAsync(2, legacyIssue.Id, RemoteIssueResolution.Retry);
+            throw new InvalidOperationException("a legacy retry must still be rejected at execution");
+        }
+        catch (RemoteSyncException error) when (error.Failure == RemoteSyncFailure.Forbidden) { }
+        await next.ResolveIssueAsync(2, legacyIssue.Id, RemoteIssueResolution.KeepLocal);
+        await next.PushNowAsync(2);
+        Check(await reopened.FindAsync<PlayList>(legacy.Id) is not null && api.Playlists.ContainsKey(legacy.Name) &&
+            !(await next.GetIssuesAsync(2)).Any(issue => issue.LocalPlaylistId == legacy.Id) && api.DeleteCalls == 1,
+            "keeping the local legacy playlist clears its deletion request and preserves both copies");
         Console.WriteLine("PASS delete authorization: account aliases, restart, mode change, local and remote snapshot races, and source-scoped status");
     }
     finally

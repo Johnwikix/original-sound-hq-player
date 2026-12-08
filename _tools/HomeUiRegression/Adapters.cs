@@ -18,7 +18,7 @@ namespace WinUIMusicPlayer
     public static class App
     {
         public static IServiceProvider Services { get; set; } = null!;
-        public static Window MainWindow { get; set; } = null!;
+        public static CoverFixtureMainWindow MainWindow { get; set; } = null!;
         public static ILogger<T> GetLogger<T>() => FixtureLogger<T>.Instance;
     }
 }

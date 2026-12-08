@@ -3617,4 +3617,7 @@ SHA-256: {5}
   <data name="RemoteSyncManualNoChanges" xml:space="preserve"><value>Нет изменений для синхронизации.</value></data>
   <data name="RemoteSyncManualPartial" xml:space="preserve"><value>Некоторые изменения ожидают выполнения или подтверждения.</value></data>
   <data name="RemoteSyncManualCancelled" xml:space="preserve"><value>Синхронизация отменена.</value></data>
+  <data name="RemoteSyncIssueDeleteApproval" xml:space="preserve">
+    <value>Это удаление нужно подтвердить повторно. Вы можете оставить локальный плейлист или подтвердить удаление обеих копий в разделе управления плейлистами.</value>
+  </data>
 </root>

@@ -5,6 +5,7 @@ using Microsoft.UI.Dispatching;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Media;
+using Microsoft.UI.Xaml.Media.Imaging;
 using Microsoft.Xaml.Interactivity;
 using SQLite;
 using System.Globalization;
@@ -97,6 +98,12 @@ public sealed partial class App : Application
             if (Environment.GetEnvironmentVariable("COVER_QUEUE_FOCUS") == "1")
             {
                 await CheckQueueLifecycleAsync(frame);
+                File.WriteAllLines(_result, _checks);
+                return;
+            }
+            if (Environment.GetEnvironmentVariable("STATS_RANKING_FOCUS") == "1")
+            {
+                await CheckRankingTemplatesAsync(frame, db, app, stats, cover);
                 File.WriteAllLines(_result, _checks);
                 return;
             }
@@ -489,6 +496,60 @@ public sealed partial class App : Application
     {
         if (!condition) throw new InvalidOperationException(message);
         _checks.Add("PASS: " + message);
+    }
+
+    private async Task CheckRankingTemplatesAsync(Frame frame, SQLiteAsyncConnection db, AppViewModel app,
+        StatsViewModel stats, string cover)
+    {
+        var songs = Enumerable.Range(100, 6).Select(id => new Music
+        {
+            Id = id, SongId = id, Title = $"Ranking song {id}", Author = $"Ranking artist {id}",
+            Album = $"Ranking album {id}", Path = cover, ImageHash = $"ranking-{id}"
+        }).ToArray();
+        var now = DateTime.UtcNow;
+        foreach (var music in songs)
+        {
+            await db.InsertAsync(new PlaybackHistory
+            {
+                MusicId = music.Id, SongIdAtPlay = music.SongId, Title = music.Title, Author = music.Author,
+                Album = music.Album, StartedAt = now.AddMinutes(-5), EndedAt = now,
+                TotalDurationMs = 180000, DurationPlayedMs = 150000
+            });
+        }
+        app.Publish(songs);
+        frame.Navigate(typeof(StatsPage));
+        var page = (StatsPage)frame.Content;
+        var scroll = (ScrollViewer)page.FindName("StatsScroll");
+        await Until(() => !stats.IsLoading && stats.TopSongsSecond.Count == 1, "six tracks fill both song rankings");
+
+        await ShowRankingAsync(stats.TopArtists, "artist ranking");
+        await ShowRankingAsync(stats.TopAlbums, "album ranking");
+        await ShowRankingAsync(stats.TopSongsFirst, "song ranking (1–5)");
+        await ShowRankingAsync(stats.TopSongsSecond, "song ranking (6–10)");
+
+        async Task ShowRankingAsync(object itemsSource, string name)
+        {
+            var list = FindRanking(page, itemsSource);
+            Check(list is not null, $"{name} uses its compiled ItemsSource");
+            await Until(() => Images(list!).Count > 0, $"{name} realizes its native template");
+            var image = Images(list!)[0];
+            var artwork = (FrameworkElement)VisualTreeHelper.GetParent(image);
+            var binding = Interaction.GetBehaviors(image).OfType<AlbumCoverBehavior>().Single();
+            Check(songs.Contains(binding.Music), $"{name} resolves a fixture song through its cover binding");
+            double offset = artwork.TransformToVisual(scroll).TransformPoint(new(0, 0)).Y + scroll.VerticalOffset;
+            scroll.ChangeView(null, Math.Max(0, offset - 80), null, true);
+            await Until(() => image is { ActualWidth: > 0, ActualHeight: > 0, Source: WriteableBitmap { PixelWidth: 2, PixelHeight: 2 } },
+                $"{name} displays decoded artwork on entering the viewport");
+            Check(image.Source is WriteableBitmap, $"{name} displays decoded artwork on entering the viewport");
+        }
+    }
+
+    private static ItemsControl? FindRanking(DependencyObject node, object itemsSource)
+    {
+        if (node is ItemsControl list && ReferenceEquals(list.ItemsSource, itemsSource)) return list;
+        for (int i = 0; i < VisualTreeHelper.GetChildrenCount(node); i++)
+            if (FindRanking(VisualTreeHelper.GetChild(node, i), itemsSource) is { } child) return child;
+        return null;
     }
 
     private static async Task RevealStatsArtworkAsync(StatsPage page)

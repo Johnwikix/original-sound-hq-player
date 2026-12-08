@@ -1,16 +1,23 @@
 #if LIBRARY_COVER_CHECK
 using System.Diagnostics;
 using System.Runtime.InteropServices;
+using System.Runtime.InteropServices.WindowsRuntime;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.UI.Windowing;
 using Windows.Graphics;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Data;
+using Microsoft.UI.Xaml.Media;
 using Microsoft.UI.Xaml.Media.Imaging;
 using Microsoft.Xaml.Interactivity;
+using Windows.Foundation;
 using WinUIMusicPlayer.Behaviors;
+using WinUIMusicPlayer.Model;
 using WinUIMusicPlayer.Utils;
 using WinUIMusicPlayer.View;
 using WinUIMusicPlayer.View.Controls;
+using WinUIMusicPlayer.ViewModel;
 
 internal sealed partial class TestWindow
 {
@@ -24,13 +31,16 @@ internal sealed partial class TestWindow
             await Wait(() => (int)Math.Round(_root.XamlRoot.RasterizationScale * 100) == scale);
             Check(true, $"fixture is running on a display at {scale}% scale");
         }
+        double windowScale = _root.XamlRoot.RasterizationScale;
+        AppWindow.ResizeClient(new((int)Math.Ceiling(860 * windowScale), (int)Math.Ceiling(850 * windowScale)));
         _app.SelectedPlaybackMusic = _all[1];
         var songList = Songs(ActiveTab!);
         await VerifyFirstCoverRows(songList, "initial songs");
         await CheckExplicitCoverBehaviorRemoval(songList);
+        await CheckNestedFolderRows();
 
-        await VerifyFirstCoverTile(await SelectCoverTab<AlbumPage>("album"), "AlbumGridView", "albums");
-        await VerifyFirstCoverTile(await SelectCoverTab<ArtistPage>("artist"), "ArtistsGridView", "artists");
+        await CheckGroupCoverGrid<AlbumPage>("album", "AlbumGridView", _app.AlbumPageSource);
+        await CheckGroupCoverGrid<ArtistPage>("artist", "ArtistsGridView", _app.ArtistPageSource);
         var favoritesPage = await SelectCoverTab<FavouritePlayListPage>("favourite");
         var list = Songs(favoritesPage);
         var port = Find<ScrollContentPresenter>(list);
@@ -111,6 +121,108 @@ internal sealed partial class TestWindow
         }
 
         await CheckCoverWindowClose(favoritesPage, list);
+    }
+
+    private async Task CheckNestedFolderRows()
+    {
+        var vm = WinUIMusicPlayer.App.Services.GetRequiredService<FolderViewModel>();
+        var folder = new FolderBrowserNode(new(0, @"C:\fixture\folder", "Cover files"), null);
+        var other = new FolderBrowserNode(new(0, @"C:\fixture\other", "Other files"), null);
+        var folderSongs = Enumerable.Range(0, 10).Select(i => new Music
+        {
+            Id = 4000 + i,
+            Title = "Duplicate title",
+            Path = System.IO.Path.Combine(folder.Path, $"file{i}.flac"),
+            FolderPath = folder.Path,
+            CoverSourceStamp = i == 7 ? "fixture:no-cover" : ""
+        }).ToArray();
+        vm.Projection.Add(folder, folderSongs);
+        vm.Projection.Add(other, [new Music { Id = 4200, Title = folderSongs[0].Title, FolderPath = other.Path }]);
+        vm.VisibleNodes.Add(folder);
+        vm.VisibleNodes.Add(other);
+        _shell.ShellFrame.CacheSize = 4;
+        _shell.NavigateToFoldersPage();
+        var folderPage = (FolderBrowsePage)_shell.ShellFrame.Content;
+        var tree = (ListView)folderPage.FindName("FolderTree");
+        var detail = (MusicGroupDetailControl)folderPage.FindName("DetailView");
+        var list = (ListView)detail.FindName("MusicListView");
+        var outer = (ScrollViewer)detail.FindName("SongColumnsViewport");
+        await Wait(() => tree.ContainerFromIndex(1) is ListViewItem { IsLoaded: true });
+        tree.SelectedIndex = 0;
+        await Wait(() => list.Items.Count == folderSongs.Length && list.IsLoaded && detail.Visibility == Visibility.Visible);
+        var inner = Find<ScrollViewer>(list);
+        var port = Find<ScrollContentPresenter>(outer);
+        Check(!ReferenceEquals(inner, outer) && list.ItemsPanelRoot is ItemsStackPanel &&
+            outer.ScrollableWidth > 0, "folder detail uses a horizontal clip around the virtualized vertical list in the right pane");
+        await VerifyFolderRows("initial folder rows");
+        Check(inner.VerticalOffset == 0 && inner.ScrollableHeight == 0,
+            "all ten folder rows fit without a vertical scroll");
+
+        var firstFrame = CoverFrame(list, 0)!;
+        double hideCoversBy = firstFrame.TransformToVisual(port).TransformPoint(default).X + firstFrame.ActualWidth + 4;
+        Check(outer.ChangeView(hideCoversBy, null, null, true), "the folder pane can scroll its art outside the horizontal clip");
+        await Wait(() => Math.Abs(outer.HorizontalOffset - hideCoversBy) < 1 &&
+            Enumerable.Range(0, folderSongs.Length).All(i => CoverImage(list, i) is { Source: null }));
+        Check(outer.ChangeView(0, null, null, true) && inner.VerticalOffset == 0,
+            "scrolling the folder columns back leaves the vertical list stationary");
+        await VerifyFolderRows("folder rows after horizontal scrolling back");
+
+        tree.SelectedIndex = 1;
+        await Wait(() => list.Items.Count == 1 && ((Music)list.Items[0]).Id == 4200);
+        tree.SelectedIndex = 0;
+        await Wait(() => list.Items.Count == folderSongs.Length);
+        await VerifyFolderRows("folder rows after changing nodes");
+
+        for (int round = 1; round <= 3; round++)
+        {
+            await ReturnToLibraryFromFolder();
+            _shell.NavigateToFoldersPage();
+            await Wait(() => folderPage.IsLoaded && list.Items.Count == folderSongs.Length);
+            Check(ReferenceEquals(folderPage, _shell.ShellFrame.Content) && ReferenceEquals(tree.SelectedItem, folder),
+                "cached folder navigation restores the prior tree selection");
+            await VerifyFolderRows($"cached folder rows at the restored node, visit {round}");
+        }
+        await ReturnToLibraryFromFolder();
+
+        async Task ReturnToLibraryFromFolder()
+        {
+            _shell.NavigateToMusicBrowsePage();
+            await Wait(() => _shell.CurrentLibraryPage is { IsLoaded: true } && !folderPage.IsLoaded);
+        }
+
+        async Task VerifyFolderRows(string stage)
+        {
+            int[] missing = [];
+            try
+            {
+                await Wait(() =>
+                {
+                    missing = Enumerable.Range(0, folderSongs.Length).Where(i => !IsExpectedCover(i)).ToArray();
+                    return missing.Length == 0;
+                });
+            }
+            catch (TimeoutException)
+            {
+                var descriptions = missing.Select(index => CoverImage(list, index) is { } image
+                    ? $"{index}: {image.Source?.GetType().Name ?? "no source"}, opacity {image.Opacity}"
+                    : $"{index}: missing Image");
+                throw new InvalidOperationException($"{stage} missing or incorrect covers at rows {string.Join(", ", descriptions)}");
+            }
+            Check(true, $"{stage} show the nine correct distinct file covers and leave one genuine empty cover");
+
+            bool IsExpectedCover(int index)
+            {
+                if (CoverFrame(list, index) is not { IsLoaded: true } frame || TryFind<Image>(frame) is not { IsLoaded: true } image)
+                    return false;
+                Point location = frame.TransformToVisual(port).TransformPoint(default);
+                if (location.X < 0 || location.Y < 0 || location.X + frame.ActualWidth > port.ActualWidth ||
+                    location.Y + frame.ActualHeight > port.ActualHeight) return false;
+                if (index == 7) return image.Source is null;
+                if (image is not { Source: WriteableBitmap art, Visibility: Visibility.Visible, Opacity: >= 0.99 }) return false;
+                using var pixels = art.PixelBuffer.AsStream();
+                return pixels.ReadByte() == folderSongs[index].Id % 251;
+            }
+        }
     }
 
     private void MoveCoverFixtureToDisplay(nint hwnd, int wantedScale)
@@ -211,15 +323,140 @@ internal sealed partial class TestWindow
         return (T)ActiveTab!;
     }
 
-    private async Task VerifyFirstCoverTile(Page page, string gridName, string stage)
+    private async Task CheckGroupCoverGrid<T>(string tag, string gridName, CollectionViewSource source) where T : Page
     {
-        var grid = (GridView)page.FindName(gridName);
-        var stopwatch = Stopwatch.StartNew();
-        await Wait(() => grid.ContainerFromIndex(0) is GridViewItem item &&
-            TryFind<MusicGroupGridCardControl>(item) is { } card && TryFind<Image>(card)?.Source is WriteableBitmap);
-        Check(true, $"{stage} loads the first grid cover without scrolling");
-        _measurements.Add(new { Stage = stage, CoverMs = stopwatch.Elapsed.TotalMilliseconds, Scale = grid.XamlRoot.RasterizationScale });
+        var groups = source.Source;
+        source.Source = null;
+        var page = await SelectCoverTab<T>(tag);
+        var zoom = (SemanticZoom)page.FindName("BrowseZoom");
+        var grid = (GridView)zoom.ZoomedInView;
+        Check(grid.Name == gridName && zoom.IsZoomedInViewActive && grid.IsActiveView && grid.Items.Count == 0,
+            $"the actual {tag} GridView is active before its grouped items are published");
+
+        source.Source = groups;
+        await VerifyCoverTiles(grid, $"{tag} initial grid");
+        var scroll = Find<ScrollViewer>(grid);
+        Check(scroll.VerticalOffset == 0, $"{tag} first screen covers loaded without scrolling");
+
+        await SelectCoverTab<SongListPage>("song");
+        Check(ReferenceEquals(page, await SelectCoverTab<T>(tag)), $"{tag} reuses its cached grid page");
+        await VerifyCoverTiles(grid, $"{tag} cached grid at zero offset");
+        Check(scroll.VerticalOffset == 0, $"{tag} tab switch preserves the initial scroll position");
+
+        var first = CoverTile(grid, 0)!.Value;
+        var representative = first.Card.Music!;
+        var realSong = representative.ArtistTileSource ?? representative;
+        string hash = "cover-revision-" + tag;
+        int revisionEvent = CoverLoadQueue.Events.Count;
+        realSong.ImageHash = hash;
+        await Wait(() => CoverLoadQueue.Events.Skip(revisionEvent).Any(e => e.Id == realSong.Id &&
+            e.Hash == hash && e.Action == "complete"));
+        Check(true, $"{tag} observes a cover revision on the actual representative song");
+
+        zoom.IsZoomedInViewActive = false;
+        await Wait(() => ((GridView)zoom.ZoomedOutView).IsActiveView);
+        zoom.IsZoomedInViewActive = true;
+        await Wait(() => grid.IsActiveView);
+        await VerifyCoverTiles(grid, $"{tag} after returning from its letter index");
+
+        Check(scroll.ChangeView(null, 1610, null, true), $"{tag} grid can scroll beyond its first screen");
+        await Wait(() => Math.Abs(scroll.VerticalOffset - 1610) < 1);
+        int firstVisible = await VerifyCoverTiles(grid, $"{tag} distant grid");
+        Check(firstVisible >= 16, $"{tag} validates recycled grid containers");
+        await SelectCoverTab<SongListPage>("song");
+        await Wait(() => !page.IsLoaded);
+        Check(ReferenceEquals(page, await SelectCoverTab<T>(tag)), $"{tag} detaches and reattaches the same scrolled page");
+        await VerifyCoverTiles(grid, $"{tag} cached grid at a nonzero offset");
+        Check(Math.Abs(scroll.VerticalOffset - 1610) < 1, $"{tag} cached grid preserves its scrolling position");
+
+        var detail = (MusicGroupDetailControl)page.FindName("DetailView");
+        var image = (Image)detail.FindName("DetailCoverImage");
+        detail.ViewModel.CoverSource = realSong;
+        switch (page)
+        {
+            case AlbumPage album:
+                _app.CurrentAlbumObj = representative;
+                album.EnterDetailFromCrossLink();
+                break;
+            case ArtistPage artist:
+                _app.CurrentArtistObj = representative;
+                artist.EnterDetailFromCrossLink();
+                break;
+        }
+        await Wait(() => detail.Opacity == 1 && MatchesCover(image, realSong.Id));
+        Check(true, $"{tag} detail displays the representative artwork in its fixed header on entry");
+
+        var next = CoverTile(grid, firstVisible)!.Value.Card.Music!;
+        var nextSong = next.ArtistTileSource ?? next;
+        detail.ViewModel.CoverSource = nextSong;
+        await Wait(() => MatchesCover(image, nextSong.Id));
+        Check(true, $"{tag} detail updates its header when its representative changes");
+        detail.ViewModel.CoverSource = null;
+        await Wait(() => image.Source is null);
+        if (page is AlbumPage albumPage) albumPage.CollapseDetail();
+        if (page is ArtistPage artistPage) artistPage.CollapseDetail();
+
+        static bool MatchesCover(Image image, int musicId)
+        {
+            if (image.Source is not WriteableBitmap bitmap) return false;
+            using var pixels = bitmap.PixelBuffer.AsStream();
+            return pixels.ReadByte() == musicId % 251;
+        }
     }
+
+    private async Task<int> VerifyCoverTiles(GridView grid, string stage)
+    {
+        var elapsed = Stopwatch.StartNew();
+        await Wait(() => grid.ItemsPanelRoot is ItemsWrapGrid { FirstVisibleIndex: >= 0 });
+        var panel = (ItemsWrapGrid)grid.ItemsPanelRoot;
+        var port = Find<ScrollContentPresenter>(grid);
+        var positions = new List<Point>();
+        var missing = new List<int>();
+        try
+        {
+            await Wait(() =>
+            {
+                positions.Clear();
+                missing.Clear();
+                for (int index = panel.FirstVisibleIndex; index >= 0 && index <= panel.LastVisibleIndex; index++)
+                {
+                    if (CoverTile(grid, index) is not { } tile || tile.Frame.ActualWidth == 0)
+                    {
+                        missing.Add(index);
+                        continue;
+                    }
+                    var bounds = tile.Frame.TransformToVisual(port)
+                        .TransformBounds(new Rect(0, 0, tile.Frame.ActualWidth, tile.Frame.ActualHeight));
+                    if (bounds.Right <= 0 || bounds.Bottom <= 0 || bounds.X >= port.ActualWidth || bounds.Y >= port.ActualHeight) continue;
+                    positions.Add(new(bounds.X, bounds.Y));
+                    if (tile.Image.Source is not WriteableBitmap bitmap || tile.Card.Music is not { } music ||
+                        bitmap.PixelWidth != (int)Math.Ceiling(158 * grid.XamlRoot.RasterizationScale))
+                    {
+                        missing.Add(index);
+                        continue;
+                    }
+                    using var pixels = bitmap.PixelBuffer.AsStream();
+                    if (pixels.ReadByte() != music.Id % 251) missing.Add(index);
+                }
+                return missing.Count == 0 && positions.Select(point => point.X).Distinct().Count() >= 2 &&
+                    positions.Select(point => point.Y).Distinct().Count() >= 2;
+            });
+        }
+        catch (TimeoutException)
+        {
+            throw new InvalidOperationException($"{stage} shows {positions.Count} cover frames but is missing indexes {string.Join(", ", missing)}");
+        }
+
+        Check(positions.Select(point => point.X).Distinct().Count() >= 2 && positions.Select(point => point.Y).Distinct().Count() >= 2,
+            $"{stage} loads the correct cover for all {positions.Count} visible cards across rows and columns");
+        _measurements.Add(new { Stage = stage, CoverMs = elapsed.Elapsed.TotalMilliseconds, Scale = grid.XamlRoot.RasterizationScale });
+        return panel.FirstVisibleIndex;
+    }
+
+    private static (MusicGroupGridCardControl Card, FrameworkElement Frame, Image Image)? CoverTile(GridView grid, int index) =>
+        grid.ContainerFromIndex(index) is GridViewItem { IsLoaded: true } item &&
+        TryFind<MusicGroupGridCardControl>(item) is { } card && TryFind<Image>(card) is { } image &&
+        VisualTreeHelper.GetParent(image) is FrameworkElement frame ? (card, frame, image) : null;
 
     private Task VerifyFirstCoverRows(ListView list, string stage) => VerifyCoverRows(list, [0, 1, 2], stage);
 

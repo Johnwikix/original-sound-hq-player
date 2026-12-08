@@ -292,6 +292,11 @@ internal static class RemoteSyncChecks
                     INSERT INTO RemoteSyncPlaylistBinding(AccountKey,LocalId,RemoteGuid,DeleteRequested,DeleteSnapshot)
                     VALUES(?1,51,'legacy-target',1,'preserved-local-snapshot')
                     """, Scope);
+                previous.Insert(new WebDavSource { Id = 1, Kind = RemoteSourceKind.FeiNiu });
+                previous.Execute("""
+                    INSERT INTO RemoteSyncSource(SourceId,AccountKey,FavoritesEnabled,PlaylistsEnabled,PlaybackEnabled,SyncMode,Revision)
+                    VALUES(1,?,1,1,1,1,9)
+                    """, Account);
                 previous.Execute("PRAGMA main.user_version=21");
             }
             string? backup = null;
@@ -311,8 +316,9 @@ internal static class RemoteSyncChecks
             using (var old = new SQLiteConnection(backup!, SQLiteOpenFlags.ReadOnly))
                 Program.Check(old.ExecuteScalar<int>("PRAGMA main.user_version") == 21 &&
                     old.GetTableInfo("RemoteSyncPlaylistBinding").All(column => column.Name != "DeleteSourceId") &&
+                    old.ExecuteScalar<int>("SELECT SyncMode FROM RemoteSyncSource WHERE SourceId=1") == 1 &&
                     old.ExecuteScalar<string>("SELECT RemoteGuid FROM RemoteSyncPlaylistBinding WHERE LocalId=51") == "legacy-target",
-                    "the independent v21 backup retains the original queued delete");
+                    "the independent v21 backup retains the original queued delete and sync mode");
             database = await LibraryDatabaseMigration.OpenAsync(null, directory.FullName,
                 path => Program.Check(path == backup, "v22 retry reused the original backup"),
                 (db, version) => RemoteSyncStore.InitializeAsync(db, version));
@@ -326,7 +332,10 @@ internal static class RemoteSyncChecks
             database = await LibraryDatabaseMigration.OpenAsync(null, directory.FullName,
                 _ => throw new CheckException("v22 same-generation reopen created another backup"),
                 (db, version) => RemoteSyncStore.InitializeAsync(db, version));
-            Console.WriteLine("PASS v21 -> v22: legacy delete safety, independent backup, interrupted retry and same-generation reopen");
+            Program.Check(await RemoteSyncStore.ReadSettingsAsync(database, 1) is
+                { SyncMode: RemoteSyncMode.Bidirectional, FavoritesEnabled: true, PlaylistsEnabled: true, PlaybackEnabled: true, Revision: 9 },
+                "upgrading from v21 and reopening v22 preserve the selected mode and feature settings");
+            Console.WriteLine("PASS v21 -> v22: legacy delete safety, existing sync mode, independent backup, interrupted retry and same-generation reopen");
         }
         finally
         {

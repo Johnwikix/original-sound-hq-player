@@ -62,6 +62,7 @@ public sealed partial class App
             await CheckQueueCacheDuringStalledReadsAsync(png);
             await CheckQueueForegroundAsync(png);
             await CheckLegacyThumbnailAsync();
+            await CheckArbitraryLegacyThumbnailAsync();
             await CheckTransientQueueFailureAsync(png);
             await CheckVisibleCoversAsync(frame, new ListView(), png, otherPng);
             await CheckVisibleCoversAsync(frame, new GridView(), png, otherPng);

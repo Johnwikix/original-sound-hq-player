@@ -3616,4 +3616,7 @@ SHA-256：{5}
   <data name="RemoteSyncManualNoChanges" xml:space="preserve"><value>没有需要同步的改动。</value></data>
   <data name="RemoteSyncManualPartial" xml:space="preserve"><value>部分改动仍待同步或需要确认。</value></data>
   <data name="RemoteSyncManualCancelled" xml:space="preserve"><value>已取消同步。</value></data>
+  <data name="RemoteSyncIssueDeleteApproval" xml:space="preserve">
+    <value>此删除请求需要重新确认。你可以保留本地歌单，或在“管理歌单”中重新确认删除两端歌单。</value>
+  </data>
 </root>

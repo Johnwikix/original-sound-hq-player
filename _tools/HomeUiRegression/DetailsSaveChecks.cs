@@ -4,16 +4,57 @@ using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Automation.Peers;
 using Microsoft.UI.Xaml.Automation.Provider;
 using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Media.Imaging;
 using WinUIMusicPlayer;
 using WinUIMusicPlayer.Helper;
 using WinUIMusicPlayer.Model;
 using WinUIMusicPlayer.Services;
 using WinUIMusicPlayer.View;
 using WinUIMusicPlayer.View.Controls;
+using WinUIMusicPlayer.View.SubView;
 using WinUIMusicPlayer.ViewModel;
 
 internal sealed partial class RegressionApplication
 {
+    private async Task CheckDetachedSongArtworkAsync(Music song)
+    {
+        var window = new MusicDetailsWindow(new MusicDetailsRequest(song, typeof(UniversalOriginPage)));
+        try
+        {
+            window.AppWindow.Move(new Windows.Graphics.PointInt32(-30000, -30000));
+            window.AppWindow.Show(false);
+            var control = (MusicDetailControl)((FrameworkElement)window.Content).FindName("DetailView");
+            var artwork = (MusicCoverControl)control.FindName("Artwork");
+            var image = (Image)artwork.FindName("CoverImage");
+            await Wait(() => image.Source is WriteableBitmap { PixelWidth: 64, PixelHeight: 64 });
+            Check(ReferenceEquals(artwork.Music, song) && image.ActualWidth > 0,
+                "the native standalone MusicDetailsWindow presents artwork after non-activating first show");
+        }
+        finally
+        {
+            window.Close();
+        }
+    }
+
+    private async Task CheckDetachedAlbumArtworkAsync(Music song)
+    {
+        var window = new AlbumDetailWindow(song);
+        try
+        {
+            window.AppWindow.Move(new Windows.Graphics.PointInt32(-30000, -30000));
+            window.AppWindow.Show(false);
+            var control = (AlbumDetailControl)((FrameworkElement)window.Content).FindName("DetailView");
+            var image = (Image)control.FindName("CoverPreviewImage");
+            await Wait(() => image is { ActualWidth: > 0, Source: BitmapImage { PixelWidth: > 0 } });
+            Check(ReferenceEquals(image.Source, window.ViewModel?.CoverPreview),
+                "the native standalone AlbumDetailWindow displays its album editor's raw cover preview");
+        }
+        finally
+        {
+            window.Close();
+        }
+    }
+
     private async Task CheckDetailsSaveAsync(Window window, MusicDatabaseService data, AppViewModel app, FixtureEditorFactory factory)
     {
         var database = data.GetDbConnection();
@@ -26,6 +67,7 @@ internal sealed partial class RegressionApplication
         await data.InitializeVersionsAsync();
         await data.Versions.ApplyAutomaticLinksAsync(data.Lyrics);
         songs = (await data.Versions.GetVersionsAsync(songs[0].Id)).ToArray();
+        foreach (var song in songs) WinUIMusicPlayer.Utils.ToolUtils.PrepareArtwork(song.Id, width: 64, height: 64);
         app.Replace(songs.ToList());
         UniversalOriginPage.Songs = songs;
         var navigation = new LibraryNavigationService();
@@ -67,6 +109,13 @@ internal sealed partial class RegressionApplication
         {
             var (panel, control, save) = await OpenAsync();
             var model = panel.ViewModel!;
+            var artwork = (MusicCoverControl)control.FindName("Artwork");
+            var coverImage = (Image)artwork.FindName("CoverImage");
+            await Wait(() => coverImage.Source is WriteableBitmap { PixelWidth: 64, PixelHeight: 64 });
+            Check(ReferenceEquals(artwork.Music, songs[0]) && coverImage.ActualWidth > 0,
+                "the native MusicDetailsPanel presents the selected track's fixed header artwork without a scroll");
+            await CheckDetachedSongArtworkAsync(songs[1]);
+            await CheckDetachedAlbumArtworkAsync(songs[0]);
             var editor = model.Editor;
             string originalTitle = songs[0].Title;
             ((TextBox)control.FindName("TitleInput")).Text = "Saved through nested library";

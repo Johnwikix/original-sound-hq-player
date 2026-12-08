@@ -100,6 +100,25 @@ internal sealed partial class RegressionApp : Application, IXamlMetadataProvider
             await CloseAsync(panel, dialog);
             await WaitForAsync(() => !viewModel.CanEditPlaylist);
 
+            var legacyDelete = new RemoteSyncIssueRow(1, new(19, "Delete", "Legacy playlist", CanKeepLocal: true),
+                ToolUtils.GetString("RemoteSyncIssueDeleteApproval"), ToolUtils.GetString("RemoteSyncReviewIssue"));
+            Activate(panel, "OnIssueAction", new Button { Tag = legacyDelete });
+            var recovery = await OpenedAsync();
+            var recoveryContent = (DependencyObject)recovery.Content;
+            var recoveryActions = Descendants(recoveryContent).OfType<Button>().ToArray();
+            var managePlaylists = recoveryActions.Single(button => Equals(button.Content, ToolUtils.GetString("RemoteSyncOtherPlaylists")));
+            Check(Descendants(recoveryContent).OfType<TextBlock>().Any(text => text.Text == legacyDelete.Description) &&
+                recoveryActions.Any(button => Equals(button.Content, ToolUtils.GetString("RemoteSyncKeepLocal"))) &&
+                recoveryActions.All(button => !Equals(button.Content, ToolUtils.GetString("RemoteSyncRetryIssue"))),
+                "a delete without current approval explains recovery and offers actionable choices");
+            ((IInvokeProvider)new ButtonAutomationPeer(managePlaylists)).Invoke();
+            await WaitForAsync(() => !ReferenceEquals(DialogHelper.Latest, recovery));
+            var reauthorize = await OpenedAsync();
+            Check(sync.Writes == 0 && Descendants((DependencyObject)reauthorize.Content).OfType<RemotePlaylistSettingsDialogContent>().Any(),
+                "the recovery path opens the playlist manager for a fresh confirmation without writing");
+            await CloseAsync(panel, reauthorize);
+            await WaitForAsync(() => !viewModel.CanEditPlaylist);
+
             await ExerciseFixedCasesAsync(window, panel, viewModel, sync, db, sources);
             await ExerciseProtocolsAsync(window, panel, viewModel, sync, db, sources, lastFm);
             await ExerciseSyncModeAndPushAsync(window, panel, viewModel, sync, db, sources);

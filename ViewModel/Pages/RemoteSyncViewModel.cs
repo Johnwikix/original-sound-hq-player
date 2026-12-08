@@ -716,7 +716,7 @@ public sealed partial class RemoteSyncViewModel(
                     var issues = await sync.GetIssuesAsync(sourceId, token);
                     if (token.IsCancellationRequested || SourceId != sourceId) continue;
                     _issuesReady = true;
-                    Issues = issues.Select(issue => new RemoteSyncIssueRow(sourceId, issue, IssueText(issue.Kind),
+                    Issues = issues.Select(issue => new RemoteSyncIssueRow(sourceId, issue, IssueText(issue),
                         IssueAction(issue))).ToArray();
                     NotifyState();
                 }
@@ -888,7 +888,7 @@ public sealed partial class RemoteSyncViewModel(
         _ => "RemoteSyncError"
     });
 
-    private static string IssueText(string kind) => Text(kind switch
+    private static string IssueText(RemoteSyncIssue issue) => Text(issue.Kind switch
     {
         "SameName" => "RemoteSyncIssueSameName",
         "TrackChoice" => "RemoteSyncIssueTrack",
@@ -896,7 +896,7 @@ public sealed partial class RemoteSyncViewModel(
         "Unavailable" => "RemoteSyncIssueMissing",
         "Verification" => "RemoteSyncIssueVerification",
         "Create" => "RemoteSyncIssueUnknownCreate",
-        "Delete" => "RemoteSyncIssueDelete",
+        "Delete" => issue.CanRetry ? "RemoteSyncIssueDelete" : "RemoteSyncIssueDeleteApproval",
         "Favorite" => "RemoteSyncIssueFavorite",
         "Playback" => "RemoteSyncIssueUnknownPlayback",
         _ => "RemoteSyncIssueGeneric"

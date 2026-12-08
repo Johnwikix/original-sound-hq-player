@@ -44,18 +44,22 @@
     <PRIResource Include="../../Strings/en/Resources.resw" Link="Strings/en/Resources.resw" />
   </ItemGroup>
   <ItemGroup Condition="'$(LibraryCoverCheck)' == 'true'">
-    <Page Remove="MusicBrowsePage.xaml;AlbumPage.xaml;ArtistPage.xaml" />
+    <Page Remove="MusicBrowsePage.xaml;AlbumPage.xaml;ArtistPage.xaml;FolderBrowsePage.xaml;MusicGroupDetailControl.xaml" />
     <Page Include="../../View/MusicBrowsePage/MusicBrowsePage.xaml" Link="View/MusicBrowsePage.xaml" />
     <Page Include="../../View/AlbumPage.xaml" Link="View/AlbumPage.xaml" />
     <Page Include="../../View/ArtistPage.xaml" Link="View/ArtistPage.xaml" />
+    <Page Include="../../View/FolderBrowsePage.xaml" Link="View/FolderBrowsePage.xaml" />
     <Page Include="../../View/Controls/MusicListRowControl.xaml" Link="View/Controls/MusicListRowControl.xaml" />
     <Page Include="../../View/Controls/MusicGroupGridCardControl.xaml" Link="View/Controls/MusicGroupGridCardControl.xaml" />
+    <Page Include="../../View/Controls/MusicGroupDetailControl.xaml" Link="View/Controls/MusicGroupDetailControl.xaml" />
     <Page Include="../../Themes/Generic.xaml" Link="Themes/Generic.xaml" />
     <Page Include="../../Style/BtnStyle.xaml" Link="Style/BtnStyle.xaml" />
     <Page Include="../../Style/CoverGridItemHover.xaml" Link="Style/CoverGridItemHover.xaml" />
-    <Compile Include="../../Model/UsbStorageDevice.cs;../../Behaviors/AlbumCoverBehavior.cs;../../Behaviors/CoverGridItemHover.cs;../../Utils/VisibleCoverLoader.cs;../../Utils/CoverRequest.cs;../../Utils/CoverScrollViewport.cs" />
+    <Compile Include="../../Model/UsbStorageDevice.cs;../../Behaviors/AlbumCoverBehavior.cs;../../Behaviors/CoverGridItemHover.cs;../../Utils/VisibleCoverLoader.cs;../../Utils/CoverRequest.cs;../../Utils/CoverScrollViewport.cs;../../Utils/ArtistHelper.cs" />
     <Compile Include="../../Controls/AutoScrollView.cs;../../Controls/RedirectVisualView.cs;../../Controls/CompositionShadow*.cs" />
     <Compile Include="../../View/Controls/MusicListRowControl.xaml.cs;../../View/Controls/MusicGroupGridCardControl.xaml.cs;../../View/Controls/MusicGroupGridCardActions.cs;../../Converters/CollectionViewGroupsConverter.cs" />
+    <Compile Include="../../View/FolderBrowsePage.xaml.cs;../../Model/FolderBrowserNode.cs;../../View/Controls/FolderTreeMotion.cs;../../View/Controls/FolderTreeAnimations.cs" />
+    <PackageReference Include="CommunityToolkit.WinUI.Controls.Sizers" Version="8.2.251219" />
     <PackageReference Include="Microsoft.Xaml.Behaviors.WinUI.Managed" Version="3.0.1" />
     <PackageReference Include="Microsoft.Graphics.Win2D" Version="1.4.0" />
   </ItemGroup>

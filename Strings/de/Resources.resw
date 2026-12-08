@@ -3617,4 +3617,7 @@ Server: {1}</value>
   <data name="RemoteSyncManualNoChanges" xml:space="preserve"><value>Keine Änderungen zum Synchronisieren.</value></data>
   <data name="RemoteSyncManualPartial" xml:space="preserve"><value>Einige Änderungen stehen noch aus oder müssen bestätigt werden.</value></data>
   <data name="RemoteSyncManualCancelled" xml:space="preserve"><value>Synchronisierung abgebrochen.</value></data>
+  <data name="RemoteSyncIssueDeleteApproval" xml:space="preserve">
+    <value>Diese Löschung muss erneut bestätigt werden. Sie können die lokale Wiedergabeliste behalten oder die Löschung beider Kopien in der Wiedergabelistenverwaltung erneut bestätigen.</value>
+  </data>
 </root>

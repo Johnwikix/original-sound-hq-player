@@ -23,6 +23,11 @@
     <PackageReference Include="Microsoft.Xaml.Behaviors.WinUI.Managed" Version="3.0.1" />
     <Compile Include="../../View/MusicDetailsPanel.xaml.cs;../../View/Controls/MusicListRowControl.xaml.cs;../../Helper/ListViewInteraction.cs;../../Helper/MusicDetailsPresenter.cs;../../Helper/CurrentTrackLookup.cs" />
     <Page Include="../../View/MusicDetailsPanel.xaml" Link="View/MusicDetailsPanel.xaml" />
+    <Compile Include="../../View/SubView/MusicDetailsWindow.xaml.cs;../../View/SubView/AlbumDetailWindow.xaml.cs;../../Helper/WindowSizeHelper.cs" />
+    <Page Include="../../View/SubView/MusicDetailsWindow.xaml" Link="View/SubView/MusicDetailsWindow.xaml" />
+    <Page Include="../../View/SubView/AlbumDetailWindow.xaml" Link="View/SubView/AlbumDetailWindow.xaml" />
+    <PackageReference Include="WinUIEx" Version="2.9.3" />
+    <Content Include="../../Assets/icon.ico" Link="Assets/icon.ico" CopyToOutputDirectory="PreserveNewest" />
     <Page Include="../../View/Controls/MusicListRowControl.xaml" Link="View/Controls/MusicListRowControl.xaml" />
     <Page Include="../../View/Controls/TrackBadges.xaml" Link="View/Controls/TrackBadges.xaml" />
     <Compile Include="../../View/Controls/TrackBadges.xaml.cs;../../Utils/SourceAudioFormat.cs;../../Utils/WaveSourceFormat.cs" />

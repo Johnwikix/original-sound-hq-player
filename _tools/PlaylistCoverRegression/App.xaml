@@ -9,6 +9,10 @@
             </ResourceDictionary.MergedDictionaries>
             <Style x:Key="FluentAccentButtonStyle" TargetType="Button" BasedOn="{StaticResource AccentButtonStyle}" />
             <Style x:Key="CircularButtonStyle" TargetType="Button" />
+            <Style x:Key="DefaultListViewItemStyle" TargetType="ListViewItem" />
+            <Style x:Key="FloatingLocateSurfaceStyle" TargetType="Border" />
+            <Style x:Key="FloatingLocateButtonStyle" TargetType="Button" />
+            <Style x:Key="LocateCurrentTrackIconStyle" TargetType="BitmapIcon" />
         </ResourceDictionary>
     </Application.Resources>
 </Application>

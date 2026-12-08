@@ -3617,4 +3617,7 @@ Server: {1}</value>
   <data name="RemoteSyncManualNoChanges" xml:space="preserve"><value>No changes to sync.</value></data>
   <data name="RemoteSyncManualPartial" xml:space="preserve"><value>Some changes are still pending or need confirmation.</value></data>
   <data name="RemoteSyncManualCancelled" xml:space="preserve"><value>Sync cancelled.</value></data>
+  <data name="RemoteSyncIssueDeleteApproval" xml:space="preserve">
+    <value>Confirm this deletion again. You can keep the local playlist or confirm deletion of both copies in Manage playlists.</value>
+  </data>
 </root>

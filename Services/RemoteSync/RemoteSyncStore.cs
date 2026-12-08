@@ -53,13 +53,13 @@ public enum RemoteIssueResolution { KeepLocal = 1, UseRemote = 2, Retry = 3 }
 internal static class RemoteSyncStore
 {
     internal static Task InitializeAsync(SQLiteAsyncConnection database, bool upgrading) =>
-        InitializeAsync(database, upgrading, upgrading, upgrading);
+        InitializeAsync(database, upgrading, upgrading, upgrading, upgrading);
 
     internal static Task InitializeAsync(SQLiteAsyncConnection database, LibraryDatabaseMigration.DatabaseVersion version) =>
-        InitializeAsync(database, version.Includes(12), version.Includes(13), version.Includes(22));
+        InitializeAsync(database, version.Includes(12), version.Includes(13), version.Includes(21), version.Includes(22));
 
     private static Task InitializeAsync(SQLiteAsyncConnection database, bool migrateFeiNiu, bool migrateNavidrome,
-        bool migratePlaylistDelete) => database.RunInTransactionAsync(db =>
+        bool migrateSyncMode, bool migratePlaylistDelete) => database.RunInTransactionAsync(db =>
     {
         if (migrateFeiNiu) MigrateFeiNiuTables(db);
 
@@ -77,7 +77,7 @@ internal static class RemoteSyncStore
                 SourceId INTEGER PRIMARY KEY, AccountKey TEXT NOT NULL DEFAULT '',
                 FavoritesEnabled INTEGER NOT NULL DEFAULT 0, PlaylistsEnabled INTEGER NOT NULL DEFAULT 0,
                 PlaybackEnabled INTEGER NOT NULL DEFAULT 0, Revision INTEGER NOT NULL DEFAULT 0,
-                LastSuccessUnixMs INTEGER NOT NULL DEFAULT 0)
+                LastSuccessUnixMs INTEGER NOT NULL DEFAULT 0, SyncMode INTEGER NOT NULL DEFAULT 0)
             """);
         db.Execute("""
             CREATE TABLE IF NOT EXISTS RemoteSyncScope(AccountKey TEXT PRIMARY KEY,SourceId INTEGER NOT NULL)
@@ -191,7 +191,7 @@ internal static class RemoteSyncStore
             db.Execute("ALTER TABLE RemoteSyncSource ADD COLUMN PlaybackRevision INTEGER NOT NULL DEFAULT 0");
             db.Execute("UPDATE RemoteSyncSource SET PlaybackRevision=Revision");
         }
-        if (!db.GetTableInfo("RemoteSyncSource").Any(column => column.Name == nameof(RemoteSyncSettings.SyncMode)))
+        if (migrateSyncMode && !db.GetTableInfo("RemoteSyncSource").Any(column => column.Name == nameof(RemoteSyncSettings.SyncMode)))
             db.Execute("ALTER TABLE RemoteSyncSource ADD COLUMN SyncMode INTEGER NOT NULL DEFAULT 0");
         if (migrateNavidrome) MigrateNavidromeAccounts(db);
     });
@@ -530,4 +530,5 @@ internal sealed class RemoteSyncOperation
     public bool Conflict { get; set; }
     public bool RequestAcknowledged { get; set; }
     public RemoteIssueResolution Resolution { get; set; }
+    public bool DeleteRetryAuthorized { get; set; }
 }

@@ -5,7 +5,9 @@ using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Controls.Primitives;
 using Microsoft.UI.Xaml.Media;
 using System;
+using System.Collections.Generic;
 using System.ComponentModel;
+using System.Runtime.InteropServices;
 using System.Threading;
 using System.Threading.Tasks;
 using Windows.Foundation;
@@ -28,6 +30,7 @@ internal sealed class VisibleCoverLoader
     private FrameworkElement? _frame;
     private XamlRoot? _root;
     private CoverScrollViewport? _scrollViewport;
+    private List<CoverScrollViewport>? _outerViewports;
     private LibraryCoverScope? _scope;
     private Music? _music;
     private Music? _observed;
@@ -57,12 +60,13 @@ internal sealed class VisibleCoverLoader
     internal void Attach(FrameworkElement frame)
     {
         var root = frame.XamlRoot;
-        var scrollViewport = FindScrollViewport(frame, root?.Content, out bool usesRootBounds, out var scope);
+        var scrollViewport = FindScrollViewport(frame, root?.Content, out var outerViewports, out bool usesRootBounds, out var scope);
         if (ReferenceEquals(_frame, frame) && ReferenceEquals(_root, root) &&
             ReferenceEquals(_scrollViewport, scrollViewport) && ReferenceEquals(_scope, scope) &&
-            _usesRootBounds == usesRootBounds)
+            _usesRootBounds == usesRootBounds &&
+            CollectionsMarshal.AsSpan(_outerViewports).SequenceEqual(CollectionsMarshal.AsSpan(outerViewports)))
         {
-            scrollViewport?.ObserveNextLayout();
+            ObserveNextLayout();
             ScheduleRefresh();
             return;
         }
@@ -71,9 +75,12 @@ internal sealed class VisibleCoverLoader
         _frame = frame;
         _root = root;
         _scrollViewport = scrollViewport;
+        _outerViewports = outerViewports;
         _scope = scope;
         _usesRootBounds = usesRootBounds;
-        if (scrollViewport is not null) scrollViewport.Observe(_refreshIntersection);
+        scrollViewport?.Observe(_refreshIntersection);
+        if (outerViewports is not null)
+            foreach (var viewport in outerViewports) viewport.Observe(_refreshIntersection);
         frame.EffectiveViewportChanged += OnViewportChanged;
         frame.SizeChanged += OnSizeChanged;
         if (root is not null) root.Changed += OnRootChanged;
@@ -88,10 +95,13 @@ internal sealed class VisibleCoverLoader
         frame.SizeChanged -= OnSizeChanged;
         if (_root is not null) _root.Changed -= OnRootChanged;
         _scrollViewport?.Forget(_refreshIntersection);
+        if (_outerViewports is not null)
+            foreach (var viewport in _outerViewports) viewport.Forget(_refreshIntersection);
         if (_scope is not null) _scope.Changed -= _scopeChanged;
         _frame = null;
         _root = null;
         _scrollViewport = null;
+        _outerViewports = null;
         _scope = null;
         _viewport = default;
         _usesRootBounds = false;
@@ -142,13 +152,20 @@ internal sealed class VisibleCoverLoader
     {
         if (_scope is { IsActive: true })
         {
-            _scrollViewport?.ObserveNextLayout();
+            ObserveNextLayout();
             ScheduleRefresh();
         }
         else
         {
             UpdateIntersection();
         }
+    }
+
+    private void ObserveNextLayout()
+    {
+        _scrollViewport?.ObserveNextLayout();
+        if (_outerViewports is not null)
+            foreach (var viewport in _outerViewports) viewport.ObserveNextLayout();
     }
 
     private bool UpdateIntersection()
@@ -177,11 +194,12 @@ internal sealed class VisibleCoverLoader
     }
 
     private static CoverScrollViewport? FindScrollViewport(FrameworkElement frame, UIElement? root,
-        out bool usesRootBounds, out LibraryCoverScope? scope)
+        out List<CoverScrollViewport>? outerViewports, out bool usesRootBounds, out LibraryCoverScope? scope)
     {
         ScrollContentPresenter? presenter = null;
-        ScrollViewer? scroll = null;
-        bool nested = false;
+        CoverScrollViewport? viewport = null;
+        bool useEffectiveViewport = false;
+        outerViewports = null;
         usesRootBounds = true;
         scope = null;
         // The window itself has a ScrollViewer outside the app's content.
@@ -190,24 +208,31 @@ internal sealed class VisibleCoverLoader
             if (node is Page page && scope is null) scope = LibraryCoverScope.Find(page);
             switch (node)
             {
-                case ScrollContentPresenter port when scroll is null:
+                case ScrollContentPresenter port:
                     presenter = port;
                     break;
                 case ScrollViewer viewer:
                     usesRootBounds = false;
-                    nested |= scroll is not null;
-                    scroll = viewer;
+                    if (presenter is null) useEffectiveViewport = true;
+                    else if (!useEffectiveViewport)
+                    {
+                        var scrollViewport = CoverScrollViewport.Get(presenter, viewer);
+                        if (viewport is null) viewport = scrollViewport;
+                        else (outerViewports ??= []).Add(scrollViewport);
+                    }
+                    presenter = null;
                     break;
                 case ScrollView or ScrollPresenter or ItemsRepeater:
                     usesRootBounds = false;
-                    nested = true;
+                    useEffectiveViewport = true;
                     break;
             }
             if (ReferenceEquals(node, root)) break;
         }
 
-        return !nested && presenter is not null && scroll is not null
-            ? CoverScrollViewport.Get(presenter, scroll) : null;
+        if (!useEffectiveViewport) return viewport;
+        outerViewports = null;
+        return null;
     }
 
     private bool IntersectsViewport()
@@ -220,24 +245,31 @@ internal sealed class VisibleCoverLoader
             return HasIntersection(_viewport, frame.ActualWidth, frame.ActualHeight);
 
         // Legacy ScrollViewer can reuse the last effective viewport without raising its event
-        // when a cached tab or recycled row is reattached. Read the live layout in its clip.
+        // when a cached page or recycled row is reattached. Read every scroll clip in the live layout.
         for (DependencyObject? node = frame; node is UIElement element; node = VisualTreeHelper.GetParent(node))
         {
             if (element.Visibility == Visibility.Collapsed) return false;
             if (!ReferenceEquals(node, root.Content)) continue;
             var frameBounds = new Rect(0, 0, frame.ActualWidth, frame.ActualHeight);
-            if (_scrollViewport is { Presenter: var port })
-            {
-                Rect inPort = frame.TransformToVisual(port).TransformBounds(frameBounds);
-                if (!HasIntersection(inPort, port.ActualWidth, port.ActualHeight)) return false;
-            }
-
-            Rect inRoot = frame.TransformToVisual(null).TransformBounds(frameBounds);
+            Rect visibleBounds = frame.TransformToVisual(null).TransformBounds(frameBounds);
             Size client = root.Size;
-            return HasIntersection(inRoot, client.Width, client.Height);
+            visibleBounds.Intersect(new Rect(0, 0, client.Width, client.Height));
+            if (visibleBounds.Width <= 0 || visibleBounds.Height <= 0) return false;
+            if (_scrollViewport is { Presenter: var port } && !ClipToPresenter(ref visibleBounds, port)) return false;
+            if (_outerViewports is not null)
+                foreach (var viewport in _outerViewports)
+                    if (!ClipToPresenter(ref visibleBounds, viewport.Presenter)) return false;
+            return true;
         }
 
         return false;
+    }
+
+    private static bool ClipToPresenter(ref Rect bounds, ScrollContentPresenter presenter)
+    {
+        var viewport = new Rect(0, 0, presenter.ActualWidth, presenter.ActualHeight);
+        bounds.Intersect(presenter.TransformToVisual(null).TransformBounds(viewport));
+        return bounds.Width > 0 && bounds.Height > 0;
     }
 
     private static bool HasIntersection(Rect area, double width, double height) =>
@@ -304,7 +336,7 @@ internal sealed class VisibleCoverLoader
             if (!ReferenceEquals(_load, request)) return;
             var resultVersion = artwork.Version ?? version;
             if (!resultVersion.IsCurrent()) return;
-            _attempted = artwork.Version;
+            _attempted = artwork.IsFallback ? null : artwork.Version;
             _show(artwork);
         }
         catch (OperationCanceledException) { }

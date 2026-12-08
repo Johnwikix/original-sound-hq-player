@@ -1,3 +1,10 @@
+## 2026-12-09 修复封面复用与媒体歌单删除重试
+
+- `VisibleCoverLoader` 按嵌套滚动视口的交集加载封面，文件夹切入和返回时无需滚动即可显示首屏图片。
+- `MusicGroupGridCardControl`、`MusicGroupDetailViewModel` 的艺人图片使用代表歌曲的实时封面。
+- `CoverLoadQueue`、`ToolUtils`、`ListeningReportImages` 在原图不可用时复用历史尺寸的缩略图，并保留可用于重开的封面哈希。
+- `RemoteSyncStore`、`RemoteSyncService` 和同步设置保留已有双向配置。缺少明确授权的旧删除须在原来源重新确认，重试仍按授权时的同步模式执行。
+
 ## 2026-12-08 修复音乐库切换标签后封面等待滚动
 
 - `MusicBrowsePage`、`VisibleCoverLoader` 在切换标签后主动检查当前滚动视口并加载可见封面。离开标签时取消未完成的封面请求，返回时按当前视口重新加载。

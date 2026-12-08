@@ -9,6 +9,7 @@ using Microsoft.UI.Xaml.Hosting;
 using Microsoft.UI.Xaml.Input;
 using Microsoft.UI.Xaml.Markup;
 using Microsoft.UI.Xaml.Media;
+using Microsoft.UI.Xaml.Media.Imaging;
 using SQLite;
 using System.Collections.ObjectModel;
 using System.Numerics;
@@ -136,8 +137,8 @@ internal sealed partial class RegressionApplication : Application, IXamlMetadata
             home = new(app, data, statistics, new HomeRecommendationService(), playback, folders, remote, NullLogger<HomeViewModel>.Instance, editorFactory, editorFactory.Sessions, analysis, new FixtureEnrichment());
             using var services = new ServiceCollection().AddSingleton(home).BuildServiceProvider();
             App.Services = services;
-            window = new Window();
-            App.MainWindow = window;
+            App.MainWindow = new CoverFixtureMainWindow();
+            window = App.MainWindow;
             window.AppWindow.Resize(new Windows.Graphics.SizeInt32(1100, 820));
             window.AppWindow.Move(new Windows.Graphics.PointInt32(-30000, -30000));
             if (Environment.GetCommandLineArgs().Contains("--playlist-row"))
@@ -330,6 +331,13 @@ internal sealed partial class RegressionApplication : Application, IXamlMetadata
             Check(new FrameworkElement[] { slider, primary, secondary }.All(element =>
                     System.Math.Abs(element.ActualHeight - element.ActualWidth * 9 / 16) < 1.25),
                 $"main and collage artwork use 16:9 proportions (slider {slider.ActualWidth:F0}x{slider.ActualHeight:F0}, primary {primary.ActualWidth:F0}x{primary.ActualHeight:F0}, secondary {secondary.ActualWidth:F0}x{secondary.ActualHeight:F0})");
+            foreach (string name in new[] { "PrimaryThumbnail", "SecondaryThumbnail", "TertiaryThumbnail" })
+            {
+                var tile = (ContentPresenter)carousel.FindName(name);
+                var tileArtwork = (MusicCoverControl)Descendants<HomeCarouselTile>(tile).Single().FindName("Artwork");
+                await Wait(() => ((Image)tileArtwork.FindName("CoverImage")).Source is WriteableBitmap);
+                Check(tileArtwork.Music is not null, $"{name} displays its cover on first show");
+            }
             var contentScroll = (ScrollViewer)page.FindName("ContentScroll");
             contentScroll.ChangeView(null, 520, null, true);
             await Task.Delay(180);
@@ -374,6 +382,9 @@ internal sealed partial class RegressionApplication : Application, IXamlMetadata
             await Task.Delay(150);
             var cardSource = Descendants<ContentControl>(shelf).First(item => item.Tag is HomeSong);
             var selected = (HomeSong)cardSource.Tag;
+            var shelfArtwork = Descendants<MusicCoverControl>(cardSource).Single();
+            await Wait(() => ((Image)shelfArtwork.FindName("CoverImage")).Source is WriteableBitmap);
+            Check(ReferenceEquals(shelfArtwork.Music, selected.Music), "the visible shelf loads the selected card artwork");
             Check(cardSource.Focus(FocusState.Keyboard), "song card remains keyboard focusable");
             await Task.Delay(230);
             Check(home.PreviewSong is null, "keyboard focus leaves Enter available for full song properties instead of moving to preview playback");
@@ -392,6 +403,9 @@ internal sealed partial class RegressionApplication : Application, IXamlMetadata
             Check(Field<Microsoft.UI.Xaml.Media.Animation.ConnectedAnimation?>(page, "_detailAnimation") is not null,
                 "forward transition successfully starts a native connected cover animation");
             await Wait(() => !Field<bool>(page, "_detailTransitioning"));
+            var detailArtwork = (MusicCoverControl)details.FindName("Artwork");
+            await Wait(() => ((Image)detailArtwork.FindName("CoverImage")).Source is WriteableBitmap);
+            Check(ReferenceEquals(detailArtwork.Music, selected.Music), "Home details display the selected track's fixed header artwork");
             Check(!((ContentControl)page.FindName("BrowseRoot")).IsEnabled && !carousel.AutoShuffle,
                 "property view disables hidden browse inputs and pauses autoplay while preserving the loaded shelves");
             Check(!home.OpenDetails(home.Songs.First(item => !ReferenceEquals(item, selected))) && ReferenceEquals(home.DetailSong, selected),
@@ -457,6 +471,9 @@ internal sealed partial class RegressionApplication : Application, IXamlMetadata
             var previewSource = (FrameworkElement)cardSource;
             typeof(HomePage).GetMethod("SchedulePreview", BindingFlags.NonPublic | BindingFlags.Instance)!.Invoke(page, [previewSource]);
             await Wait(() => home.PreviewSong is not null && preview.Visibility == Visibility.Visible);
+            var previewArtwork = (MusicCoverControl)preview.FindName("Artwork");
+            await Wait(() => ((Image)previewArtwork.FindName("CoverImage")).Source is WriteableBitmap);
+            Check(ReferenceEquals(previewArtwork.Music, selected.Music), "hover preview displays the selected card artwork");
             await Task.Delay(300);
             Check(ReferenceEquals(home.PreviewSong, selected) && ReferenceEquals(preview.Song, selected)
                 && Descendants<TextBlock>(preview).Any(t => t.Text == selected.Music.Author)

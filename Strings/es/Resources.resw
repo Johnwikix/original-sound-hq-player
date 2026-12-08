@@ -3617,4 +3617,7 @@ Servidor: {1}</value>
   <data name="RemoteSyncManualNoChanges" xml:space="preserve"><value>No hay cambios que sincronizar.</value></data>
   <data name="RemoteSyncManualPartial" xml:space="preserve"><value>Hay cambios pendientes o que necesitan confirmación.</value></data>
   <data name="RemoteSyncManualCancelled" xml:space="preserve"><value>Sincronización cancelada.</value></data>
+  <data name="RemoteSyncIssueDeleteApproval" xml:space="preserve">
+    <value>Esta eliminación requiere una nueva confirmación. Puedes conservar la lista local o confirmar la eliminación de ambas copias en Administrar listas.</value>
+  </data>
 </root>

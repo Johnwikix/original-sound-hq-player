@@ -89,7 +89,10 @@ public partial class ToolUtils
             if (picture.Length == 0 && !isManual && AppSettings.IsAutoCoverEnabled)
                 picture = await ReadOnlineCoverAsync(request, generation, token, cachedMatch, checkedMatch).ConfigureAwait(false);
             token.ThrowIfCancellationRequested();
-            if (!audio.Exists && picture.Length == 0 && request.ImageHash.Length > 0)
+            // An unresolved lookup cannot invalidate artwork already assigned to the same
+            // audio and directory revision. The existing thumbnails may be the only saved copy.
+            if (picture.Length == 0 && request.ImageHash.Length > 0 && (!audio.Exists ||
+                request.CoverAudioWriteTicks == audioTicks && request.CoverSourceStamp == revision))
                 return request.IsCurrent() ? new([], request) : null;
 
             if (LocalCoverSource.GetAudioState(request.Path, forceRefresh: true) != audio ||

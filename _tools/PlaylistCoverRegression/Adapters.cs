@@ -5,14 +5,13 @@ using System.Threading.Tasks;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Input;
-using Microsoft.UI.Xaml.Media;
 using WinUIMusicPlayer.Model;
 
 // Only unrelated navigation, file I/O and application services are substituted.
 // The card XAML, observable playlist, projection, index and image behavior are production files.
 namespace WinUIMusicPlayer.Model
 {
-    public sealed class Music
+    public sealed class Music : CommunityToolkit.Mvvm.ComponentModel.ObservableObject
     {
         public int SongId { get; set; }
         public int? SongPreferredMusicId { get; set; }
@@ -26,7 +25,7 @@ namespace WinUIMusicPlayer.Model
         public string CodecId { get; set; } = "";
         public string Extension { get; set; } = "";
         public int BitDepth { get; set; }
-        public string Path { get; set; } = "";
+        public string Path { get; set => SetProperty(ref field, value); } = "";
         public bool? TitleFromFileName { get; set; }
         public int EncodingKind { get; set; }
         public string CuePath { get; set; } = "";
@@ -43,7 +42,10 @@ namespace WinUIMusicPlayer.Model
         public string LastLevelFolderPath { get; set; } = "";
         public int SourceId { get; set; }
         public bool IsRemote => SourceId != 0;
-        public ImageSource? Cover { get; set; }
+        public string CoverSourceStamp { get; set; } = "";
+        public string CoverOverridePath { get; set; } = "";
+        public long CoverAudioWriteTicks { get; set; }
+        public string ImageHash { get; set; } = "";
     }
     public static class AppData { public static Type? CurrentPage { get; set; } }
 }
@@ -63,6 +65,8 @@ namespace WinUIMusicPlayer.ViewModel
         public string PageType { get; set; } = "";
         public PlayList? CurrentPlayList { get; set; }
         public int CurrentPlayListId { get; set; }
+        public bool IsPlaybackEngineReady => true;
+        public Music? SelectedPlaybackMusic => null;
     }
     public sealed class PlayListViewModel : CommunityToolkit.Mvvm.ComponentModel.ObservableObject
     {
@@ -82,11 +86,25 @@ namespace WinUIMusicPlayer.ViewModel
 }
 namespace WinUIMusicPlayer.Utils
 {
+    public static class AppSettings
+    {
+        public static string MusicCoverCache { get; set; } = "";
+    }
+
     public static class ToolUtils
     {
+        internal static async Task<CoverData?> ReadCoverAsync(CoverRequest request, CancellationToken token)
+        {
+            if (!File.Exists(request.Path)) return null;
+            var bytes = await File.ReadAllBytesAsync(request.Path, token);
+            return request.IsCurrent() ? new CoverData(bytes, request) : null;
+        }
+
         public static string GetString(string key) => key switch
         {
             "PlaylistOriginLocal" => "Created locally",
+            "PlaylistOriginLabelLocal" => "Local",
+            "PlaylistOriginLabelRemote" => "Remote",
             "PlaylistOriginFeiNiu" => "Created in FeiNiu Music",
             "PlaylistOriginM3u8" => "Imported from an M3U8 file",
             "PlaylistAccessibleName" => "{0} ({1})",
@@ -98,6 +116,7 @@ namespace WinUIMusicPlayer.Utils
 
     public static class BindUtils
     {
+        public static bool IsPlayButtonEnabled(bool engineReady, Music? music) => engineReady && music is not null;
         public static Visibility BoolToVisibilityConverter(bool value) => value ? Visibility.Visible : Visibility.Collapsed;
         public static Visibility BoolToVisibilityReConverter(bool value) => BoolToVisibilityConverter(!value);
         public static bool BoolToBoolReConverter(bool value) => !value;
@@ -106,23 +125,11 @@ namespace WinUIMusicPlayer.Utils
         // Used only when comparing the original production XAML: data arrives after initial binding.
         public static Music? PlayListCoverMusicConverter(int id) => App.LegacyCoverLookup?.Invoke(id);
     }
-    public static class CoverLoadQueue
-    {
-        public static async Task<ImageSource?> EnqueueAsync(Music music, CancellationToken token, bool prioritize = false)
-        {
-            await Task.Delay(20, token);
-            return music.Cover!;
-        }
-    }
     public static class ArtistHelper
     {
         public static string[] GetArtistNames(string name) => [name];
         public static Music CreateArtistTile(Music music, string name) => music;
     }
-}
-namespace WinUIMusicPlayer.View.Controls
-{
-    public sealed class PlaylistDetailControl : UserControl { public string? PlaySourceTag { get; set; } }
 }
 namespace WinUIMusicPlayer.View
 {
@@ -148,5 +155,3 @@ namespace WinUIMusicPlayer.View
     }
 }
 namespace WinUIMusicPlayer.Converters { }
-namespace WinUIMusicPlayer.Helper { }
-namespace CommunityToolkit.WinUI { }

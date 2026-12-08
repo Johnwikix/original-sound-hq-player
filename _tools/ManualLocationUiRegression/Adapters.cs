@@ -44,14 +44,22 @@ namespace WinUIMusicPlayer.Model
     {
         public string LocalTrackKey => Path;
 #if LIBRARY_COVER_CHECK
-        public Music ArtistTileSource => this;
+        public Music? ArtistTileSource { get; set => SetProperty(ref field, value); }
         public ICommand? PlayAlbumCommand => null;
         public ICommand? PlayArtistCommand => null;
         public string ImageHash { get; set => SetProperty(ref field, value); } = "";
         public string CoverSourceStamp { get; set; } = "";
         public string CoverOverridePath { get; set; } = "";
         public long CoverAudioWriteTicks { get; set; }
-        public string Extension => ".flac";
+        public string Extension { get; set; } = ".flac";
+        public string CuePath { get; set; } = "";
+        public int CueTrackNo { get; set; }
+        public long StartSample { get; set; }
+        public long EndSample { get; set; }
+        public int SampleRate { get; set; }
+        public int Year { get; set; }
+        public DateTime CreateTime { get; set; }
+        public DateTime UpdateTime { get; set; }
         public bool IsPlayable => true;
         public bool IsLocal => !IsRemote;
         public bool IsRemoteOffline => false;
@@ -269,7 +277,9 @@ namespace WinUIMusicPlayer.ViewModel
 }
 namespace WinUIMusicPlayer.Utils
 {
+#if !LIBRARY_COVER_CHECK
     public static class ArtistHelper { public static string[] GetArtistNames(string value) => value.Split(';'); }
+#endif
     public static class ToolUtils
     {
         public static bool OpenFileInExplorer(string path) => true;
@@ -300,12 +310,12 @@ namespace WinUIMusicPlayer.Helper
     }
 }
 namespace WinUIMusicPlayer.View.SubView { public sealed class MusicDetailsWindow(Music music) : Window { } }
+#if !LIBRARY_COVER_CHECK
 namespace WinUIMusicPlayer.View
 {
     // 夹具使用带 XAML 类型元数据的页面，让原生 Frame 通过正常入口创建目录页。
     public sealed partial class FolderBrowsePage : Page { public FolderBrowsePage() => InitializeComponent(); }
 }
-#if !LIBRARY_COVER_CHECK
 namespace WinUIMusicPlayer.View.Controls
 {
     public sealed class MusicListRowControl : ContentControl

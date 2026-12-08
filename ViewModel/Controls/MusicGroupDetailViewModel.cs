@@ -184,7 +184,7 @@ namespace WinUIMusicPlayer.ViewModel.Controls
                     {
                         _kind = GroupKind.Artist;
                         _songsBound = true;
-                        CoverSource = artist;
+                        CoverSource = artist.ArtistTileSource ?? artist;
                         Title = artist.Author;
                         CoverGlyph = "\uE77B";
                         CoverCornerRadius = new CornerRadius(75);

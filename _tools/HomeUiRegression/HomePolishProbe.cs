@@ -57,7 +57,7 @@ internal sealed partial class RegressionApplication
     }
 }
 
-internal sealed partial class HomePolishWindow : Window
+internal sealed partial class HomePolishWindow : CoverFixtureMainWindow
 {
     private readonly HomeViewModel _home;
     private readonly FixtureEditorFactory _editors;

@@ -3617,4 +3617,7 @@ SHA-256: {5}
   <data name="RemoteSyncManualNoChanges" xml:space="preserve"><value>同期する変更はありません。</value></data>
   <data name="RemoteSyncManualPartial" xml:space="preserve"><value>保留中または確認が必要な変更があります。</value></data>
   <data name="RemoteSyncManualCancelled" xml:space="preserve"><value>同期をキャンセルしました。</value></data>
+  <data name="RemoteSyncIssueDeleteApproval" xml:space="preserve">
+    <value>この削除は再確認が必要です。ローカルのプレイリストを残すか、プレイリストの管理で両方の削除を再確認してください。</value>
+  </data>
 </root>

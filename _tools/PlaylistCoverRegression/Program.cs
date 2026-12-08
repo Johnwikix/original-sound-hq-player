@@ -12,11 +12,15 @@ using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Media;
 using Microsoft.UI.Xaml.Media.Imaging;
+using System.Runtime.InteropServices.WindowsRuntime;
+using Windows.Graphics.Imaging;
+using WinUIMusicPlayer.Utils;
 using WinUIMusicPlayer.Behaviors;
 using WinUIMusicPlayer.Model;
 using WinUIMusicPlayer.Services;
 using WinUIMusicPlayer.State;
 using WinUIMusicPlayer.View;
+using WinUIMusicPlayer.View.Controls;
 
 namespace WinUIMusicPlayer;
 
@@ -39,7 +43,7 @@ public sealed partial class App : Application
     public static IServiceProvider Services { get; } = new ServiceCollection().BuildServiceProvider();
     public static ILogger<T> GetLogger<T>() => NullLogger<T>.Instance;
     internal static Func<int, Music?>? LegacyCoverLookup;
-    private Window? _window;
+    public static Window MainWindow { get; private set; } = null!;
     private readonly string _resultPath = Path.Combine(AppContext.BaseDirectory, "result.txt");
 
     public App()
@@ -57,6 +61,9 @@ public sealed partial class App : Application
         File.WriteAllText(_resultPath, "STARTED\n");
         try
         {
+            string fixture = Path.Combine(AppContext.BaseDirectory, "cover-fixture");
+            Directory.CreateDirectory(fixture);
+            AppSettings.MusicCoverCache = Path.Combine(fixture, "cache");
             var library = new LibraryState();
             var queries = new LibraryQueries(library);
             var page = new PlayListPage();
@@ -70,17 +77,17 @@ public sealed partial class App : Application
             LegacyCoverLookup = id => playlists.FirstOrDefault(p => p.Id == id)?.CoverMusic;
             var host = new Grid();
             host.Children.Add(page);
-            _window = new Window { Content = host, Title = "Playlist cover regression" };
-            _window.AppWindow.Resize(new Windows.Graphics.SizeInt32(700, 500));
-            _window.AppWindow.Move(new Windows.Graphics.PointInt32(-10000, -10000));
-            _window.Activate();
+            MainWindow = new Window { Content = host, Title = "Playlist cover regression" };
+            MainWindow.AppWindow.Resize(new Windows.Graphics.SizeInt32(700, 500));
+            MainWindow.AppWindow.Move(new Windows.Graphics.PointInt32(-10000, -10000));
+            MainWindow.Activate();
             await Until(() => CoverImage(page.TestGrid, playlist) != null, "card renders before library and mappings");
             Check(CoverImage(page.TestGrid, playlist)!.Source == null, "initial placeholder is empty");
 
             // Prime the empty index, then deliver the library/mapping asynchronously like startup.
             queries.FindById(1);
-            var first = new Music { Id = 1, Cover = new WriteableBitmap(2, 2) };
-            var second = new Music { Id = 2, Cover = new WriteableBitmap(3, 3) };
+            var first = new Music { Id = 1, Path = await CreateCoverAsync(fixture, "first", 2) };
+            var second = new Music { Id = 2, Path = await CreateCoverAsync(fixture, "second", 3) };
             var mappings = await Task.Run(() => new List<PlayListMusic>
             {
                 new() { PlayListId = 1, MusicId = 1, Order = 1 },
@@ -96,24 +103,25 @@ public sealed partial class App : Application
                 if (e.PropertyName == nameof(PlayList.CoverMusic)) coverChanges++;
             };
             PlaylistSummaryProjection.Refresh(playlists, mappings, queries);
-            await Until(() => ReferenceEquals(CoverImage(page.TestGrid, playlist)?.Source, second.Cover),
+            await Until(() => HasCover(CoverImage(page.TestGrid, playlist), 3),
                 "late mapping updates existing card without changing Id or persisted SongCount");
             Check(playlist.SongCount == 2 && empty.CoverMusic == null, "missing tracks and empty playlists are handled");
             Check(coverChanges == 1, "cover change is notified independently of song count");
 
             mappings[0].Order = 4;
             PlaylistSummaryProjection.Refresh(playlists, mappings, queries);
-            await Until(() => ReferenceEquals(CoverImage(page.TestGrid, playlist)?.Source, first.Cover), "reorder updates cover with unchanged count");
+            await Until(() => HasCover(CoverImage(page.TestGrid, playlist), 2), "reorder updates cover with unchanged count");
             library.Replace([second]);
             PlaylistSummaryProjection.Refresh(playlists, mappings, queries);
-            await Until(() => ReferenceEquals(CoverImage(page.TestGrid, playlist)?.Source, second.Cover), "library deletion selects remaining track");
+            await Until(() => HasCover(CoverImage(page.TestGrid, playlist), 3), "library deletion selects remaining track");
             Check(playlist.SongCount == 1, "deleted library track leaves count consistent");
+            await CheckDetailCoverAsync(host, page, playlist, first, second);
 
             var newlyAdded = new PlayList { Id = 3, Name = "New playlist" };
             playlists.Add(newlyAdded);
             mappings.Add(new() { PlayListId = 3, MusicId = 2, Order = 1 });
             PlaylistSummaryProjection.Refresh(playlists, mappings, queries);
-            await Until(() => ReferenceEquals(CoverImage(page.TestGrid, newlyAdded)?.Source, second.Cover), "new playlist gets cover");
+            await Until(() => HasCover(CoverImage(page.TestGrid, newlyAdded), 3), "new playlist gets cover");
             var offline = new PlayListMusic { PlayListId = imported.Id, M3u8Path = "offline.wav", Order = 1 };
             mappings.Add(offline);
             PlaylistSummaryProjection.Refresh(playlists, mappings, queries);
@@ -125,7 +133,7 @@ public sealed partial class App : Application
                 "M3U8 source is visible to assistive technology");
 
             offline.RequestedMusicId = second.Id;
-            second.Path = offline.M3u8Path;
+            offline.M3u8Path = second.Path;
             PlaylistSummaryProjection.Refresh(playlists, mappings, queries);
             await Until(() => PlayEnabled() && imported.SongCount == 1,
                 "recovered media re-enables the card's play button without changing occurrence count");
@@ -158,9 +166,29 @@ public sealed partial class App : Application
         }
         finally
         {
-            _window?.Close();
+            MainWindow?.Close();
+            await CoverLoadQueue.ShutdownAsync();
             Exit();
         }
+    }
+
+    private static async Task CheckDetailCoverAsync(Grid host, PlayListPage page, PlayList playlist, Music first, Music second)
+    {
+        var detail = new PlaylistDetailControl();
+        detail.ViewModel.DisplayedPlayList = playlist;
+        detail.ViewModel.CoverSource = first;
+        var image = (Image)detail.FindName("DetailCoverImage");
+        host.Children.Remove(page);
+        host.Children.Add(detail);
+        await Until(() => HasCover(image, 2), "fixed playlist detail header displays the first cover without scrolling");
+        detail.ViewModel.CoverSource = second;
+        await Until(() => HasCover(image, 3), "fixed playlist detail header updates after a cover replacement");
+        detail.ViewModel.CoverSource = null;
+        await Until(() => image.Source is null, "fixed playlist detail header clears when no song can supply a cover");
+        host.Children.Remove(detail);
+        host.Children.Add(page);
+        File.AppendAllText(Path.Combine(AppContext.BaseDirectory, "result.txt"),
+            "PASS: production PlaylistDetailControl XAML renders, replaces and clears its fixed header cover.\n");
     }
 
     private static async Task CheckHoverLifecycleAsync(Grid host, PlayListPage page, PlayList playlist)
@@ -211,6 +239,27 @@ public sealed partial class App : Application
         page.ViewModel.AppViewModel.AllPlayList.Remove(playlist);
         await Until(() => tracker.Card is null, "native container recycling clears the hovered item");
     }
+
+    private static async Task<string> CreateCoverAsync(string directory, string name, int size)
+    {
+        string path = Path.Combine(directory, name + ".png");
+        using var stream = File.Create(path);
+        var encoder = await BitmapEncoder.CreateAsync(BitmapEncoder.PngEncoderId, stream.AsRandomAccessStream());
+        var pixels = new byte[size * size * 4];
+        for (int i = 0; i < pixels.Length; i += 4)
+        {
+            pixels[i + 1] = 210;
+            pixels[i + 2] = 45;
+            pixels[i + 3] = 255;
+        }
+        encoder.SetPixelData(BitmapPixelFormat.Bgra8, BitmapAlphaMode.Premultiplied, (uint)size, (uint)size, 96, 96, pixels);
+        await encoder.FlushAsync();
+        return path;
+    }
+
+    private static bool HasCover(Image? image, int size) =>
+        image is { ActualWidth: > 0, ActualHeight: > 0, Source: WriteableBitmap bitmap } &&
+        bitmap.PixelWidth == size && bitmap.PixelHeight == size;
 
     private static Image? CoverImage(GridView grid, PlayList playlist)
         => grid.ContainerFromItem(playlist) is DependencyObject container ? FindImage(container) : null;
