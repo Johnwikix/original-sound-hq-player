@@ -35,7 +35,7 @@ namespace WinUIMusicPlayer.View
             base.OnNavigatedTo(e);
             _visit++;
             _restoreSectionOnLoad = true;
-            _ = ViewModel.AppViewModel.GetWasapiDeviceAsync();
+            _ = ViewModel.AppViewModel.RefreshOutputDevicesAsync();
         }
 
         protected override void OnNavigatingFrom(NavigatingCancelEventArgs e)

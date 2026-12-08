@@ -44,13 +44,16 @@ public sealed partial class PlaybackMoreButton : UserControl
         _menuOpen = true;
         _session ??= App.Services.GetRequiredService<EditorSessions>().Attach(ViewModel.StopAsync);
         _ = ViewModel.OnViewLoadedAsync(trackCorrectionDevices: false);
-        UpdateOutputDeviceMenu();
-        await Task.WhenAll(FavoriteTransfer.RefreshMenuAsync(), RefreshOutputDeviceMenuAsync());
+        await Task.WhenAll(RefreshOutputDeviceMenuAsync(), FavoriteTransfer.RefreshMenuAsync());
     }
 
     private async Task RefreshOutputDeviceMenuAsync()
     {
-        await ViewModel.AppViewModel.GetWasapiDeviceAsync();
+        var refresh = ViewModel.AppViewModel.RefreshOutputDevicesAsync();
+        UpdateOutputDeviceMenu();
+        if (refresh.IsCompletedSuccessfully) return;
+
+        await refresh;
         if (_menuOpen) UpdateOutputDeviceMenu();
     }
 

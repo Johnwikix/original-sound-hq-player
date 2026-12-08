@@ -353,7 +353,7 @@ namespace WinUIMusicPlayer.ViewModel
 
         ];
 
-        public Task GetWasapiDeviceAsync(bool restoreSavedDevice = false) =>
+        public Task RefreshOutputDevicesAsync(bool restoreSavedDevice = false) =>
             App.Services.GetRequiredService<OutputDeviceService>().RefreshAsync(restoreSavedDevice);
 
         public IRelayCommand<string> BackdropTypeChangedCommand => App.Services.GetRequiredService<SettingsActions>().BackdropTypeChangedCommand;

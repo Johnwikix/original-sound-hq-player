@@ -144,10 +144,8 @@ namespace WinUIMusicPlayer.Services
         public bool CorrectionSyncFailed { get; private set; }
         public event Action? CorrectionSyncChanged;
         public void SetSyncFailed(bool failed) { CorrectionSyncFailed = failed; CorrectionSyncChanged?.Invoke(); }
-        public Task<(int id, string name)[]> GetWasapiDevices() => Task.FromResult(Array.Empty<(int, string)>());
-        public Task<(int id, string name)[]> GetAsioDevices() => Task.FromResult(Array.Empty<(int, string)>());
-        public string? GetWasapiEndpointId(int id) => null;
-        public string? GetAsioEndpointId(int id) => null;
+        public Task<IReadOnlyList<(int id, string name, string endpoint)>> GetOutputDeviceOptionsAsync(bool asio) =>
+            Task.FromResult<IReadOnlyList<(int, string, string)>>([]);
         public DeviceCorrections? PublishedCorrections { get; private set; }
         public Task UpdateDeviceCorrectionsAsync()
         {

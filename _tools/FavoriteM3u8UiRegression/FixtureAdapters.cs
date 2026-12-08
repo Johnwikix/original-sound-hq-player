@@ -45,7 +45,7 @@ namespace WinUIMusicPlayer.ViewModel
             }
         } = null!;
         public Func<Task>? RefreshOutputDevices { get; set; }
-        public Task GetWasapiDeviceAsync() => RefreshOutputDevices?.Invoke() ?? Task.CompletedTask;
+        public Task RefreshOutputDevicesAsync() => RefreshOutputDevices?.Invoke() ?? Task.CompletedTask;
         public FixtureProgress Progress { get; } = new();
     }
 

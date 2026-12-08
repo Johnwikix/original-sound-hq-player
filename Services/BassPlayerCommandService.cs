@@ -3,7 +3,6 @@ using Microsoft.Extensions.DependencyInjection;
 using CommunityToolkit.WinUI;
 using Microsoft.Extensions.Logging;
 using System;
-using System.Collections.Generic;
 using System.Threading.Tasks;
 using WinUIMusicPlayer.Model;
 using WinUIMusicPlayer.ViewModel;
@@ -231,14 +230,5 @@ namespace WinUIMusicPlayer.Services
 
         /// <summary>Latest FFT frame for a visualizer; the snapshot is immutable after IPC parsing.</summary>
         public FftSnapshot? CurrentFftSnapshot => IpcService.CurrentFftSnapshot;
-
-        /// <summary>获取用于持久化与设置传输的稳定 WASAPI 端点 ID。</summary>
-        public string? GetWasapiEndpointId(int id) => IpcService.GetWasapiEndpointId(id);
-
-        public Task<List<(int id, string name)>> GetWasapiDevices()
-            => IpcService.GetWasapiDevices();
-
-        public Task<List<(int id, string name)>> GetAsioDevices()
-            => IpcService.GetAsioDevices();
     }
 }

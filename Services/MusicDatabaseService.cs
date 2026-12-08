@@ -1341,7 +1341,7 @@ namespace WinUIMusicPlayer.Services
                 AppViewModel.IsColorPickerVisible = true;
             }
             AppViewModel.Version = $"{Windows.ApplicationModel.Package.Current.Id.Version.Major}.{Windows.ApplicationModel.Package.Current.Id.Version.Minor}.{Windows.ApplicationModel.Package.Current.Id.Version.Build}.{Windows.ApplicationModel.Package.Current.Id.Version.Revision}";
-            _ = AppViewModel.GetWasapiDeviceAsync(restoreSavedDevice: true);
+            _ = AppViewModel.RefreshOutputDevicesAsync(restoreSavedDevice: true);
         }
 
         private Task? _lastSettingsWrite;

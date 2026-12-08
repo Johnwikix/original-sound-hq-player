@@ -38,7 +38,7 @@ public sealed partial class OutputDeviceControl : UserControl
         OutputDeviceComboBox.ItemTemplate = (DataTemplate)Resources["TaskbarDeviceTemplate"];
     }
 
-    internal Task RefreshDevicesAsync() => ViewModel.GetWasapiDeviceAsync();
+    internal Task RefreshDevicesAsync() => ViewModel.RefreshOutputDevicesAsync();
 
     private void OnLoaded(object sender, RoutedEventArgs e) => Bindings.Update();
 

@@ -129,17 +129,17 @@ public partial class DspSettingsViewModel
         string? selected = SelectedCorrectionDevice?.EndpointId;
         try
         {
-            var wasapi = await _ipc.GetWasapiDevices();
-            var asio = await _ipc.GetAsioDevices();
+            var wasapi = await _ipc.GetOutputDeviceOptionsAsync(asio: false);
+            var asio = await _ipc.GetOutputDeviceOptionsAsync(asio: true);
             if (_stopping) return;
             CorrectionDevices.Clear();
             CorrectionDevices.Add(new() { Name = ToolUtils.GetString("DspDeviceCurrent"), EndpointId = "" });
-            foreach (var device in wasapi)
-                if (_ipc.GetWasapiEndpointId(device.id) is { Length: > 0 } id)
-                    CorrectionDevices.Add(new() { Name = device.name, EndpointId = id });
-            foreach (var device in asio)
-                if (_ipc.GetAsioEndpointId(device.id) is { Length: > 0 } id)
-                    CorrectionDevices.Add(new() { Name = "ASIO · " + device.name, EndpointId = id });
+            foreach (var (_, name, endpoint) in wasapi)
+                if (endpoint.Length > 0)
+                    CorrectionDevices.Add(new() { Name = name, EndpointId = endpoint });
+            foreach (var (_, name, endpoint) in asio)
+                if (endpoint.Length > 0)
+                    CorrectionDevices.Add(new() { Name = "ASIO · " + name, EndpointId = endpoint });
             foreach (var binding in AppSettings.DeviceCorrections.Bindings)
                 if (!CorrectionDevices.Any(d => string.Equals(d.EndpointId, binding.DeviceId, StringComparison.OrdinalIgnoreCase)))
                     CorrectionDevices.Add(new() { Name = binding.DeviceName, EndpointId = binding.DeviceId });
