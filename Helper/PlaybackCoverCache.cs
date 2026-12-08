@@ -5,15 +5,73 @@ using System.Threading.Tasks;
 
 namespace WinUIMusicPlayer.Helper;
 
-/// <summary>将已取得的原始封面发布到大图控件使用的缓存；目标文件始终是完整内容。</summary>
+/// <summary>Publishes cover files atomically and prevents a write started before a cache clear from restoring it.</summary>
 internal static class PlaybackCoverCache
 {
-    /// <summary>复用调用方字节，不重新取图；调用方应在后台执行并在完成后发布封面标识。</summary>
-    public static async Task StoreAsync(string path, ReadOnlyMemory<byte> bytes, CancellationToken token)
+    private static readonly Lock Publication = new();
+    private static int _generation;
+    private static int _clearing;
+
+    internal static int Generation => Volatile.Read(ref _generation);
+    internal static bool IsClearing => Volatile.Read(ref _clearing) != 0;
+    internal static event Action<string>? Published;
+
+    internal static IDisposable BeginClear()
+    {
+        lock (Publication)
+        {
+            _clearing++;
+            _generation++;
+        }
+        return new ClearLease();
+    }
+
+    private sealed class ClearLease : IDisposable
+    {
+        private bool _disposed;
+        public void Dispose()
+        {
+            lock (Publication)
+            {
+                if (_disposed) return;
+                _disposed = true;
+                _generation++;
+                _clearing--;
+            }
+        }
+    }
+
+    internal static bool TryPublish(string temporary, string path, int generation)
+    {
+        lock (Publication)
+        {
+            if (_clearing != 0 || generation != _generation) return false;
+            File.Move(temporary, path, overwrite: true);
+        }
+        Published?.Invoke(path);
+        return true;
+    }
+
+    internal static bool TryEvict(FileInfo file, long length, DateTime written)
+    {
+        lock (Publication)
+        {
+            if (_clearing != 0) return false;
+            file.Refresh();
+            if (!file.Exists) return true;
+            if (file.Length != length || file.LastWriteTimeUtc != written || (file.Attributes & FileAttributes.ReparsePoint) != 0)
+                return false;
+            file.Delete();
+            return true;
+        }
+    }
+
+    public static async Task StoreAsync(string path, ReadOnlyMemory<byte> bytes, CancellationToken token,
+        int? generation = null)
     {
         token.ThrowIfCancellationRequested();
-        if (IsComplete(path, bytes.Length)) return;
-
+        int expectedGeneration = generation ?? Generation;
+        if (path.Length == 0 || IsClearing || expectedGeneration != Generation) return;
         Directory.CreateDirectory(Path.GetDirectoryName(path)!);
         string temporary = path + "." + Guid.NewGuid().ToString("N") + ".part";
         try
@@ -24,20 +82,12 @@ internal static class PlaybackCoverCache
                 await file.WriteAsync(bytes, token).ConfigureAwait(false);
             }
             token.ThrowIfCancellationRequested();
-            try { File.Move(temporary, path, true); }
-            catch (IOException) when (IsComplete(path, bytes.Length))
-            {
-                // 相同版本的另一请求已发布，且目标可能正在被 UI 解码器读取。
-            }
+            TryPublish(temporary, path, expectedGeneration);
         }
         finally
         {
             try { File.Delete(temporary); }
-            catch (IOException) { }
-            catch (UnauthorizedAccessException) { }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
         }
     }
-
-    private static bool IsComplete(string path, int length)
-        => File.Exists(path) && new FileInfo(path).Length == length;
 }

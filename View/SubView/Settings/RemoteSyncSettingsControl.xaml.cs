@@ -3,6 +3,7 @@ using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Controls;
 using System;
+using System.Globalization;
 using System.Linq;
 using System.Threading.Tasks;
 using WinUIMusicPlayer.Helper;
@@ -39,6 +40,9 @@ public sealed partial class RemoteSyncSettingsControl : UserControl
 
     private async void OnManagePlaylists(object sender, RoutedEventArgs args) =>
         await OpenDialogAsync(session => ShowPlaylistsAsync(session));
+
+    private async void OnPushNow(object sender, RoutedEventArgs args) =>
+        await OpenDialogAsync(ShowPushConfirmAsync);
 
     private async void OnIssueAction(object sender, RoutedEventArgs args)
     {
@@ -113,6 +117,26 @@ public sealed partial class RemoteSyncSettingsControl : UserControl
             } while (IsCurrent(session) && XamlRoot == root && ViewModel.CanEditPlaylist);
         }
         finally { ViewModel.ClosePlaylistManager(); }
+    }
+
+    private async Task ShowPushConfirmAsync(long session)
+    {
+        if (ViewModel.GetPushTarget() is not { } target || XamlRoot is not { } root) return;
+        string label = Text("RemoteSyncPushNow");
+        var message = new ScrollViewer
+        {
+            MaxHeight = 280,
+            Content = new TextBlock
+            {
+                Text = string.Format(CultureInfo.CurrentCulture, Text("RemoteSyncPushConfirm"), target.SourceName),
+                TextWrapping = TextWrapping.Wrap
+            }
+        };
+        var confirmation = NewDialog(root, label, message);
+        confirmation.PrimaryButtonText = label;
+        if (await ShowOwnedDialogAsync(session, confirmation, root) == ContentDialogResult.Primary
+            && IsCurrent(session))
+            await ViewModel.PushNowAsync(target);
     }
 
     private async Task ShowTrackChoicesAsync(long session, RemoteSyncIssueRow row)

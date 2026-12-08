@@ -69,23 +69,26 @@ internal sealed partial class FeiNiuProvider : IRemoteSyncProvider
         }, token);
 
     public Task<RemotePlaylistSnapshot> ReadPlaylistAsync(CatalogSession session, string guid, CancellationToken token,
-        string? expectedAccountKey = null) => WithVerifiedReadAsync((FeiNiuSession)session, expectedAccountKey, async (root, cookie, identity) =>
+        string? expectedAccountKey = null) => WithVerifiedReadAsync((FeiNiuSession)session, expectedAccountKey,
+        (root, cookie, identity) => ReadPlaylistSnapshotAsync(root, cookie, guid, identity.UserGuid, token), token);
+
+    private async Task<RemotePlaylistSnapshot> ReadPlaylistSnapshotAsync(Uri root, string cookie, string guid,
+        string userGuid, CancellationToken token)
+    {
+        var before = await ReadPlaylistDetailAsync(root, cookie, guid, userGuid, token).ConfigureAwait(false);
+        string path = "track/playlist-detail/list?playlistGUID=" + CatalogJson.Escape(guid);
+        var tracks = await ReadTrackPagesAsync(root, cookie, path, token).ConfigureAwait(false);
+        if (tracks.Count > PageSize)
         {
-            string userGuid = identity.UserGuid;
-            var before = await ReadPlaylistDetailAsync(root, cookie, guid, userGuid, token).ConfigureAwait(false);
-            string path = "track/playlist-detail/list?playlistGUID=" + CatalogJson.Escape(guid);
-            var tracks = await ReadTrackPagesAsync(root, cookie, path, token).ConfigureAwait(false);
-            if (tracks.Count > PageSize)
-            {
-                var repeated = await ReadTrackPagesAsync(root, cookie, path, token).ConfigureAwait(false);
-                if (!tracks.SequenceEqual(repeated, StringComparer.Ordinal))
-                    throw new RemoteSyncException(RemoteSyncFailure.InvalidResponse);
-            }
-            var after = await ReadPlaylistDetailAsync(root, cookie, guid, userGuid, token).ConfigureAwait(false);
-            if (before != after || (after.TrackCount is int count && count != tracks.Count))
+            var repeated = await ReadTrackPagesAsync(root, cookie, path, token).ConfigureAwait(false);
+            if (!tracks.SequenceEqual(repeated, StringComparer.Ordinal))
                 throw new RemoteSyncException(RemoteSyncFailure.InvalidResponse);
-            return new RemotePlaylistSnapshot(after.Playlist, tracks.ConvertAll(static id => new RemotePlaylistTrackEntry(id)));
-        }, token);
+        }
+        var after = await ReadPlaylistDetailAsync(root, cookie, guid, userGuid, token).ConfigureAwait(false);
+        if (before != after || (after.TrackCount is int count && count != tracks.Count))
+            throw new RemoteSyncException(RemoteSyncFailure.InvalidResponse);
+        return new RemotePlaylistSnapshot(after.Playlist, tracks.ConvertAll(static id => new RemotePlaylistTrackEntry(id)));
+    }
 
     public Task<string> CreatePlaylistAsync(CatalogSession session, string expectedAccountKey, string name, CancellationToken token)
     {
@@ -112,13 +115,16 @@ internal sealed partial class FeiNiuProvider : IRemoteSyncProvider
                 new FeiNiuPlaylistTracks(playlistGuid, [RequireSyncId(mutation.TrackGuid)]), FeiNiuJsonContext.Wire.FeiNiuPlaylistTracks,
                 static _ => true, token), token, mutation.Included && mutation.AllowUnverifiedAdd);
 
-    public Task DeletePlaylistAsync(CatalogSession session, string expectedAccountKey, string guid, CancellationToken token,
-        bool provenCreatedByAccount) => WithEditablePlaylistAsync(session, expectedAccountKey, guid, provenCreatedByAccount,
-        (root, cookie, playlist) =>
+    public Task DeletePlaylistAsync(CatalogSession session, string expectedAccountKey, string guid, string expectedFingerprint,
+        CancellationToken token, bool provenCreatedByAccount) =>
+        WithVerifiedWriteAsync(session, expectedAccountKey, async (root, cookie, identity) =>
         {
-            if (!playlist.CanDeleteFor(Capabilities, provenCreatedByAccount)) throw new RemoteSyncException(RemoteSyncFailure.Forbidden);
-            return WriteSyncJsonAsync(root, cookie, "playlist/delete", new FeiNiuPlaylistReference(guid),
-                FeiNiuJsonContext.Wire.FeiNiuPlaylistReference, static _ => true, token);
+            var snapshot = await ReadPlaylistSnapshotAsync(root, cookie, guid, identity.UserGuid, token).ConfigureAwait(false);
+            if (!snapshot.Playlist.CanDeleteFor(Capabilities, provenCreatedByAccount))
+                throw new RemoteSyncException(RemoteSyncFailure.Forbidden);
+            snapshot.RequireDeleteFingerprint(expectedFingerprint);
+            return await WriteSyncJsonAsync(root, cookie, "playlist/delete", new FeiNiuPlaylistReference(guid),
+                FeiNiuJsonContext.Wire.FeiNiuPlaylistReference, static _ => true, token).ConfigureAwait(false);
         }, token);
 
     public Task<IReadOnlyList<RemotePlayHistoryEntry>> ReadPlayHistoryAsync(CatalogSession session, CancellationToken token,

@@ -1,5 +1,6 @@
 using System.Reflection;
 using System.Runtime.InteropServices.WindowsRuntime;
+using AnimatedWin2dControls.Impressionist;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Hosting;
@@ -20,7 +21,6 @@ internal sealed partial class HomePolishWindow
         Directory.CreateDirectory(cache);
         var music = new Music { Id = 992231, Title = "cancelled decode", ImageHash = "cancelled-native" };
         ToolUtils.PrepareArtwork(music.Id);
-        var bytes = await ToolUtils.GetRawImage(music);
         using var cancel = new CancellationTokenSource();
         cancel.Cancel();
         AppSettings.MusicCoverCache = cache;
@@ -30,29 +30,36 @@ internal sealed partial class HomePolishWindow
         bool cancelled = false;
         try
         {
-            var method = typeof(CoverLoadQueue).GetMethod("DecodeAndCacheThumbAsync", BindingFlags.Static | BindingFlags.NonPublic)!;
-            try { await (Task)method.Invoke(null, [bytes!, music, 150, cancel.Token])!; }
+            try { await CoverLoadQueue.EnqueueAsync(music, cancel.Token); }
             catch (OperationCanceledException) { cancelled = true; }
             string file = CoverLoadQueue.GetThumbCachePath(music.ImageHash, 150);
             long length = File.Exists(file) ? new FileInfo(file).Length : 0;
             Assert(cancelled && !File.Exists(file), $"cancelled decode remains cancelled and cannot publish a partial thumbnail (cancelled={cancelled}, bytes={length})");
-            await (Task)method.Invoke(null, [bytes!, music, 150, CancellationToken.None])!;
+            Assert(await CoverLoadQueue.EnqueueAsync(music, CancellationToken.None) is WriteableBitmap,
+                "native decode created the initial thumbnail");
             byte[] original = await File.ReadAllBytesAsync(file);
             Assert(original.Length == 54 + 150 * 150 * 4, "native decode publishes a complete thumbnail");
+            var pixels = await CoverThumbnail.TryReadAsync(file, 150, CancellationToken.None)
+                ?? throw new InvalidOperationException("Cannot read the intact thumbnail.");
             using (var locked = new FileStream(file, FileMode.Open, FileAccess.Read, FileShare.Read))
-                await (Task)method.Invoke(null, [bytes!, music, 150, CancellationToken.None])!;
+            {
+                try { await CoverThumbnail.WriteAsync(file, pixels, (source, target) => File.Move(source, target, true), CancellationToken.None); }
+                catch (IOException) { }
+            }
             byte[] afterFailure = await File.ReadAllBytesAsync(file);
             Assert(original.SequenceEqual(afterFailure)
                 && Directory.GetFiles(Path.GetDirectoryName(file)!, "*.tmp").Length == 0,
                 "a failed publish preserves the old readable cache and removes its temporary file");
             using var interrupted = new CancellationTokenSource();
-            var inFlight = (Task)method.Invoke(null, [bytes!, music, 150, interrupted.Token])!;
+            var fresh = new Music { Id = music.Id, ImageHash = "cancelled-in-flight", Path = "not-present.flac" };
+            var inFlight = CoverLoadQueue.EnqueueAsync(fresh, interrupted.Token);
             interrupted.Cancel();
             bool inFlightCancelled = false;
             try { await inFlight; }
             catch (OperationCanceledException) { inFlightCancelled = true; }
             byte[] afterCancel = await File.ReadAllBytesAsync(file);
-            Assert(inFlightCancelled && original.SequenceEqual(afterCancel)
+            Assert(inFlightCancelled && original.SequenceEqual(afterCancel) &&
+                !File.Exists(CoverLoadQueue.GetThumbCachePath(fresh.ImageHash, 150))
                 && Directory.GetFiles(Path.GetDirectoryName(file)!, "*.tmp").Length == 0,
                 "cancellation after a decode starts preserves an existing thumbnail without leftover temporary files");
         }
@@ -105,7 +112,8 @@ internal sealed partial class HomePolishWindow
             ChildLoaded = ((Grid)cover.FindName("CoverPresentation")).IsLoaded,
             Source = ((Image)cover.FindName("CoverImage")).Source?.GetType().Name,
             Clip = ElementCompositionPreview.GetElementVisual((Grid)cover.FindName("CoverPresentation")).Clip?.GetType().Name,
-            Load = typeof(MusicCoverControl).GetField("_load", BindingFlags.NonPublic | BindingFlags.Instance)!.GetValue(cover) is not null });
+            Load = typeof(VisibleCoverLoader).GetField("_load", BindingFlags.NonPublic | BindingFlags.Instance)!
+                .GetValue(typeof(MusicCoverControl).GetField("_coverLoader", BindingFlags.NonPublic | BindingFlags.Instance)!.GetValue(cover)) is not null });
         cover.Loaded += (_, _) => Record("loaded");
         cover.Unloaded += (_, _) => Record("unloaded");
         _root.Children.Add(host);

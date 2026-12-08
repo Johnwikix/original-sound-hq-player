@@ -35,8 +35,8 @@ internal static class FeiNiuSyncChecks
         Check(foreign.Playlist is { Owned: false, CanEdit: false, WriteDenied: true },
             "FeiNiu playlist detail carries explicit permission denial to the sync engine");
 
-        await RejectAsync(() => api.DeletePlaylistAsync(session, identity.AccountKey, "foreign", token, true), RemoteSyncFailure.Forbidden);
-        await RejectAsync(() => api.DeletePlaylistAsync(session, identity.AccountKey, "unknown", token, false), RemoteSyncFailure.Forbidden);
+        await RejectAsync(() => api.DeletePlaylistAsync(session, identity.AccountKey, "foreign", foreign.GetDeleteFingerprint(), token, true), RemoteSyncFailure.Forbidden);
+        await RejectAsync(() => api.DeletePlaylistAsync(session, identity.AccountKey, "unknown", "", token, false), RemoteSyncFailure.Forbidden);
         await RejectAsync(() => api.SetPlaylistTrackAsync(session, identity.AccountKey, "foreign", new("track-4", true, AllowUnverifiedAdd: true), token), RemoteSyncFailure.Forbidden);
         await RejectAsync(() => api.SetPlaylistTrackAsync(session, identity.AccountKey, "unknown", new("track-4", false, AllowUnverifiedAdd: true), token), RemoteSyncFailure.Forbidden);
         await RejectAsync(() => api.SetPlaylistTrackAsync(session, identity.AccountKey, "unknown", new("track-4", true), token),
@@ -45,8 +45,15 @@ internal static class FeiNiuSyncChecks
         Check(await api.CreatePlaylistAsync(session, identity.AccountKey, "通勤", token) == "new-playlist", "FeiNiu playlist creation returns exact remote GUID");
         await api.RenamePlaylistAsync(session, identity.AccountKey, "owned", "更名", token, false);
         await api.SetPlaylistTrackAsync(session, identity.AccountKey, "unknown", new("track-4", true, AllowUnverifiedAdd: true), token);
-        await api.DeletePlaylistAsync(session, identity.AccountKey, "unknown", token, true);
-        await api.DeletePlaylistAsync(session, identity.AccountKey, "owned", token, false);
+        var unknown = await api.ReadPlaylistAsync(session, "unknown", token, identity.AccountKey);
+        await api.DeletePlaylistAsync(session, identity.AccountKey, "unknown", unknown.GetDeleteFingerprint(), token, true);
+        handler.ChangeDeleteMembers = true;
+        int beforeDelete = handler.Writes;
+        await RejectAsync(() => api.DeletePlaylistAsync(session, identity.AccountKey, "owned", detail.GetDeleteFingerprint(), token, false),
+            RemoteSyncFailure.PlaylistChanged);
+        Check(handler.Writes == beforeDelete, "FeiNiu did not delete a list with a different duplicate member count.");
+        handler.ChangeDeleteMembers = false;
+        await api.DeletePlaylistAsync(session, identity.AccountKey, "owned", detail.GetDeleteFingerprint(), token, false);
         await api.SetFavoriteAsync(session, identity.AccountKey, "track-4", true, token);
         await api.ReportPlaybackAsync(session, identity.AccountKey, new("track-9", 1_700_000_000_123), token);
         var history = await api.ReadPlayHistoryAsync(session, token, identity.AccountKey);
@@ -116,7 +123,7 @@ internal static class FeiNiuSyncChecks
     private sealed class MusicHandler : HttpMessageHandler
     {
         internal int Logins, Writes, FavoriteGets;
-        internal bool SplitPages, TokenExpired, RejectBusiness, RejectNextWriteAuthentication;
+        internal bool SplitPages, TokenExpired, RejectBusiness, RejectNextWriteAuthentication, ChangeDeleteMembers;
         internal string UserAfterLogin = "listener-id";
         internal HttpStatusCode? WriteFailure;
         private string _user = "listener-id";
@@ -205,7 +212,9 @@ internal static class FeiNiuSyncChecks
                 "favorite-track/list" => Favorites(query),
                 "playlist/list" => Ok("""{"total":2,"list":[{"guid":"owned","name":"Mine","isOwner":true,"canEdit":true},{"guid":"unknown","name":"Unknown"}]}"""),
                 "playlist/detail" => PlaylistDetail(query),
-                "track/playlist-detail/list" => Ok("""{"total":3,"list":[{"guid":"track-0"},{"guid":"track-0"},{"guid":"track-3"}]}"""),
+                "track/playlist-detail/list" => ChangeDeleteMembers
+                    ? Ok("""{"total":3,"list":[{"guid":"track-0"},{"guid":"track-3"},{"guid":"track-3"}]}""")
+                    : Ok("""{"total":3,"list":[{"guid":"track-0"},{"guid":"track-0"},{"guid":"track-3"}]}"""),
                 "play-history/list" => query == "?page=1&size=100" ? Ok("""{"total":2,"list":[{"guid":"track-9","lastPlayedAt":1700000000123},{"guid":"track-8"}]}""") : new(HttpStatusCode.BadRequest),
                 _ => new(HttpStatusCode.NotFound)
             };

@@ -66,10 +66,11 @@ internal static class LiveRemoteSyncChecks
             var api = new RemoteSyncApi(library);
             sync = new RemoteSyncService(dbService, library, api, NullLogger<RemoteSyncService>.Instance);
             await sync.StartAsync();
-            Check(sync.GetSettings(source.Id) is { FavoritesEnabled: true, PlaylistsEnabled: true, PlaybackEnabled: true },
-                $"{protocol} defaults to all sync switches enabled");
+            Check(sync.GetSettings(source.Id) is { FavoritesEnabled: true, PlaylistsEnabled: true, PlaybackEnabled: true, SyncMode: RemoteSyncMode.PullOnly },
+                $"{protocol} defaults to pull-only sync with all switches enabled");
             await SyncAsync();
             Check(sync.GetSettings(source.Id).AccountKey == key, $"{protocol} engine enrolled the verified account");
+            await sync.ConfigureAsync(source.Id, true, true, true, RemoteSyncMode.Bidirectional, token);
 
             await LocalFavoriteAsync(false);
             await LocalFavoriteAsync(true);
@@ -244,7 +245,11 @@ internal static class LiveRemoteSyncChecks
                 foreach (var item in playlists)
                 {
                     if (!item.Owned || !known.Contains(item.Guid) && !item.Name.StartsWith(prefix, StringComparison.Ordinal)) continue;
-                    await CleanAsync(() => provider.DeletePlaylistAsync(session, account, item.Guid, CancellationToken.None));
+                    await CleanAsync(async () =>
+                    {
+                        var snapshot = await provider.ReadPlaylistAsync(session, item.Guid, CancellationToken.None, account);
+                        await provider.DeletePlaylistAsync(session, account, item.Guid, snapshot.GetDeleteFingerprint(), CancellationToken.None);
+                    });
                 }
                 playlists = await provider.ReadPlaylistsAsync(session, CancellationToken.None, account);
                 Check(!playlists.Any(item => item.Owned && (known.Contains(item.Guid) || item.Name.StartsWith(prefix, StringComparison.Ordinal))),

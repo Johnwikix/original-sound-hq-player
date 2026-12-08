@@ -1,3 +1,4 @@
+using AnimatedWin2dControls.Impressionist;
 using System;
 using System.Buffers.Binary;
 using System.IO;
@@ -20,8 +21,9 @@ internal sealed record PlaybackSceneCover(byte[] Pixels, int Width, int Height, 
     }
 
     internal static Task<PlaybackSceneCover?> ReadPlaybackAsync(string rawPath, CancellationToken token,
-        uint maxPixelSize = PlaybackCoverImage.MaxPixelSize) =>
-        ReadCoreAsync(rawPath, true, PlaybackCoverImage.GetCachePath(rawPath), token, maxPixelSize);
+        uint maxPixelSize = PlaybackCoverImage.MaxPixelSize, string? displayPath = null) =>
+        string.IsNullOrEmpty(rawPath) ? Task.FromResult<PlaybackSceneCover?>(null) :
+        ReadCoreAsync(rawPath, true, displayPath ?? PlaybackCoverImage.GetCachePath(rawPath), token, maxPixelSize);
 
     internal static Task<PlaybackSceneCover?> ReadAsync(string path, bool includeSdr, CancellationToken token,
         uint maxPixelSize = PlaybackCoverImage.MaxPixelSize) =>
@@ -35,6 +37,7 @@ internal sealed record PlaybackSceneCover(byte[] Pixels, int Width, int Height, 
         try
         {
             using var input = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read | FileShare.Delete);
+            if (!CoverImageLimits.IsEncodedSizeSupported(input.Length)) return null;
             bool isPq = HasSupportedColorEncoding(input);
             if (!includeSdr && !isPq) return null;
             // A valid display cache is already sized and color-managed. The raw PQ source
@@ -53,7 +56,8 @@ internal sealed record PlaybackSceneCover(byte[] Pixels, int Width, int Height, 
         {
             token.ThrowIfCancellationRequested();
         }
-        return cachePath is not null && !triedCache
+        return cachePath is not null && !triedCache &&
+            (File.Exists(path) ? PlaybackCoverImage.IsCurrent(cachePath, path) : PlaybackCoverImage.IsValidCache(cachePath))
             ? await ReadAsync(cachePath, true, token, maxPixelSize).ConfigureAwait(false) : null;
     }
 
@@ -64,7 +68,7 @@ internal sealed record PlaybackSceneCover(byte[] Pixels, int Width, int Height, 
         var decoder = await BitmapDecoder.CreateAsync(stream).AsTask(token).ConfigureAwait(false);
         uint width = decoder.PixelWidth, height = decoder.PixelHeight;
         // Bound the native decoder's working set as well as the final texture.
-        if (width == 0 || height == 0 || (ulong)width * height > 64_000_000) return null;
+        if (!CoverImageLimits.IsSourceSizeSupported(width, height)) return null;
         var transform = ImageHelper.CreateLongestSideTransform(width, height, maxPixelSize);
         uint w = transform.ScaledWidth == 0 ? width : transform.ScaledWidth;
         uint h = transform.ScaledHeight == 0 ? height : transform.ScaledHeight;

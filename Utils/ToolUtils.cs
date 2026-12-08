@@ -1,3 +1,4 @@
+using AnimatedWin2dControls.Impressionist;
 using ATL;
 using CommunityToolkit.WinUI;
 using Microsoft.Extensions.DependencyInjection;
@@ -16,12 +17,12 @@ using System.Collections.ObjectModel;
 using System.Diagnostics;
 using System.Globalization;
 using System.IO;
-using System.IO.Hashing;
 using System.Text;
 using System.Text.Json;
 using System.Text.RegularExpressions;
 using System.Threading;
 using System.Threading.Tasks;
+using Windows.Graphics.Imaging;
 using Windows.Storage;
 using Windows.Storage.Streams;
 using WinUIMusicPlayer.Behaviors;
@@ -87,9 +88,6 @@ namespace WinUIMusicPlayer.Utils
         {
             "mp3", "flac", "m4a", "wav","ogg","opus","oga"
         };
-        private static readonly Regex InvalidFileNameCharsRegex = new(
-            "[" + Regex.Escape(new string(Path.GetInvalidFileNameChars()) + new string(Path.GetInvalidPathChars())) + "]",
-            RegexOptions.Compiled);
         private static readonly ResourceLoader _resourceLoader = new();
         public static string GetString(string key)
         {
@@ -380,11 +378,16 @@ namespace WinUIMusicPlayer.Utils
         {
             try
             {
-                if (imageData is null || imageData.Length == 0)
-                    return null;
+                if (imageData is null || !CoverImageLimits.IsEncodedSizeSupported(imageData.Length)) return null;
                 using var memStream = new MemoryStream(imageData, writable: false);
                 using var stream = memStream.AsRandomAccessStream();
-                var bitmapImage = maxSize == 0 ? new BitmapImage() : new BitmapImage { DecodePixelWidth = maxSize };
+                var decoder = await BitmapDecoder.CreateAsync(stream);
+                if (!CoverImageLimits.IsSourceSizeSupported(decoder.OrientedPixelWidth, decoder.OrientedPixelHeight))
+                    return null;
+                uint bound = maxSize > 0 ? (uint)maxSize : CoverImageLimits.MaxOutputDimension;
+                var (width, height) = CoverImageLimits.LimitSize(decoder.OrientedPixelWidth, decoder.OrientedPixelHeight, bound, bound);
+                stream.Seek(0);
+                var bitmapImage = new BitmapImage { DecodePixelWidth = (int)width, DecodePixelHeight = (int)height };
                 await bitmapImage.SetSourceAsync(stream);
                 return bitmapImage;
             }
@@ -408,108 +411,6 @@ namespace WinUIMusicPlayer.Utils
             }
 
             return true; // 默认为浅色模式
-        }
-
-        public static async Task<byte[]> GetRawImage(
-            Music music,
-            bool isManual = false,
-            CancellationToken cancellationToken = default)
-        {
-            cancellationToken.ThrowIfCancellationRequested();
-            if (!string.IsNullOrEmpty(music.CoverOverridePath) && File.Exists(music.CoverOverridePath))
-                return await File.ReadAllBytesAsync(music.CoverOverridePath, cancellationToken);
-            if (music.IsRemote)
-                return await GetRemoteRawImageAsync(music, isManual, cancellationToken).ConfigureAwait(false);
-            long expectedAudioTicks = music.CoverAudioWriteTicks;
-            string expectedStamp = music.CoverSourceStamp ?? "";
-            string expectedHash = music.ImageHash ?? "";
-            string expectedOverride = music.CoverOverridePath ?? "";
-            try
-            {
-                long audioTicks = File.GetLastWriteTimeUtc(music.Path).Ticks;
-                string revision = LocalCoverSource.GetRevision(Path.GetDirectoryName(music.Path) ?? "", false, cancellationToken);
-                if (revision == expectedStamp && expectedHash.Length > 0 && !string.IsNullOrEmpty(AppSettings.MusicCoverCache))
-                {
-                    string cached = GetRawCachePath(expectedHash);
-                    if (File.Exists(cached) && LocalCoverSource.IsCacheCurrent(music, cached))
-                        return await File.ReadAllBytesAsync(cached, cancellationToken);
-                }
-
-                byte[] picture = await LocalCoverSource.ReadAsync(music, revision, ReadEmbeddedPicture, cancellationToken);
-                if (picture.Length == 0) picture = await GetPicByteFromNet(music, isManual, cancellationToken) ?? [];
-                cancellationToken.ThrowIfCancellationRequested();
-                string hash = "";
-                if (picture.Length > 0)
-                {
-                    Span<byte> buffer = stackalloc byte[8];
-                    System.Buffers.Binary.BinaryPrimitives.WriteUInt64LittleEndian(buffer, XxHash64.HashToUInt64(picture));
-                    hash = Convert.ToHexString(buffer);
-                    if (!string.IsNullOrEmpty(AppSettings.MusicCoverCache))
-                    {
-                        try { await PlaybackCoverCache.StoreAsync(GetRawCachePath(hash), picture, cancellationToken); }
-                        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-                        { _logger.LogWarning(ex, "Cannot cache the cover for {Path}", music.Path); }
-                    }
-                }
-                if (File.GetLastWriteTimeUtc(music.Path).Ticks != audioTicks) return [];
-                if (revision != expectedStamp || hash != expectedHash || audioTicks != expectedAudioTicks)
-                {
-                    bool accepted = music.Id <= 0 || await App.Services.GetRequiredService<MusicDatabaseService>()
-                        .UpdateCoverSourceAsync(music, expectedStamp, expectedOverride, revision, hash, expectedAudioTicks, audioTicks);
-                    cancellationToken.ThrowIfCancellationRequested();
-                    if (!accepted) return [];
-                    bool current = await App.MainWindow.DispatcherQueue.EnqueueAsync(() =>
-                    {
-                        if ((music.CoverOverridePath ?? "") != expectedOverride) return false;
-                        string stamp = music.CoverSourceStamp ?? "";
-                        if (stamp != expectedStamp && stamp != revision) return false;
-                        music.CoverAudioWriteTicks = audioTicks;
-                        music.ImageHash = hash;
-                        music.CoverSourceStamp = revision;
-                        return true;
-                    });
-                    if (!current) return [];
-                }
-                return picture;
-            }
-            catch (Exception ex) when (ex is not OperationCanceledException)
-            {
-                _logger.LogWarning(ex, "Failed to resolve cover for {Path}", music.Path);
-                return await GetPicByteFromNet(music, isManual, cancellationToken) ?? [];
-            }
-        }
-
-        private static byte[] ReadEmbeddedPicture(Music music)
-        {
-            try
-            {
-                if (FastReadExtensions.Contains(music.Extension)) return AudioCoverReader.ReadCover(music.Path);
-                var pictures = new Track(music.Path).EmbeddedPictures;
-                return pictures is { Count: > 0 } ? pictures[0].PictureData : [];
-            }
-            catch (Exception ex) when (ex is not OutOfMemoryException)
-            {
-                _logger.LogWarning(ex, "Cannot read embedded cover for {Path}", music.Path);
-                return [];
-            }
-        }
-
-        internal static string GetRawCachePath(string imageHash)
-            => Path.Combine(AppSettings.MusicCoverCache, "Cache", $"{imageHash}_raw.bin");
-
-        internal static string FindRawCachePath(string imageHash)
-        {
-            // Version overrides live with the library and must remain available after a cache clear.
-            int separator = imageHash.IndexOf('-');
-            if (separator > 0 && imageHash.Length - separator - 1 == 64 &&
-                int.TryParse(imageHash.AsSpan(0, separator), NumberStyles.None, CultureInfo.InvariantCulture, out int id) && id > 0 &&
-                imageHash.AsSpan(separator + 1).IndexOfAnyExcept("0123456789ABCDEF") < 0)
-            {
-                var database = App.Services.GetRequiredService<MusicDatabaseService>().GetDbConnection();
-                string original = Path.Combine(Path.GetDirectoryName(database.DatabasePath)!, "VersionCovers", imageHash + ".bin");
-                if (File.Exists(original)) return original;
-            }
-            return Services.WebDav.WebDavCachePaths.FindCover(AppSettings.MusicCoverCache, imageHash);
         }
 
         private static readonly string[] AudioInfoProps =
@@ -919,53 +820,6 @@ namespace WinUIMusicPlayer.Utils
             }
         }
 
-        private static async Task<byte[]?> GetPicByteFromNet(
-            Music music,
-            bool isManual = false,
-            CancellationToken cancellationToken = default)
-        {
-            try
-            {
-                cancellationToken.ThrowIfCancellationRequested();
-                byte[] picture = null;
-                if (AppSettings.IsAutoCoverEnabled && !isManual)
-                {
-                    if (!Directory.Exists(AppSettings.MusicCoverCache))
-                    {
-                        Directory.CreateDirectory(AppSettings.MusicCoverCache);
-                    }
-                    string fileName = $"{music.Title}_{music.Album}_{music.Author}";
-                    fileName = InvalidFileNameCharsRegex.Replace(fileName, "_");
-                    string filePath = System.IO.Path.Combine(AppSettings.MusicCoverCache, fileName + ".bin");
-                    if (System.IO.File.Exists(filePath))
-                    {
-                        picture = await System.IO.File.ReadAllBytesAsync(filePath, cancellationToken);
-                    }
-                    else
-                    {
-                        picture ??= await App.Services.GetRequiredService<LrcService>()
-                            .GetMixedCoverImageAsync(music, cancellationToken);
-                        if (picture is not null)
-                        {
-                            await System.IO.File.WriteAllBytesAsync(filePath, picture, cancellationToken);
-                        }
-                    }
-                }
-                return picture;
-            }
-            catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
-            {
-                throw;
-            }
-            catch (Exception ex)
-            {
-                _logger.LogError(ex, $"GetPicByteFromNet 网络获取图片失败: {ex.Message}");
-                return null;
-            }
-        }
-
-
-
         public static DateTime GetSafeFileCreateTime(string filePath)
         {
             try
@@ -1315,40 +1169,16 @@ namespace WinUIMusicPlayer.Utils
             }
         }
 
-        public static void CleanupStaleCacheFiles()
+        public static void CleanupStaleCacheFiles(CancellationToken token = default)
         {
             try
             {
-                var cacheFolder = Path.Combine(AppSettings.MusicCoverCache, "Cache");
-                if (!Directory.Exists(cacheFolder)) return;
-
-                // 收集应保留的文件
-                var keepFiles = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-
-                // 当前尺寸的 .bmp 缩略图
-                var thumbPattern = $"*_{CoverLoadQueue.CoverSize}.bmp";
-                foreach (var f in Directory.EnumerateFiles(cacheFolder, thumbPattern))
-                    keepFiles.Add(f);
-
-                // _raw.bin 全尺寸缓存（与 coverSize 无关）
-                foreach (var f in Directory.EnumerateFiles(cacheFolder, "*_raw.bin"))
-                    keepFiles.Add(f);
-
-                foreach (var f in Directory.EnumerateFiles(cacheFolder, "*" + PlaybackCoverImage.CacheSuffix))
-                    keepFiles.Add(f);
-
-                // 删除旧格式/旧尺寸缓存
-                var cacheExts = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
-                    { ".bmp", ".raw", ".bgra8", ".png", ".jpg" };
-
-                foreach (var file in Directory.EnumerateFiles(cacheFolder))
-                {
-                    if (keepFiles.Contains(file)) continue;
-                    if (cacheExts.Contains(Path.GetExtension(file)))
-                        try { System.IO.File.Delete(file); } catch (Exception ex) { _logger.LogError(ex, $"CleanupStaleCacheFiles: {ex.Message}"); }
-                }
+                string root = AppSettings.MusicCoverCache;
+                CoverDiskMaintenance.Trim(root, token: token);
+                CoverDiskMaintenance.TrimRemote(root, token: token);
             }
-            catch (Exception ex) { _logger.LogError(ex, "CleanupStaleCacheFiles 失败"); }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException)
+            { _logger.LogWarning(ex, "清理封面缓存失败"); }
         }
 
         public static string PlayModeToString(PlayMode playMode)

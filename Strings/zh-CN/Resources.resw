@@ -3597,4 +3597,23 @@ SHA-256：{5}
   <data name="FavoriteM3u8ImportFailed" xml:space="preserve"><value>无法导入最爱。请确认 M3U8 文件可读取且格式正确。</value></data>
   <data name="FavoriteM3u8ExportFailed" xml:space="preserve"><value>无法导出最爱。请检查保存位置并重试。</value></data>
   <data name="FavoriteM3u8DetailsFailed" xml:space="preserve"><value>无法打开详情。请重试。</value></data>
+  <data name="RemoteSyncMode" xml:space="preserve"><value>同步模式</value></data>
+  <data name="RemoteSyncModePullOnly" xml:space="preserve"><value>仅自动拉取</value></data>
+  <data name="RemoteSyncModeBidirectional" xml:space="preserve"><value>双向同步</value></data>
+  <data name="RemoteSyncModePullOnlyHelp" xml:space="preserve"><value>仅自动从服务器拉取收藏和歌单，本地改动不会自动上传；需要时可在下方手动推送。播放记录仍按当前设置上报。</value></data>
+  <data name="RemoteSyncModeBidirectionalHelp" xml:space="preserve"><value>自动从服务器拉取并推送本地收藏和歌单改动。多端同时修改时可能相互覆盖。</value></data>
+  <data name="RemoteSyncPullNow" xml:space="preserve"><value>立即拉取</value></data>
+  <data name="RemoteSyncPushHeading" xml:space="preserve"><value>手动推送</value></data>
+  <data name="RemoteSyncPushNow" xml:space="preserve"><value>推送到服务器</value></data>
+  <data name="RemoteSyncPushHelp" xml:space="preserve"><value>手动将本机收藏、已配对歌单改动以及待发布的本机歌单推送到服务器。</value></data>
+  <data name="RemoteSyncPushBidirectionalHelp" xml:space="preserve"><value>当前为双向同步，本地改动会自动上传；也可手动立即推送。</value></data>
+  <data name="RemoteSyncPushConfirm" xml:space="preserve"><value>确定将本机的收藏和歌单改动推送到“{0}”？&#10;&#10;这会上传本机新增或取消的收藏、已配对歌单的改动以及尚未发布的本机歌单。多端使用时可能会覆盖其他设备上的改动。</value></data>
+  <data name="RemoteSyncSameNamePullHelp" xml:space="preserve"><value>两端各有一份同名歌单时自动配对，并仅从服务器拉取曲目；如需上传本地曲目请使用手动推送。</value></data>
+  <data name="RemoteSyncPublishPendingPush" xml:space="preserve"><value>已登记发布。关闭此窗口后点击“推送到服务器”即可上传。</value></data>
+  <data name="RemoteSyncDeletePendingPush" xml:space="preserve"><value>已登记删除两端歌单，请点击“推送到服务器”执行。</value></data>
+  <data name="RemoteSyncPushCompleted" xml:space="preserve"><value>已完成推送。</value></data>
+  <data name="RemoteSyncManualCompleted" xml:space="preserve"><value>同步已完成。</value></data>
+  <data name="RemoteSyncManualNoChanges" xml:space="preserve"><value>没有需要同步的改动。</value></data>
+  <data name="RemoteSyncManualPartial" xml:space="preserve"><value>部分改动仍待同步或需要确认。</value></data>
+  <data name="RemoteSyncManualCancelled" xml:space="preserve"><value>已取消同步。</value></data>
 </root>

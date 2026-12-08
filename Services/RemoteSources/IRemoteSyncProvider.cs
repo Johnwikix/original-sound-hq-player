@@ -3,6 +3,8 @@ using System.Collections.Generic;
 using System.Globalization;
 using System.Linq;
 using System.Net;
+using System.Security.Cryptography;
+using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
 using WinUIMusicPlayer.Model;
@@ -49,6 +51,31 @@ internal sealed record RemotePlaylistSnapshot(RemotePlaylist Playlist, IReadOnly
     int NonAudioEntryCount = 0)
 {
     public IEnumerable<string> TrackGuids => Entries.Select(static entry => entry.TrackGuid);
+
+    internal string GetDeleteFingerprint()
+    {
+        var builder = new StringBuilder();
+        AppendString(builder, Playlist.Guid);
+        AppendString(builder, Playlist.Name);
+        builder.Append(Playlist.CreatedAt.ToString(CultureInfo.InvariantCulture)).Append(':')
+            .Append(Playlist.UpdatedAt.ToString(CultureInfo.InvariantCulture)).Append(':')
+            .Append(NonAudioEntryCount.ToString(CultureInfo.InvariantCulture)).Append('\n');
+        foreach (var entry in Entries)
+        {
+            AppendString(builder, entry.TrackGuid);
+            AppendString(builder, entry.EntryId ?? "");
+        }
+        return Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(builder.ToString())));
+    }
+
+    internal void RequireDeleteFingerprint(string expected)
+    {
+        if (!string.Equals(GetDeleteFingerprint(), expected, StringComparison.Ordinal))
+            throw new RemoteSyncException(RemoteSyncFailure.PlaylistChanged);
+    }
+
+    private static void AppendString(StringBuilder target, string value) =>
+        target.Append(value.Length.ToString(CultureInfo.InvariantCulture)).Append(':').Append(value).Append('\n');
 }
 
 internal readonly record struct RemotePlaylistTrackMutation(string TrackGuid, bool Included,
@@ -69,7 +96,8 @@ internal enum RemoteSyncFailure
     InvalidResponse,
     Rejected,
     Connection,
-    UnknownWriteOutcome
+    UnknownWriteOutcome,
+    PlaylistChanged
 }
 
 internal sealed class RemoteSyncException(RemoteSyncFailure failure, HttpStatusCode? status = null, long? businessCode = null)
@@ -96,7 +124,7 @@ internal interface IRemoteSyncProvider : IRemoteMediaProvider
         bool provenCreatedByAccount = false);
     Task SetPlaylistTrackAsync(CatalogSession session, string expectedAccountKey, string playlistGuid,
         RemotePlaylistTrackMutation mutation, CancellationToken token);
-    Task DeletePlaylistAsync(CatalogSession session, string expectedAccountKey, string guid, CancellationToken token,
+    Task DeletePlaylistAsync(CatalogSession session, string expectedAccountKey, string guid, string expectedFingerprint, CancellationToken token,
         bool provenCreatedByAccount = false);
     Task<IReadOnlyList<RemotePlayHistoryEntry>> ReadPlayHistoryAsync(CatalogSession session, CancellationToken token, string? expectedAccountKey = null);
     Task ReportPlaybackAsync(CatalogSession session, string expectedAccountKey, RemotePlaybackReport report, CancellationToken token);
@@ -117,7 +145,7 @@ internal interface IRemoteSyncApi
         bool provenCreatedByAccount = false);
     Task SetPlaylistTrackAsync(WebDavSource source, string expectedAccountKey, string playlistGuid,
         RemotePlaylistTrackMutation mutation, CancellationToken token);
-    Task DeletePlaylistAsync(WebDavSource source, string expectedAccountKey, string guid, CancellationToken token,
+    Task DeletePlaylistAsync(WebDavSource source, string expectedAccountKey, string guid, string expectedFingerprint, CancellationToken token,
         bool provenCreatedByAccount = false);
     Task<IReadOnlyList<RemotePlayHistoryEntry>> GetPlayHistoryAsync(WebDavSource source, CancellationToken token, string? expectedAccountKey = null);
     Task ReportPlaybackAsync(WebDavSource source, string expectedAccountKey, RemotePlaybackReport report, CancellationToken token);

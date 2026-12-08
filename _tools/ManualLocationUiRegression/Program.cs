@@ -54,7 +54,12 @@ internal sealed partial class RegressionApp : Application, IXamlMetadataProvider
     {
         Resources.MergedDictionaries.Add(new XamlControlsResources());
         Resources.MergedDictionaries.Add(new ResourceDictionary { Source = new Uri("ms-appx:///Style/FloatingCommandStyle.xaml") });
-        UnhandledException += (_, error) => File.WriteAllText(Path.Combine(Program.Output, "unhandled.txt"), error.Exception.ToString());
+        UiLayoutDiagnostics.Initialize(Program.Output, () => App.MainWindow?.Content, _ => { });
+        UnhandledException += (_, error) =>
+        {
+            UiLayoutDiagnostics.Capture(error.Exception);
+            File.WriteAllText(Path.Combine(Program.Output, "unhandled.txt"), error.Exception.ToString());
+        };
         if (Environment.GetCommandLineArgs().Contains("--library-header"))
         {
             string result = Path.Combine(Program.Output, "library-header.txt");
@@ -156,6 +161,8 @@ internal sealed partial class TestWindow : Window
                 await CheckCrossDetailsNavigation();
                 await CheckBrowsePositions();
                 await CheckEmptyAndFavourite();
+                await CheckSelectorLayoutStressAsync();
+                await UiLayoutDiagnostics.StopAsync();
                 DispatcherQueue.TryEnqueue(Close);
                 return;
             }

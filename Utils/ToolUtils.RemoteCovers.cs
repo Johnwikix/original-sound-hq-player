@@ -2,6 +2,7 @@ using Microsoft.Extensions.DependencyInjection;
 using System;
 using System.Threading;
 using System.Threading.Tasks;
+using WinUIMusicPlayer.Helper;
 using WinUIMusicPlayer.Model;
 using WinUIMusicPlayer.Services;
 using WinUIMusicPlayer.WebService;
@@ -20,15 +21,15 @@ public partial class ToolUtils
             _activeRemoteCoverMatch?.Cancel();
     }
 
-    private static async Task<byte[]> GetRemoteRawImageAsync(Music music, bool isManual, CancellationToken token)
+    private static async Task<byte[]> GetRemoteRawImageAsync(CoverRequest version, bool isManual, CancellationToken token)
     {
-        var version = RemoteCoverVersion.Capture(music);
+        int generation = PlaybackCoverCache.Generation;
         var library = App.Services.GetRequiredService<WebDavLibraryService>();
-        var (bytes, canMatch) = await library.ReadCoverResultAsync(music, token).ConfigureAwait(false);
+        var (bytes, canMatch) = await library.ReadCoverResultAsync(version, token).ConfigureAwait(false);
         token.ThrowIfCancellationRequested();
-        if (version != RemoteCoverVersion.Capture(music)) return [];
+        if (!version.IsCurrent()) return [];
         if (bytes.Length != 0 || !canMatch || isManual || !AppSettings.IsAutoCoverEnabled ||
-            !string.IsNullOrEmpty(version.OverridePath)) return bytes;
+            !string.IsNullOrEmpty(version.CoverOverridePath)) return bytes;
 
         // A slow search in the library must not indefinitely delay the now-playing cover.
         using var matching = CancellationTokenSource.CreateLinkedTokenSource(token);
@@ -44,10 +45,10 @@ public partial class ToolUtils
         try
         {
             // Another cover consumer may have filled the cache while this request was waiting.
-            if (version != RemoteCoverVersion.Capture(music)) return [];
-            (bytes, canMatch) = await library.ReadCoverResultAsync(music, matching.Token).ConfigureAwait(false);
+            if (!version.IsCurrent()) return [];
+            (bytes, canMatch) = await library.ReadCoverResultAsync(version, matching.Token).ConfigureAwait(false);
             matching.Token.ThrowIfCancellationRequested();
-            if (version != RemoteCoverVersion.Capture(music)) return [];
+            if (!version.IsCurrent()) return [];
             if (bytes.Length != 0 || !canMatch || !AppSettings.IsAutoCoverEnabled) return bytes;
 
             lock (RemoteCoverMatchState)
@@ -58,12 +59,12 @@ public partial class ToolUtils
             try
             {
                 var matched = await App.Services.GetRequiredService<LrcService>()
-                    .GetMixedCoverImageAsync(music, matching.Token).ConfigureAwait(false);
+                    .GetMixedCoverImageAsync(version.Title, version.Author, version.Album, matching.Token).ConfigureAwait(false);
                 matching.Token.ThrowIfCancellationRequested();
-                if (matched is not { Length: > 0 } || version != RemoteCoverVersion.Capture(music)) return [];
-                await library.CacheMatchedCoverAsync(music, version.ImageHash, matched, matching.Token).ConfigureAwait(false);
+                if (matched is not { Length: > 0 } || !version.IsCurrent()) return [];
+                bool accepted = await library.CacheMatchedCoverAsync(version, matched, matching.Token, generation).ConfigureAwait(false);
                 matching.Token.ThrowIfCancellationRequested();
-                return version == RemoteCoverVersion.Capture(music) ? matched : [];
+                return accepted && version.IsCurrent() ? matched : [];
             }
             finally
             {
@@ -81,9 +82,4 @@ public partial class ToolUtils
         }
     }
 
-    private readonly record struct RemoteCoverVersion(string ImageHash, string? OverridePath, string Album, string Title, string Author)
-    {
-        public static RemoteCoverVersion Capture(Music music)
-            => new(music.ImageHash ?? "", music.CoverOverridePath, music.Album, music.Title, music.Author);
-    }
 }

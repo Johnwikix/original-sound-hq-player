@@ -63,13 +63,37 @@
                 IsOn="{x:Bind ViewModel.SyncEnabled, Mode=TwoWay}" />
         </controls:SettingsCard>
         <controls:SettingsCard
+            Header="{x:Bind tool:ToolUtils.GetString('RemoteSyncMode')}"
+            Description="{x:Bind ViewModel.SyncModeDescription, Mode=OneWay}"
+            IsEnabled="{x:Bind ViewModel.CanEditSyncMode, Mode=OneWay}">
+            <ComboBox
+                AutomationProperties.AutomationId="RemoteSyncMode"
+                AutomationProperties.Name="{x:Bind tool:ToolUtils.GetString('RemoteSyncMode')}"
+                AutomationProperties.HelpText="{x:Bind ViewModel.SyncModeDescription, Mode=OneWay}"
+                Width="232" MinWidth="0"
+                IsEnabled="{x:Bind ViewModel.CanEditSyncMode, Mode=OneWay}"
+                SelectedIndex="{x:Bind ViewModel.SyncModeIndex, Mode=TwoWay}">
+                <ComboBoxItem Content="{x:Bind tool:ToolUtils.GetString('RemoteSyncModePullOnly')}" />
+                <ComboBoxItem Content="{x:Bind tool:ToolUtils.GetString('RemoteSyncModeBidirectional')}" />
+            </ComboBox>
+        </controls:SettingsCard>
+        <controls:SettingsCard
             Header="{x:Bind tool:ToolUtils.GetString('RemoteSyncStatusHeading')}"
             IsEnabled="{x:Bind ViewModel.HasConnection, Mode=OneWay}"
             Description="{x:Bind ViewModel.StatusDescription, Mode=OneWay}">
             <Button AutomationProperties.AutomationId="RemoteSyncNow"
-                Content="{x:Bind tool:ToolUtils.GetString('RemoteSyncNow')}"
+                Content="{x:Bind ViewModel.SyncNowLabel, Mode=OneWay}"
                 Command="{x:Bind ViewModel.SyncNowCommand}"
                 IsEnabled="{x:Bind ViewModel.CanSync, Mode=OneWay}" />
+        </controls:SettingsCard>
+        <controls:SettingsCard
+            Header="{x:Bind tool:ToolUtils.GetString('RemoteSyncPushHeading')}"
+            Description="{x:Bind ViewModel.PushDescription, Mode=OneWay}"
+            IsEnabled="{x:Bind ViewModel.CanPush, Mode=OneWay}">
+            <Button AutomationProperties.AutomationId="RemoteSyncPushNow"
+                Content="{x:Bind tool:ToolUtils.GetString('RemoteSyncPushNow')}"
+                Click="OnPushNow"
+                IsEnabled="{x:Bind ViewModel.CanPush, Mode=OneWay}" />
         </controls:SettingsCard>
 
         <controls:SettingsCard Header="{x:Bind tool:ToolUtils.GetString('RemoteSyncSameName')}"

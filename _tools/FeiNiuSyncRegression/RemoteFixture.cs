@@ -9,6 +9,8 @@ internal sealed class RemoteFixture : IRemoteSyncApi
     internal int PlaylistListReads { get; private set; }
     internal int PlaylistDetailReads { get; private set; }
     internal int CreateCalls { get; private set; }
+    internal int RenameCalls { get; private set; }
+    internal int DeleteCalls { get; private set; }
     internal int RemoveCalls { get; private set; }
     internal int FavoriteWrites { get; private set; }
     internal int FavoriteReads { get; private set; }
@@ -19,6 +21,8 @@ internal sealed class RemoteFixture : IRemoteSyncApi
     internal bool LoseTrackResponseWithStaleRead { get; set; }
     internal bool AlternateFavorites { get; set; }
     internal string? MissingFavoriteTarget { get; set; }
+    internal Action<string>? BeforePlaylistDelete { get; set; }
+    internal Func<string, Task>? AfterPlaylistRead { get; set; }
     internal Func<Task>? AfterTrackWrite { get; set; }
     internal Func<CancellationToken, Task>? BeforeFavoritesRead { get; set; }
     private int _favoriteReads;
@@ -61,12 +65,13 @@ internal sealed class RemoteFixture : IRemoteSyncApi
         return Task.FromResult<IReadOnlyList<RemotePlaylist>>(Playlists.Values.Select(item => item.Playlist).ToArray());
     }
 
-    public Task<RemotePlaylistSnapshot> GetPlaylistAsync(WebDavSource source, string guid, CancellationToken token, string? expectedAccountKey = null)
+    public async Task<RemotePlaylistSnapshot> GetPlaylistAsync(WebDavSource source, string guid, CancellationToken token, string? expectedAccountKey = null)
     {
         Require(expectedAccountKey);
         PlaylistDetailReads++;
         if (!Playlists.TryGetValue(guid, out var snapshot)) throw new RemoteSyncException(RemoteSyncFailure.NotFound);
-        return Task.FromResult(snapshot);
+        if (AfterPlaylistRead is { } afterRead) await afterRead(guid);
+        return snapshot;
     }
 
     public Task<string> CreatePlaylistAsync(WebDavSource source, string expectedAccountKey, string name, CancellationToken token)
@@ -82,6 +87,7 @@ internal sealed class RemoteFixture : IRemoteSyncApi
         CancellationToken token, bool provenCreatedByAccount = false)
     {
         Require(expectedAccountKey);
+        RenameCalls++;
         var snapshot = Playlists[guid];
         Playlists[guid] = snapshot with { Playlist = snapshot.Playlist with { Name = name } };
         return Task.CompletedTask;
@@ -123,10 +129,14 @@ internal sealed class RemoteFixture : IRemoteSyncApi
         }
     }
 
-    public Task DeletePlaylistAsync(WebDavSource source, string expectedAccountKey, string guid, CancellationToken token,
+    public Task DeletePlaylistAsync(WebDavSource source, string expectedAccountKey, string guid, string expectedFingerprint, CancellationToken token,
         bool provenCreatedByAccount = false)
     {
         Require(expectedAccountKey);
+        token.ThrowIfCancellationRequested();
+        BeforePlaylistDelete?.Invoke(guid);
+        Playlists[guid].RequireDeleteFingerprint(expectedFingerprint);
+        DeleteCalls++;
         Playlists.Remove(guid);
         return Task.CompletedTask;
     }

@@ -159,7 +159,7 @@ namespace WinUIMusicPlayer.Model
         [Ignore]
         [System.Text.Json.Serialization.JsonIgnore]
         public Music? ArtistTileSource { get; set => SetProperty(ref field, value); }
-        public long CoverAudioWriteTicks { get; set; }
+        public long CoverAudioWriteTicks { get; set => SetProperty(ref field, value); }
         public string CoverSourceStamp { get; set => SetProperty(ref field, value); } = "";
         [Ignore] public string LocalTrackKey => IsCueTrack ? CuePath + "|" + CueTrackNo.ToString(System.Globalization.CultureInfo.InvariantCulture) : Path;
         [Ignore] public bool IsLocal => !IsRemote;

@@ -40,9 +40,9 @@ internal sealed class RemoteSyncApi(WebDavLibraryService library) : IRemoteSyncA
         WriteAsync(source, (provider, session, stop) => provider.SetPlaylistTrackAsync(session, expectedAccountKey,
             playlistGuid, mutation, stop), token);
 
-    public Task DeletePlaylistAsync(WebDavSource source, string expectedAccountKey, string guid, CancellationToken token,
+    public Task DeletePlaylistAsync(WebDavSource source, string expectedAccountKey, string guid, string expectedFingerprint, CancellationToken token,
         bool provenCreatedByAccount = false) => WriteAsync(source, (provider, session, stop) =>
-            provider.DeletePlaylistAsync(session, expectedAccountKey, guid, stop, provenCreatedByAccount), token);
+            provider.DeletePlaylistAsync(session, expectedAccountKey, guid, expectedFingerprint, stop, provenCreatedByAccount), token);
 
     public Task<IReadOnlyList<RemotePlayHistoryEntry>> GetPlayHistoryAsync(WebDavSource source, CancellationToken token,
         string? expectedAccountKey = null) => library.UseSyncAccountAsync(source, (provider, session, stop) =>

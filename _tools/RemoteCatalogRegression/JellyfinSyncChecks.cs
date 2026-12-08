@@ -151,20 +151,26 @@ internal static class JellyfinSyncChecks
         Check(snapshot.NonAudioEntryCount == 1 && snapshot.Entries.SequenceEqual([new(track, "opaque-entry", 0)]),
             "Jellyfin protects mixed-media playlist entries");
         int before = writes;
-        await RejectAsync(() => api.DeletePlaylistAsync(session, key, editable, token), RemoteSyncFailure.Forbidden);
+        await RejectAsync(() => api.DeletePlaylistAsync(session, key, editable, "", token), RemoteSyncFailure.Forbidden);
         await RejectAsync(() => api.RenamePlaylistAsync(session, key, readOnly, "Denied", token), RemoteSyncFailure.Forbidden);
-        await RejectAsync(() => api.DeletePlaylistAsync(session, key, mixed, token), RemoteSyncFailure.Forbidden);
+        await RejectAsync(() => api.DeletePlaylistAsync(session, key, mixed, snapshot.GetDeleteFingerprint(), token), RemoteSyncFailure.Forbidden);
         await RejectAsync(() => api.SetPlaylistTrackAsync(session, key, mixed, new(track, false, "video-entry"), token), RemoteSyncFailure.Rejected);
         Check(writes == before, "Jellyfin permission and non-audio checks precede dispatch");
         await api.RenamePlaylistAsync(session, key, owned, "Rename", token);
-        await api.DeletePlaylistAsync(session, key, owned, token);
+        var ownedSnapshot = await api.ReadPlaylistAsync(session, owned, token, key);
+        await api.DeletePlaylistAsync(session, key, owned, ownedSnapshot.GetDeleteFingerprint(), token);
         await api.RenamePlaylistAsync(session, key, editable, "Rename", token);
         await api.SetPlaylistTrackAsync(session, key, mixed, new(track, false, "opaque-entry"), token);
         mixVideo = false;
         hiddenVideo = true;
-        await RejectAsync(() => api.DeletePlaylistAsync(session, key, mixed, token), RemoteSyncFailure.Forbidden);
+        await RejectAsync(() => api.DeletePlaylistAsync(session, key, mixed, snapshot.GetDeleteFingerprint(), token), RemoteSyncFailure.Forbidden);
         hiddenVideo = false;
-        await api.DeletePlaylistAsync(session, key, mixed, token);
+        int beforeChangedDelete = writes;
+        await RejectAsync(() => api.DeletePlaylistAsync(session, key, mixed, snapshot.GetDeleteFingerprint(), token),
+            RemoteSyncFailure.PlaylistChanged);
+        Check(writes == beforeChangedDelete, "Jellyfin did not delete a playlist that changed after approval.");
+        var updatedMixed = await api.ReadPlaylistAsync(session, mixed, token, key);
+        await api.DeletePlaylistAsync(session, key, mixed, updatedMixed.GetDeleteFingerprint(), token);
         Check(await api.CreatePlaylistAsync(session, key, "Created", token) == owned, "Jellyfin create playlist ID");
         Check(starts == 0 && writes == before + 6, "non-playback operations must not send a playback report");
         await api.ReportPlaybackAsync(session, key, new(track, 1_700_000_000_123), token);

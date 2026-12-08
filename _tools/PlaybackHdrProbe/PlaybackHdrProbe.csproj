@@ -30,7 +30,7 @@
     <Compile Include="../../Controls/ImageSwitchType.cs" />
     <Compile Include="../../Constants/Time.cs" />
     <Content Include="../../Assets/default_cover_*.png" Link="Assets/%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
-    <Compile Include="../../Helper/PlaybackCoverImage.cs" />
+    <Compile Include="../../Helper/PlaybackCoverImage.cs;../../Helper/PlaybackCoverCache.cs" />
     <Compile Include="../../Helper/CustomAcrylicSystemBackdrop.cs" />
     <Compile Include="../../DesktopLyrics/DesktopLyricsMode.cs;../../DesktopLyrics/TaskbarDesktopLyricsHost.cs" />
     <Compile Include="../../Helper/WindowHelper.cs" />

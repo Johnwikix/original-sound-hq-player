@@ -3598,4 +3598,23 @@ SHA-256: {5}
   <data name="FavoriteM3u8ImportFailed" xml:space="preserve"><value>お気に入りをインポートできませんでした。M3U8 ファイルが有効で読み取れることを確認してください。</value></data>
   <data name="FavoriteM3u8ExportFailed" xml:space="preserve"><value>お気に入りをエクスポートできませんでした。保存先を確認して再試行してください。</value></data>
   <data name="FavoriteM3u8DetailsFailed" xml:space="preserve"><value>詳細を開けませんでした。再試行してください。</value></data>
+  <data name="RemoteSyncMode" xml:space="preserve"><value>同期モード</value></data>
+  <data name="RemoteSyncModePullOnly" xml:space="preserve"><value>自動取得のみ</value></data>
+  <data name="RemoteSyncModeBidirectional" xml:space="preserve"><value>双方向</value></data>
+  <data name="RemoteSyncModePullOnlyHelp" xml:space="preserve"><value>お気に入りとプレイリストをサーバーから自動取得のみ行います。ローカルの変更は手動で送信するまでアップロードされません。再生履歴の送信は現在の設定のまま継続します。</value></data>
+  <data name="RemoteSyncModeBidirectionalHelp" xml:space="preserve"><value>お気に入りとプレイリストの変更を自動で取得・送信します。複数端末で同時に編集すると上書きされる場合があります。</value></data>
+  <data name="RemoteSyncPullNow" xml:space="preserve"><value>今すぐ取得</value></data>
+  <data name="RemoteSyncPushHeading" xml:space="preserve"><value>手動送信</value></data>
+  <data name="RemoteSyncPushNow" xml:space="preserve"><value>サーバーへ送信</value></data>
+  <data name="RemoteSyncPushHelp" xml:space="preserve"><value>ローカルのお気に入り、紐付け済みプレイリストの変更、未公開のローカルプレイリストを手動でサーバーへ送信します。</value></data>
+  <data name="RemoteSyncPushBidirectionalHelp" xml:space="preserve"><value>双方向同期が有効なためローカルの変更は自動送信されます。今すぐ手動で送信することもできます。</value></data>
+  <data name="RemoteSyncPushConfirm" xml:space="preserve"><value>ローカルのお気に入りとプレイリストの変更を「{0}」へ送信しますか？&#10;&#10;追加・解除したお気に入り、紐付け済みプレイリストの変更、未公開のローカルプレイリストがアップロードされます。複数端末で使用している場合、他端末の変更を上書きすることがあります。</value></data>
+  <data name="RemoteSyncSameNamePullHelp" xml:space="preserve"><value>両端に同名のプレイリストが1件ずつある場合に自動で紐付け、サーバーからの取得のみ行います。ローカル曲のアップロードには手動送信を使用してください。</value></data>
+  <data name="RemoteSyncPublishPendingPush" xml:space="preserve"><value>公開待ちとして登録しました。このウィンドウを閉じて「サーバーへ送信」をクリックするとアップロードされます。</value></data>
+  <data name="RemoteSyncDeletePendingPush" xml:space="preserve"><value>両端のプレイリスト削除を登録しました。「サーバーへ送信」をクリックすると実行されます。</value></data>
+  <data name="RemoteSyncPushCompleted" xml:space="preserve"><value>送信が完了しました。</value></data>
+  <data name="RemoteSyncManualCompleted" xml:space="preserve"><value>同期が完了しました。</value></data>
+  <data name="RemoteSyncManualNoChanges" xml:space="preserve"><value>同期する変更はありません。</value></data>
+  <data name="RemoteSyncManualPartial" xml:space="preserve"><value>保留中または確認が必要な変更があります。</value></data>
+  <data name="RemoteSyncManualCancelled" xml:space="preserve"><value>同期をキャンセルしました。</value></data>
 </root>

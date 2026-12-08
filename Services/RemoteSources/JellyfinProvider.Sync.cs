@@ -139,7 +139,7 @@ internal sealed partial class JellyfinProvider
         throw new RemoteSyncException(RemoteSyncFailure.Rejected);
     }
 
-    public async Task DeletePlaylistAsync(CatalogSession session, string expectedAccountKey, string guid, CancellationToken token,
+    public async Task DeletePlaylistAsync(CatalogSession session, string expectedAccountKey, string guid, string expectedFingerprint, CancellationToken token,
         bool provenCreatedByAccount = false)
     {
         await VerifySyncAccountAsync(session, expectedAccountKey, token).ConfigureAwait(false);
@@ -148,6 +148,7 @@ internal sealed partial class JellyfinProvider
         if (!playlist.Playlist.CanDelete) throw RemoteSyncHttp.Forbidden();
         var snapshot = await ReadSyncPlaylistEntriesAsync(session, playlist, token).ConfigureAwait(false);
         if (!snapshot.Playlist.CanDelete || snapshot.NonAudioEntryCount != 0) throw RemoteSyncHttp.Forbidden();
+        snapshot.RequireDeleteFingerprint(expectedFingerprint);
         await WriteSyncAsync(session, HttpMethod.Delete, $"Items/{id}", token).ConfigureAwait(false);
     }
 

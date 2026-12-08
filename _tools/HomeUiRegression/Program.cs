@@ -683,7 +683,7 @@ internal sealed partial class RegressionApplication : Application, IXamlMetadata
             await Task.Delay(120);
             var artwork = await WinUIMusicPlayer.Utils.CoverLoadQueue.EnqueueArtworkAsync(songs[0], default, 800);
             var regular = await WinUIMusicPlayer.Utils.CoverLoadQueue.EnqueueAsync(songs[0], default);
-            Check(artwork.Source is Microsoft.UI.Xaml.Media.Imaging.SoftwareBitmapSource && regular is Microsoft.UI.Xaml.Media.Imaging.SoftwareBitmapSource
+            Check(artwork.Source is Microsoft.UI.Xaml.Media.Imaging.WriteableBitmap && regular is Microsoft.UI.Xaml.Media.Imaging.WriteableBitmap
                 && !ReferenceEquals(artwork.Source, regular) && artwork.EdgeColor.A == 255,
                 "shipping cover queue performs real WIC decode and gives hero and shelf independently owned sources");
             (artwork.Source as IDisposable)?.Dispose();
@@ -734,11 +734,13 @@ internal sealed partial class RegressionApplication : Application, IXamlMetadata
             {
                 await Wait(() => marshalCover.IsLoaded);
                 var marshalMusic = marshalCover.Music!;
-                var loadBefore = Field<CancellationTokenSource>(marshalCover, "_load");
+                await Wait(() => ((Image)marshalCover.FindName("CoverImage")).Source is not null);
+                var image = (Image)marshalCover.FindName("CoverImage");
+                var sourceBefore = image.Source;
                 await Task.Run(() => marshalMusic.ImageHash = "fixture-marshal-2");
                 Check(marshalMusic.ImageHash == "fixture-marshal-2",
                     "background ImageHash writes no longer marshal into the UI thread synchronously");
-                await Wait(() => !ReferenceEquals(Field<CancellationTokenSource>(marshalCover, "_load"), loadBefore));
+                await Wait(() => image.Source is not null && !ReferenceEquals(image.Source, sourceBefore));
             }
             finally { pageGrid.Children.Remove(marshalCover); }
             // 无封面时占位音符随卡片尺寸等比放大；固定 44px 在拼贴大卡上几乎不可见，像加载失败。
@@ -763,7 +765,7 @@ internal sealed partial class RegressionApplication : Application, IXamlMetadata
             (portraitArtwork.Source as IDisposable)?.Dispose();
             var portraitBytes = File.ReadAllBytes(WinUIMusicPlayer.Utils.CoverLoadQueue.GetThumbCachePath(portrait.ImageHash, 800));
             int portraitHeight = Math.Abs(System.Buffers.Binary.BinaryPrimitives.ReadInt32LittleEndian(portraitBytes.AsSpan(22)));
-            Check(portraitHeight <= 2048, "large carousel decoding bounds extreme portrait artwork allocations");
+            Check(portraitHeight == 800, "large carousel decoding bounds extreme portrait artwork allocations by its longest edge");
             await Capture(page, "home-populated.png");
             page.RequestedTheme = ElementTheme.Dark;
             page.Background = new SolidColorBrush(Microsoft.UI.ColorHelper.FromArgb(255, 32, 32, 32));
@@ -874,20 +876,39 @@ internal sealed partial class RegressionApplication : Application, IXamlMetadata
             carousel.ItemsSource = source;
             var stableCard = (HomeHeroCard)page.FindName("HomeHero");
             var animatedCover = (MusicCoverControl)stableCard.FindName("Artwork");
-            await Wait(() => ReferenceEquals(animatedCover.Music, baseTheme.Artwork) && ((Image)animatedCover.FindName("CoverImage")).Source is not null);
-            var firstImage = ((Image)animatedCover.FindName("CoverImage")).Source;
-            carousel.Move(1);
-            await Wait(() => ReferenceEquals(animatedCover.Music, differentArtwork)
-                && ((Image)animatedCover.FindName("CoverImage")).Source is { } image && !ReferenceEquals(image, firstImage));
-            var secondImage = ((Image)animatedCover.FindName("CoverImage")).Source;
-            Check(ReferenceEquals(stableCard, Descendants<HomeHeroCard>(carousel).Single())
-                && ReferenceEquals(firstImage, ((Image)animatedCover.FindName("PreviousImage")).Source)
-                && carousel.SlideFromRight && animatedCover.SlideFromRight,
-                "forward slide preserves the stable hero and previous owned cover behind the new artwork");
+            var animatedImage = (Image)animatedCover.FindName("CoverImage");
+            var previousImage = (Image)animatedCover.FindName("PreviousImage");
             var currentLayer = (Grid)animatedCover.FindName("CurrentLayer");
             var previousLayer = (Grid)animatedCover.FindName("PreviousLayer");
-            Check(ElementCompositionPreview.GetElementVisual(currentLayer).TryGetAnimationController("Offset") is not null
-                && ElementCompositionPreview.GetElementVisual(previousLayer).TryGetAnimationController("Opacity") is not null,
+            await Wait(() => ReferenceEquals(animatedCover.Music, baseTheme.Artwork) && animatedImage.Source is not null);
+            var firstImage = animatedImage.Source;
+            var animation = new TaskCompletionSource<(ImageSource? Current, ImageSource? Previous, bool Slide, bool Fade)>(
+                TaskCreationOptions.RunContinuationsAsynchronously);
+            long sourceCallback = animatedImage.RegisterPropertyChangedCallback(Image.SourceProperty, (_, _) =>
+            {
+                if (!ReferenceEquals(animatedCover.Music, differentArtwork) || animatedImage.Source is not { } image ||
+                    ReferenceEquals(image, firstImage)) return;
+                // The source setter runs before the animation is started in the same dispatch.
+                // Observe its controllers before yielding to the general fixture polling loop.
+                if (!animatedImage.DispatcherQueue.TryEnqueue(DispatcherQueuePriority.High, () => animation.TrySetResult((
+                    animatedImage.Source, previousImage.Source,
+                    ElementCompositionPreview.GetElementVisual(currentLayer).TryGetAnimationController("Offset") is not null,
+                    ElementCompositionPreview.GetElementVisual(previousLayer).TryGetAnimationController("Opacity") is not null))))
+                    animation.TrySetException(new InvalidOperationException("The animation observation could not be dispatched."));
+            });
+            (ImageSource? Current, ImageSource? Previous, bool Slide, bool Fade) observed;
+            try
+            {
+                carousel.Move(1);
+                observed = await animation.Task.WaitAsync(TimeSpan.FromSeconds(5));
+            }
+            finally { animatedImage.UnregisterPropertyChangedCallback(Image.SourceProperty, sourceCallback); }
+            var secondImage = observed.Current;
+            Check(ReferenceEquals(stableCard, Descendants<HomeHeroCard>(carousel).Single())
+                && secondImage is not null && !ReferenceEquals(secondImage, firstImage) && ReferenceEquals(firstImage, observed.Previous)
+                && carousel.SlideFromRight && animatedCover.SlideFromRight,
+                "forward slide preserves the stable hero and previous owned cover behind the new artwork");
+            Check(observed.Slide && observed.Fade,
                 "upstream image slide and previous-image fade run on real composition visuals");
             carousel.Move(-1);
             await Wait(() => ReferenceEquals(animatedCover.Music, baseTheme.Artwork)
@@ -1255,7 +1276,7 @@ internal sealed partial class RegressionApplication : Application, IXamlMetadata
         {
             if (home is not null) await home.StopAsync();
             window?.Close();
-            WinUIMusicPlayer.Utils.CoverLoadQueue.Shutdown();
+            await WinUIMusicPlayer.Utils.CoverLoadQueue.ShutdownAsync();
             await database.CloseAsync();
             Exit();
         }

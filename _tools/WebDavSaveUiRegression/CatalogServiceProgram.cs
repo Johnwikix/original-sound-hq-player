@@ -564,7 +564,7 @@ internal sealed partial class CatalogServiceApp : Application
                 string oldMiss = WebDavCachePaths.MissingCover(cacheRoot, oldHash);
                 await File.WriteAllBytesAsync(oldRaw, [], token);
                 await File.WriteAllBytesAsync(oldMiss, [], token);
-                byte[] fallback = [1, 2, 3, 4];
+                byte[] fallback = CreateMatchedCoverFixture(31);
                 await service.CacheMatchedCoverAsync(playing, oldHash, fallback, token);
                 string oldMatch = WebDavCachePaths.MatchedCover(cacheRoot, oldHash);
                 Check(File.Exists(oldMatch) && (await service.ReadCoverAsync(playing, token)).AsSpan().SequenceEqual(fallback),
@@ -591,6 +591,18 @@ internal sealed partial class CatalogServiceApp : Application
         finally { await sqlite.CloseAsync(); }
     }
 
+    private static byte[] CreateMatchedCoverFixture(byte red)
+    {
+        // One opaque BGRA pixel in a top-down BMP.
+        byte[] bmp = [
+            66, 77, 58, 0, 0, 0, 0, 0, 0, 0, 54, 0, 0, 0, 40, 0, 0, 0,
+            1, 0, 0, 0, 255, 255, 255, 255, 1, 0, 32, 0, 0, 0, 0, 0,
+            4, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+            0, 0, red, 255
+        ];
+        return bmp;
+    }
+
     private static async Task CheckJellyfinCoverCacheAsync(WebDavLibraryService service, WebDavSource source, Music missing,
         Music sibling, Music noCandidate, byte[] serverArt, CancellationToken token)
     {
@@ -605,7 +617,7 @@ internal sealed partial class CatalogServiceApp : Application
         var missingResult = await service.ReadCoverResultAsync(missing, token);
         Check(missingResult.CanMatch && missingResult.Bytes.Length == 0 && File.Exists(negative),
             "legacy zero cache did not resolve into a confirmed 404");
-        byte[] fixtureMatch = [1, 2, 3, 4];
+        byte[] fixtureMatch = CreateMatchedCoverFixture(70);
         await service.CacheMatchedCoverAsync(missing, "outdated-hash", fixtureMatch, token);
         Check(!File.Exists(matched), "a stale matching result reached the cache");
         await service.CacheMatchedCoverAsync(missing, missing.ImageHash, fixtureMatch, token);
@@ -614,7 +626,7 @@ internal sealed partial class CatalogServiceApp : Application
             "matched cover was not reused");
         Check(await service.ReadCoverResultAsync(sibling, token) is { CanMatch: true, Bytes.Length: 0 },
             "another track inherited its sibling's matched cover");
-        byte[] differentMatch = [8, 7, 6];
+        byte[] differentMatch = CreateMatchedCoverFixture(129);
         await service.CacheMatchedCoverAsync(sibling, sibling.ImageHash, differentMatch, token);
         Check((await service.ReadCoverResultAsync(sibling, token)).Bytes.AsSpan().SequenceEqual(differentMatch),
             "same-album sibling could not retain a different matched cover");

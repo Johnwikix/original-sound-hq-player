@@ -14,7 +14,7 @@ namespace WinUIMusicPlayer.Services;
 internal static partial class LibraryDatabaseMigration
 {
     // 已使用过 v16 的曲库仍受支持，早期版本留下的徽标列由 SQLite 原样保留。
-    internal const int CurrentVersion = 20;
+    internal const int CurrentVersion = 22;
     internal const string ActiveFile = "MusicDatabase.song-v1.db";
     internal const string LegacyFile = "MusicDatabase.db";
     private const string CheckpointTable = "LibraryMigrationCheckpoint";

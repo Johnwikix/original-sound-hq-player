@@ -102,6 +102,7 @@ internal sealed partial class RegressionApp : Application, IXamlMetadataProvider
 
             await ExerciseFixedCasesAsync(window, panel, viewModel, sync, db, sources);
             await ExerciseProtocolsAsync(window, panel, viewModel, sync, db, sources, lastFm);
+            await ExerciseSyncModeAndPushAsync(window, panel, viewModel, sync, db, sources);
             await ExercisePullAndHeightAsync(window, panel, viewModel, sync);
             File.WriteAllText(ResultPath, string.Join(Environment.NewLine, _results) + Environment.NewLine);
             Environment.ExitCode = _results.Any(result => result.StartsWith("FAIL", StringComparison.Ordinal)) ? 1 : 0;
@@ -179,7 +180,9 @@ internal sealed partial class RegressionApp : Application, IXamlMetadataProvider
         await viewModel.PublishPlaylistCommand.ExecuteAsync(null);
         await SettleAsync();
         Check(viewModel.LocalPlaylist is { Id: 2, IsBound: true, IsPendingCreate: true } && viewModel.RemotePlaylist?.Guid == "remote-2" &&
-            local.SelectedIndex == 1 && remote.SelectedIndex == 1, "async refresh retains both selected identities");
+            local.SelectedIndex == 1 && remote.SelectedIndex == 1 &&
+            viewModel.HasManagerNotice && viewModel.ManagerNotice == ToolUtils.GetString("RemoteSyncPublishPendingPush"),
+            "async refresh retains both selected identities and notes pending manual push");
         Check(!publish.IsEnabled && import.IsEnabled && viewModel.HasPendingPlaylistCreation &&
             Math.Abs(DialogWidth(dialog) - frameWidth) < 1.1 && sync.Writes == 1,
             "a pending publish disables duplicate upload, preserves import, and keeps frame size");
@@ -316,14 +319,15 @@ internal sealed partial class RegressionApp : Application, IXamlMetadataProvider
         await SettleAsync();
         var controls = new Control[]
         {
-            sourceBox, Find<ToggleSwitch>(panel, "RemoteSyncEnabled"), Find<Button>(panel, "RemoteSyncNow"),
+            sourceBox, Find<ToggleSwitch>(panel, "RemoteSyncEnabled"), Find<ComboBox>(panel, "RemoteSyncMode"),
+            Find<Button>(panel, "RemoteSyncNow"), Find<Button>(panel, "RemoteSyncPushNow"),
             Find<Button>(panel, "RemoteSyncSameName"), Find<Control>(panel, "RemoteSyncOtherPlaylists"),
             Find<Control>(panel, "RemoteSyncIssues")
         };
         Check(controls.All(control => control.Visibility == Visibility.Visible && control.ActualHeight > 0 && !control.IsEnabled)
             && !viewModel.SyncEnabled && !viewModel.CanManagePlaylists && viewModel.Issues.Length == 0
             && viewModel.ConnectionDescription == ToolUtils.GetString("RemoteSyncNoSources"),
-            "removing the last source keeps all six settings visible and disabled with a connection hint");
+            "removing the last source keeps all eight settings visible and disabled with a connection hint");
         Check(Descendants(panel).OfType<ToggleSwitch>().Count() == 1 && sync.SettingsWrites == 0,
             "empty media server settings show one sync switch and save nothing");
     }
@@ -472,8 +476,9 @@ internal sealed partial class RegressionApp : Application, IXamlMetadataProvider
         Check(!await viewModel.DeleteBothAsync(target) && sync.LastDeletion is null,
             "a changed account invalidates an already displayed delete confirmation");
         sync.AccountKey = "account-2";
-        Check(await viewModel.DeleteBothAsync(target) && sync.LastDeletion == (2, 8, "cloud-y", "account-2"),
-            "explicit deletion passes the exact confirmed pair to the guarded service");
+        Check(await viewModel.DeleteBothAsync(target) && sync.LastDeletion == (2, 8, "cloud-y", "account-2") &&
+            viewModel.PushDescription == ToolUtils.GetString("RemoteSyncDeletePendingPush"),
+            "explicit deletion passes the exact confirmed pair and prompts manual push in pull-only mode");
         await CloseAsync(panel, manager);
 
         async Task RemovePanelAsync()
@@ -509,11 +514,15 @@ internal sealed partial class RegressionApp : Application, IXamlMetadataProvider
         var picker = Find<ComboBox>(panel, "RemoteSyncSource");
         var notice = Find<InfoBar>(panel, "RemoteSyncLastFmNotice");
         var toggle = Find<ToggleSwitch>(panel, "RemoteSyncEnabled");
+        var modePicker = Find<ComboBox>(panel, "RemoteSyncMode");
         var syncNow = Find<Button>(panel, "RemoteSyncNow");
+        var pushNow = Find<Button>(panel, "RemoteSyncPushNow");
         var syncSameName = Find<Button>(panel, "RemoteSyncSameName");
         var cards = Descendants(panel).OfType<CommunityToolkit.WinUI.Controls.SettingsCard>().ToArray();
         var enableCard = cards.Single(card => ReferenceEquals(card.Content, toggle));
+        var modeCard = cards.Single(card => ReferenceEquals(card.Content, modePicker));
         var statusCard = cards.Single(card => ReferenceEquals(card.Content, syncNow));
+        var pushCard = cards.Single(card => ReferenceEquals(card.Content, pushNow));
         var sameNameCard = cards.Single(card => ReferenceEquals(card.Content, syncSameName));
         string enabledHelp = ToolUtils.GetString("RemoteSyncEnabledHelp");
         string lastSuccess = string.Format(CultureInfo.CurrentCulture, ToolUtils.GetString("RemoteSyncLastSuccess"),
@@ -522,14 +531,18 @@ internal sealed partial class RegressionApp : Application, IXamlMetadataProvider
             string.Format(CultureInfo.CurrentCulture, ToolUtils.GetString("RemoteSyncPendingCount"), 2),
             string.Format(CultureInfo.CurrentCulture, ToolUtils.GetString("RemoteSyncConflictCount"), 3),
             string.Format(CultureInfo.CurrentCulture, ToolUtils.GetString("RemoteSyncPlaybackCounts"), 4, 5, 6));
-        string sameNameHelp = ToolUtils.GetString("RemoteSyncSameNameHelp");
+        string sameNameHelp = ToolUtils.GetString("RemoteSyncSameNamePullHelp");
         picker.SelectedIndex = 0;
         await SettleAsync();
-        Check(SelectedLabel(picker) == "Fnos · FeiNiu Music" && toggle.IsOn && viewModel.CanManagePlaylists,
-            "multi-connection selector lists supported protocols and retains FeiNiu settings");
+        Check(SelectedLabel(picker) == "Fnos · FeiNiu Music" && toggle.IsOn && viewModel.CanManagePlaylists &&
+            modePicker.SelectedIndex == 0 && modePicker.IsEnabled && pushNow.IsEnabled &&
+            Equals(modeCard.Description, ToolUtils.GetString("RemoteSyncModePullOnlyHelp")) &&
+            Equals(pushCard.Description, ToolUtils.GetString("RemoteSyncPushHelp")),
+            "multi-connection selector lists supported protocols and retains FeiNiu pull-only settings");
         Check(syncNow.Command == viewModel.SyncNowCommand && syncSameName.Command == viewModel.SyncSameNameCommand &&
+            Equals(syncNow.Content, ToolUtils.GetString("RemoteSyncPullNow")) &&
             Equals(statusCard.Description, ToolUtils.GetString("RemoteSyncReady")) && Equals(sameNameCard.Description, sameNameHelp),
-            "FeiNiu settings bind both operations and show the ready status and same-name playlist guidance");
+            "FeiNiu settings bind both operations and show pull-only status and same-name guidance");
         picker.SelectedIndex = 1;
         await SettleAsync();
         Check(SelectedLabel(picker) == "Living room · Jellyfin" && toggle.IsOn && viewModel.CanManagePlaylists
@@ -563,7 +576,7 @@ internal sealed partial class RegressionApp : Application, IXamlMetadataProvider
             && selected.Children.OfType<TextBlock>().Any(text => text.Text == LongName && text.TextTrimming == TextTrimming.CharacterEllipsis)
             && selected.Children.OfType<TextBlock>().Any(text => text.Text == " · Navidrome")
             && Math.Abs(picker.ActualWidth - pickerWidth) < 1.1
-            && !toggle.IsOn && !viewModel.CanManagePlaylists && !syncNow.IsEnabled && !syncSameName.IsEnabled
+            && !toggle.IsOn && !viewModel.CanManagePlaylists && !modePicker.IsEnabled && !syncNow.IsEnabled && !pushNow.IsEnabled && !syncSameName.IsEnabled
             && Equals(statusCard.Description, ToolUtils.GetString("RemoteSyncOff"))
             && Equals(enableCard.Description, enabledHelp) && AutomationProperties.GetHelpText(toggle) == enabledHelp,
             $"long Navidrome connection retains full tooltip and stable width at {picker.ActualWidth:F0} DIP");
@@ -631,6 +644,127 @@ internal sealed partial class RegressionApp : Application, IXamlMetadataProvider
         Check(sync.GetSettings(2) is { FavoritesEnabled: true, PlaylistsEnabled: true, PlaybackEnabled: true }
             && viewModel.SyncDescription == ToolUtils.GetString("RemoteSyncEnabledHelp"),
             "re-enabling a formerly partial connection activates every feature and clears its legacy description");
+    }
+
+    private async Task ExerciseSyncModeAndPushAsync(Window window, RemoteSyncSettingsControl panel,
+        RemoteSyncViewModel viewModel, RemoteSyncService sync, MusicDatabaseService db, WebDavLibraryService sources)
+    {
+        window.AppWindow.Resize(new(410, 650));
+        await WaitForAsync(() => panel.XamlRoot.Size.Width < 490);
+        var picker = Find<ComboBox>(panel, "RemoteSyncSource");
+        var toggle = Find<ToggleSwitch>(panel, "RemoteSyncEnabled");
+        var modePicker = Find<ComboBox>(panel, "RemoteSyncMode");
+        var syncNow = Find<Button>(panel, "RemoteSyncNow");
+        var pushNow = Find<Button>(panel, "RemoteSyncPushNow");
+        var cards = Descendants(panel).OfType<CommunityToolkit.WinUI.Controls.SettingsCard>().ToArray();
+        var modeCard = cards.Single(card => ReferenceEquals(card.Content, modePicker));
+        var pushCard = cards.Single(card => ReferenceEquals(card.Content, pushNow));
+        var sameNameCard = cards.Single(card => ReferenceEquals(card.Content, Find<Button>(panel, "RemoteSyncSameName")));
+
+        picker.SelectedIndex = 0;
+        await SettleAsync();
+        double modeWidth = modePicker.ActualWidth;
+        int writesBefore = sync.SettingsWrites;
+        modePicker.SelectedIndex = 1;
+        await WaitForAsync(() => sync.SettingsWrites == writesBefore + 1);
+        await SettleAsync();
+        Check(sync.GetSettings(1).SyncMode == RemoteSyncMode.Bidirectional &&
+            Math.Abs(modePicker.ActualWidth - modeWidth) < 1.1 &&
+            Equals(syncNow.Content, ToolUtils.GetString("RemoteSyncNow")) &&
+            Equals(modeCard.Description, ToolUtils.GetString("RemoteSyncModeBidirectionalHelp")) &&
+            Equals(pushCard.Description, ToolUtils.GetString("RemoteSyncPushBidirectionalHelp")) &&
+            Equals(sameNameCard.Description, ToolUtils.GetString("RemoteSyncSameNameHelp")) &&
+            Descendants(panel).OfType<ToggleSwitch>().Count() == 1,
+            "switching to bidirectional mode updates labels, descriptions, persists SyncMode, and keeps one ToggleSwitch");
+
+        toggle.IsOn = false;
+        await WaitForAsync(() => sync.SettingsWrites == writesBefore + 2);
+        toggle.IsOn = true;
+        await WaitForAsync(() => sync.SettingsWrites == writesBefore + 3);
+        Check(sync.GetSettings(1).SyncMode == RemoteSyncMode.Bidirectional && modePicker.SelectedIndex == 1,
+            "toggling sync off and back on preserves bidirectional SyncMode");
+
+        picker.SelectedIndex = 2;
+        await SettleAsync();
+        Check(modePicker.SelectedIndex == 0 && sync.SettingsWrites == writesBefore + 3 &&
+            Equals(syncNow.Content, ToolUtils.GetString("RemoteSyncPullNow")),
+            "switching back to a pull-only source restores mode selection without writing settings");
+
+        Activate(panel, "OnPushNow", pushNow);
+        var confirmCancel = await OpenedAsync();
+        Check(confirmCancel.DefaultButton == ContentDialogButton.Close &&
+            Descendants((DependencyObject)confirmCancel.Content).OfType<TextBlock>().Any(text =>
+                text.Text == string.Format(CultureInfo.CurrentCulture, ToolUtils.GetString("RemoteSyncPushConfirm"), LongName)) &&
+            sync.PushCalls == 0,
+            "manual push shows a confirmation dialog defaulting to close without pushing");
+        await CloseAsync(panel, confirmCancel);
+        Check(sync.PushCalls == 0, "cancelling manual push confirmation performs no push");
+
+        Activate(panel, "OnPushNow", pushNow);
+        var confirmPush = await OpenedAsync();
+        var primaryButton = Descendants(confirmPush).OfType<Button>().Single(button => button.Name == "PrimaryButton");
+        ((IInvokeProvider)new ButtonAutomationPeer(primaryButton)).Invoke();
+        await WaitForAsync(() => sync.PushCalls == 1);
+        var openField = typeof(RemoteSyncSettingsControl).GetField("_dialogOpen", BindingFlags.Instance | BindingFlags.NonPublic)!;
+        await WaitForAsync(() => openField.GetValue(panel) is false);
+        await SettleAsync();
+        Check(sync.LastPushSourceId == 3 &&
+            Equals(pushCard.Description, ToolUtils.GetString("RemoteSyncPushCompleted")),
+            "confirming manual push sends PushNowAsync for the active source and shows completion");
+
+        var target = viewModel.GetPushTarget()!;
+        foreach (var (result, key, warning) in new (RemoteSyncOperationResult, string, string?)[]
+        {
+            (new(RemoteSyncOutcome.NoChanges), "RemoteSyncManualNoChanges", null),
+            (new(RemoteSyncOutcome.Partial, "UnknownWriteOutcome"), "RemoteSyncManualPartial", "RemoteSyncUnknown"),
+            (new(RemoteSyncOutcome.Failed, "AccountChanged"), "RemoteSyncPushHelp", "RemoteSyncAccountChanged"),
+            (new(RemoteSyncOutcome.Cancelled), "RemoteSyncManualCancelled", null)
+        })
+        {
+            sync.ManualSyncResult = result;
+            await viewModel.PushNowAsync(target);
+            await SettleAsync();
+            Check(Equals(pushCard.Description, ToolUtils.GetString(key)) &&
+                viewModel.Warning == (warning is null ? "" : ToolUtils.GetString(warning)),
+                $"manual push reports {result.Outcome} in the settings card and warning");
+        }
+        sync.ManualSyncResult = new(RemoteSyncOutcome.Failed, "Connection");
+        await viewModel.SyncNowCommand.ExecuteAsync(null);
+        Check(viewModel.Warning == ToolUtils.GetString("RemoteSyncConnection"),
+            "manual pull uses the service failure result for its warning");
+        sync.ManualSyncResult = new(RemoteSyncOutcome.Succeeded);
+
+        int pushesBeforeLeave = sync.PushCalls;
+        Activate(panel, "OnPushNow", pushNow);
+        var dismissOnLeave = await OpenedAsync();
+        var dismissed = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        dismissOnLeave.Closed += (_, _) => dismissed.TrySetResult();
+        var unloaded = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        RoutedEventHandler onUnloaded = (_, _) => unloaded.TrySetResult();
+        panel.Unloaded += onUnloaded;
+        try
+        {
+            window.Content = new Grid();
+            await unloaded.Task.WaitAsync(TimeSpan.FromSeconds(8));
+        }
+        finally { panel.Unloaded -= onUnloaded; }
+        await dismissed.Task.WaitAsync(TimeSpan.FromSeconds(8));
+        window.Content = panel;
+        await WaitForAsync(() => panel.IsLoaded && viewModel.CanEdit);
+        Check(sync.PushCalls == pushesBeforeLeave, "leaving the settings panel dismisses push confirmation without pushing");
+
+        db.Sources = [.. db.Sources, new(6, "Playback only", Kind: RemoteSourceKind.Navidrome)];
+        sync.Settings[6] = new(6, FavoritesEnabled: false, PlaylistsEnabled: false, PlaybackEnabled: true);
+        sources.NotifySourcesChanged();
+        await WaitForAsync(() => viewModel.Connections.Length == 5);
+        picker.SelectedIndex = 4;
+        await SettleAsync();
+        Check(toggle.IsOn && syncNow.IsEnabled && !modePicker.IsEnabled && !pushNow.IsEnabled &&
+            Equals(syncNow.Content, ToolUtils.GetString("RemoteSyncNow")),
+            "a playback-only connection disables library sync mode and manual push while keeping status sync active");
+        picker.SelectedIndex = 0;
+        await SettleAsync();
+        window.AppWindow.Resize(new(940, 740));
     }
 
     private async Task ExerciseOriginsAsync(RemoteSyncSettingsControl panel, RemoteSyncService sync)

@@ -154,8 +154,12 @@ public sealed partial class PlayingDetailPage
                 if (hash is not null)
                 {
                     string rawPath = ToolUtils.FindRawCachePath(hash);
-                    var cover = await PlaybackSceneCover.ReadPlaybackAsync(rawPath, token, limit);
-                    if (cover is not null) return (cover, false);
+                    if (rawPath.Length > 0)
+                    {
+                        var cover = await PlaybackSceneCover.ReadPlaybackAsync(rawPath, token, limit,
+                            ToolUtils.GetDisplayCoverCachePath(rawPath));
+                        if (cover is not null) return (cover, false);
+                    }
                 }
                 return (await PlaybackSceneCover.ReadDefaultAsync(isDark, token, limit), true);
             }, token);

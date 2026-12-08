@@ -88,6 +88,12 @@ public partial class MusicDatabaseService
     public Task<List<Music>> GetVisibleMusicAsync() => _dbConnection.QueryAsync<Music>(
         "SELECT Music.* FROM Music WHERE IsDetached=0 ORDER BY Title");
     public Task<RemoteTrack?> GetRemoteTrackAsync(int musicId) => _dbConnection.FindAsync<RemoteTrack>(musicId)!;
+    internal Task<RemoteTrack?> GetRemoteCoverTrackAsync(int musicId, int sourceId, string path, string hash, string overridePath) =>
+        _dbConnection.FindWithQueryAsync<RemoteTrack>("""
+            SELECT r.* FROM RemoteTrack r JOIN Music m ON r.MusicId=m.Id
+            WHERE m.Id=? AND m.SourceId=? AND r.SourceId=m.SourceId AND m.Path=? AND coalesce(m.CoverOverridePath,'')=?
+              AND (coalesce(m.ImageHash,'')=? OR (?='' AND coalesce(r.CoverId,'')=''))
+            """, musicId, sourceId, path, overridePath, hash, hash)!;
     public Task<List<RemoteTrack>> GetVisibleRemoteTracksAsync() => _dbConnection.QueryAsync<RemoteTrack>(
         "SELECT r.* FROM RemoteTrack r WHERE EXISTS(SELECT 1 FROM Music m WHERE m.Id=r.MusicId AND m.IsDetached=0)");
     public Task<Music?> GetRemoteMusicAsync(int sourceId, string href) =>

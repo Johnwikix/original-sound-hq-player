@@ -11,6 +11,8 @@ namespace WinUIMusicPlayer.Model
     public sealed class Music : INotifyPropertyChanged
     {
         public event PropertyChangedEventHandler? PropertyChanged;
+        public int Id { get; init; }
+        public int SourceId => IsRemote ? 1 : 0;
         public long CoverAudioWriteTicks { get; set; }
         public string CoverSourceStamp { get; set { if (field == value) return; field = value; PropertyChanged?.Invoke(this, new(nameof(CoverSourceStamp))); } } = "";
         public string CoverOverridePath { get; set; } = "";
@@ -98,11 +100,6 @@ namespace WinUIMusicPlayer.State
 }
 namespace WinUIMusicPlayer.Services
 {
-    public sealed class WebDavLibraryService
-    {
-        internal Task TrimCoverCacheAsync(string path, CancellationToken token)
-            => Task.CompletedTask;
-    }
     public sealed class PlaybackCommands
     {
         public ICommand ToggleCommand { get; } = new TestCommand();
@@ -140,18 +137,19 @@ namespace WinUIMusicPlayer.Utils
         internal static TaskCompletionSource? ReadStarted, ContinueRead;
         internal static Func<bool>? IsRemoteMatchingEnabled;
         internal static bool GetIsLightTheme() => true;
-        internal static async Task<byte[]> GetRawImage(Model.Music music, bool manual, CancellationToken token)
+        internal static async Task<CoverData?> ReadCoverAsync(CoverRequest request, CancellationToken token)
         {
+            var music = request.Music;
             Interlocked.Increment(ref RawReads);
             ReadStarted?.TrySetResult();
             if (ContinueRead is { } gate) await gate.Task.WaitAsync(token);
-            if (music.IsRemote && IsRemoteMatchingEnabled?.Invoke() != true) return [];
-            if (music.Path.Length == 0) return [];
+            if (music.IsRemote && IsRemoteMatchingEnabled?.Invoke() != true) return new([], request);
+            if (music.Path.Length == 0) return new([], request);
             byte[] bytes = await File.ReadAllBytesAsync(music.Path, token);
             try { await PlaybackCoverCache.StoreAsync(FindRawCachePath(music.ImageHash), bytes, token); }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
             { Interlocked.Increment(ref StoreFailures); }
-            return bytes;
+            return request.IsCurrent() ? new(bytes, request) : null;
         }
     }
 }

@@ -90,6 +90,16 @@ try
     api.Playlists.Add("existing-cloud", new(new("existing-cloud", "Cloud", true, true), [new("cloud-loved"), new("uncataloged")]));
     var service = new RemoteSyncService(new(database), new(), api, NullLogger<RemoteSyncService>.Instance);
     await service.ConfigureAsync(1, true, true, false);
+    Check(service.GetSettings(1).SyncMode == RemoteSyncMode.PullOnly, "new sync source defaults to pull-only");
+    await service.SyncNowAsync(1);
+    Check(service.GetStatus(1).Problem is null && api.FavoriteWrites == 0 && api.CreateCalls == 0 &&
+        api.Favorites.SetEquals(["cloud-loved"]) &&
+        await database.ExecuteScalarAsync<bool>("SELECT IsFavorite FROM Song WHERE Id=1") &&
+        await database.ExecuteScalarAsync<bool>("SELECT IsFavorite FROM Song WHERE Id=3") &&
+        await database.ExecuteScalarAsync<int>("SELECT COUNT(*) FROM PlayList") == 1,
+        "pull-only imports remote favorite while leaving local heart and playlist unpushed");
+
+    await service.ConfigureAsync(1, true, true, false, RemoteSyncMode.Bidirectional);
     await service.SyncNowAsync(1);
     await service.SyncNowAsync(1);
     Check(service.GetStatus(1).Problem is null, "first sync succeeded");
@@ -250,6 +260,9 @@ try
     await PlaybackChecks.RunAsync(database, service);
     await DeleteConfirmationChecksAsync(database, service, api);
     await MissingFavoriteDoesNotBlockOthersAsync(database, service, api);
+    await PullOnlyPlaylistAndPushChecksAsync(Path.Combine(directory, "pull-only"), Initialize);
+    await DeleteAuthorizationChecksAsync(Path.Combine(directory, "delete-authorization"), Initialize);
+    await VerificationPushResultChecksAsync(Path.Combine(directory, "verification-push"), Initialize);
 
     int existingWrites = api.FavoriteWrites;
     api.Identity = new(RemoteSourceKind.FeiNiu, "server", "other-user");
@@ -362,6 +375,365 @@ static async Task MissingFavoriteDoesNotBlockOthersAsync(SQLiteAsyncConnection d
     await service.ResolveIssueAsync(1, issue.Id, RemoteIssueResolution.Retry);
     await service.SyncNowAsync(1);
     Check(api.Favorites.Contains("first-missing"), "the durable favorite can be retried after catalog recovery");
+}
+
+static async Task PullOnlyPlaylistAndPushChecksAsync(string directory, Func<SQLiteAsyncConnection, bool, Task> initialize)
+{
+    Directory.CreateDirectory(directory);
+    var database = await LibraryDatabaseMigration.OpenAsync(directory, directory, initialize, _ => { });
+    try
+    {
+        await database.InsertAsync(new WebDavSource { Id = 1, Kind = RemoteSourceKind.FeiNiu });
+        await database.ExecuteAsync("INSERT INTO Song(Id,Title,IsFavorite) VALUES(1,'local liked',1),(2,'remote track',0),(3,'local extra',0)");
+        await database.ExecuteAsync("""
+            INSERT INTO Music(Id,SongId,SourceId,Title,IsFavorite) VALUES
+                (11,1,1,'local liked',1),
+                (12,2,1,'remote track',0),
+                (13,3,1,'local extra',0)
+            """);
+        await database.InsertAsync(new RemoteTrack { MusicId = 11, SourceId = 1, Href = "track-1" });
+        await database.InsertAsync(new RemoteTrack { MusicId = 12, SourceId = 1, Href = "track-2" });
+        await database.InsertAsync(new RemoteTrack { MusicId = 13, SourceId = 1, Href = "track-3" });
+
+        var bound = new PlayList { Name = "Paired List" };
+        var sameName = new PlayList { Name = "Shared Name" };
+        var queuedPublish = new PlayList { Name = "Queued Publish" };
+        var deleteTarget = new PlayList { Name = "Delete Target" };
+        var editedDeleteTarget = new PlayList { Name = "Edited Delete Target" };
+        var unverifiedSame = new PlayList { Name = "Unverified Same" };
+        await database.InsertAsync(bound);
+        await database.InsertAsync(sameName);
+        await database.InsertAsync(queuedPublish);
+        await database.InsertAsync(deleteTarget);
+        await database.InsertAsync(editedDeleteTarget);
+        await database.InsertAsync(unverifiedSame);
+        await database.InsertAsync(new PlayListMusic { PlayListId = sameName.Id, MusicId = 11, SongId = 1, Order = 2 });
+        await database.InsertAsync(new PlayListMusic { PlayListId = queuedPublish.Id, MusicId = 11, SongId = 1, Order = 2 });
+        await database.InsertAsync(new PlayListMusic { PlayListId = unverifiedSame.Id, MusicId = 11, SongId = 1, Order = 2 });
+
+        var api = new RemoteFixture();
+        api.Playlists.Add("cloud-paired", new(new("cloud-paired", "Paired List", true, true), [new("track-2")]));
+        api.Playlists.Add("cloud-same", new(new("cloud-same", "Shared Name", true, true), [new("track-2")]));
+        api.Playlists.Add("cloud-delete", new(new("cloud-delete", "Delete Target", true, true), []));
+        api.Playlists.Add("cloud-edited-delete", new(new("cloud-edited-delete", "Edited Delete Target", true, true), []));
+        api.Playlists.Add("cloud-unverified", new(new("cloud-unverified", "Unverified Same", false, false), [new("track-2")]));
+
+        var service = new RemoteSyncService(new(database), new(), api, NullLogger<RemoteSyncService>.Instance);
+        await service.ConfigureAsync(1, true, true, false);
+        Check(service.GetSettings(1).SyncMode == RemoteSyncMode.PullOnly, "pull-only scenario starts in PullOnly");
+
+        await service.BindPlaylistAsync(1, bound.Id, "cloud-paired", bound.Name);
+        await service.BindPlaylistAsync(1, deleteTarget.Id, "cloud-delete", deleteTarget.Name);
+        await service.BindPlaylistAsync(1, editedDeleteTarget.Id, "cloud-edited-delete", editedDeleteTarget.Name);
+        await service.SyncNowAsync(1);
+        Check(api.FavoriteWrites == 0 && api.CreateCalls == 0 && api.RenameCalls == 0 && api.TrackWriteCalls == 0 && api.DeleteCalls == 0,
+            "pull-only baseline sync performs zero server writes");
+        Check(await database.ExecuteScalarAsync<int>("SELECT COUNT(*) FROM PlayListMusic WHERE PlayListId=?", bound.Id) == 1,
+            "pull-only imports remote playlist member");
+
+        // Remote add, remove and rename are pulled; local edits stay unpushed.
+        api.Playlists["cloud-paired"] = new(new("cloud-paired", "Server Renamed", true, true), [new("track-2"), new("track-3")]);
+        await service.SyncNowAsync(1);
+        Check((await database.FindAsync<PlayList>(bound.Id)).Name == "Server Renamed" &&
+            await database.ExecuteScalarAsync<int>("SELECT COUNT(*) FROM PlayListMusic WHERE PlayListId=?", bound.Id) == 2,
+            "pull-only pulls remote playlist rename and added track");
+
+        api.Playlists["cloud-paired"] = new(new("cloud-paired", "Server Renamed", true, true), [new("track-2")]);
+        await service.SyncNowAsync(1);
+        Check(await database.ExecuteScalarAsync<int>("SELECT COUNT(*) FROM PlayListMusic WHERE PlayListId=?", bound.Id) == 1,
+            "pull-only pulls remote playlist track removal");
+
+        await database.RunInTransactionAsync(db =>
+        {
+            db.Execute("UPDATE PlayList SET Name='Local Renamed' WHERE Id=?", bound.Id);
+            db.Insert(new PlayListMusic { PlayListId = bound.Id, MusicId = 11, SongId = 1, Order = 10 });
+            int track2Entry = db.ExecuteScalar<int>("SELECT Id FROM PlayListMusic WHERE PlayListId=? AND SongId=2", bound.Id);
+            RemoteSyncStore.RecordPlaylistRemoval(db, bound.Id, track2Entry);
+            db.Execute("DELETE FROM PlayListMusic WHERE Id=?", track2Entry);
+            var createdLocally = new PlayList { Name = "Inserted In PullOnly" };
+            db.Insert(createdLocally);
+            RemoteSyncStore.RecordPlaylistInsert(db, createdLocally);
+            db.Insert(new PlayListMusic { PlayListId = createdLocally.Id, MusicId = 11, SongId = 1, Order = 1 });
+            RemoteSyncStore.AdvanceRevision(db);
+        });
+        await service.PublishPlaylistAsync(1, queuedPublish.Id);
+        var settings1 = service.GetSettings(1);
+        await service.DeletePlaylistPairAsync(1, deleteTarget.Id, "cloud-delete", settings1.AccountKey);
+        await service.DeletePlaylistPairAsync(1, editedDeleteTarget.Id, "cloud-edited-delete", settings1.AccountKey);
+        await database.RunInTransactionAsync(db =>
+        {
+            db.Insert(new PlayListMusic { PlayListId = editedDeleteTarget.Id, MusicId = 11, SongId = 1, Order = 1 });
+            RemoteSyncStore.AdvanceRevision(db);
+        });
+        var sameResult = await service.SyncSameNamePlaylistsAsync(1);
+        Check(sameResult is { Paired: 2, AwaitingPermission: 1 }, "pull-only same-name pairs eligible lists");
+        await service.SyncNowAsync(1);
+        await service.SyncNowAsync(1);
+        Check(api.FavoriteWrites == 0 && api.CreateCalls == 0 && api.RenameCalls == 0 && api.TrackWriteCalls == 0 && api.DeleteCalls == 0,
+            "pull-only sync, same-name sync, publish queue and pair delete perform zero server writes");
+        Check(await database.ExecuteScalarAsync<int>("SELECT COUNT(*) FROM RemoteSyncPlaylistBinding WHERE AccountKey=? AND RemoteGuid=''",
+            RemoteSyncStore.Scope(settings1)) == 1,
+            "pull-only does not promote RecordPlaylistInsert intents into pending bindings");
+        Check(await database.ExecuteScalarAsync<int>("SELECT COUNT(*) FROM PlayListMusic WHERE PlayListId=?", sameName.Id) == 2 &&
+            await database.ExecuteScalarAsync<int>("SELECT COUNT(*) FROM PlayListMusic WHERE PlayListId=?", unverifiedSame.Id) == 2,
+            "pull-only same-name sync pulls remote members without pushing local tracks");
+        Check((await database.FindAsync<PlayList>(bound.Id)).Name == "Local Renamed" &&
+            await database.ExecuteScalarAsync<int>("SELECT COUNT(*) FROM PlayListMusic WHERE PlayListId=?", bound.Id) == 1,
+            "pull-only preserves local playlist edits without overwriting them");
+
+        // Conflict resolution UseRemote works in PullOnly without auto-push.
+        api.Playlists["cloud-paired"] = api.Playlists["cloud-paired"] with
+        {
+            Playlist = api.Playlists["cloud-paired"].Playlist with { Name = "Concurrent Cloud Name" }
+        };
+        await service.SyncNowAsync(1);
+        var renameIssue = (await service.GetIssuesAsync(1)).Single(issue => issue.Kind == "Rename" && issue.LocalPlaylistId == bound.Id);
+        await service.ResolveIssueAsync(1, renameIssue.Id, RemoteIssueResolution.UseRemote);
+        await service.SyncNowAsync(1);
+        Check((await database.FindAsync<PlayList>(bound.Id)).Name == "Concurrent Cloud Name" && api.RenameCalls == 0,
+            "UseRemote conflict resolution pulls the server name in pull-only mode");
+
+        // Manual PushNowAsync sends queued local favorites, playlist changes, queued publish, unverified add and delete.
+        await service.PushNowAsync(1);
+        await service.SyncNowAsync(1);
+        Check(api.Favorites.SetEquals(["track-1"]), "manual push uploads pending local favorite");
+        Check(api.Playlists["cloud-paired"].TrackGuids.SequenceEqual(["track-1"]),
+            "manual push uploads local playlist member addition and removal");
+        Check(api.Playlists["cloud-same"].TrackGuids.ToHashSet().SetEquals(["track-1", "track-2"]),
+            "manual push uploads local tracks for paired same-name playlist");
+        Check(api.Playlists["cloud-unverified"].TrackGuids.ToHashSet().SetEquals(["track-1", "track-2"]),
+            "manual push performs user-approved unverified add");
+        Check(!api.Playlists.ContainsKey("cloud-delete") && await database.FindAsync<PlayList>(deleteTarget.Id) is null,
+            "manual push executes queued two-sided playlist deletion");
+        Check(api.Playlists.ContainsKey("cloud-edited-delete") && await database.FindAsync<PlayList>(editedDeleteTarget.Id) is not null &&
+            (await service.GetIssuesAsync(1)).Any(issue => issue.Kind == "Delete" && issue.LocalPlaylistId == editedDeleteTarget.Id),
+            "manual push rejects queued deletion when that playlist was locally modified");
+        Check(api.Playlists.Values.Any(item => item.Playlist.Name == "Queued Publish" && item.TrackGuids.SequenceEqual(["track-1"])) &&
+            api.Playlists.Values.Any(item => item.Playlist.Name == "Inserted In PullOnly" && item.TrackGuids.SequenceEqual(["track-1"])),
+            "manual push creates both explicitly queued and locally inserted playlists with eligible members");
+        Check(service.GetStatus(1).Pending == 0, "readback after manual push settles all pending operations");
+    }
+    finally
+    {
+        await database.CloseAsync();
+    }
+}
+
+static async Task DeleteAuthorizationChecksAsync(string directory, Func<SQLiteAsyncConnection, bool, Task> initialize)
+{
+    var database = await LibraryDatabaseMigration.OpenAsync(null, directory, initialize, _ => { });
+    var api = new RemoteFixture();
+    string account = api.Identity.AccountKey;
+    var first = new RemoteSyncService(new(database), new(), api, NullLogger<RemoteSyncService>.Instance);
+    PlayList local;
+    PlayList changedRemote;
+    PlayList racedRemote;
+    PlayList racedLocal;
+    PlayList legacy;
+    try
+    {
+        await database.InsertAsync(new WebDavSource { Id = 1, Kind = RemoteSourceKind.FeiNiu });
+        await database.InsertAsync(new WebDavSource { Id = 2, Kind = RemoteSourceKind.FeiNiu });
+        await first.ConfigureAsync(1, false, true, false, RemoteSyncMode.PullOnly);
+        await first.ConfigureAsync(2, false, true, false, RemoteSyncMode.Bidirectional);
+        local = await BindAsync("confirmed-delete");
+        changedRemote = await BindAsync("changed-delete");
+        racedRemote = await BindAsync("changed-during-delete");
+        racedLocal = await BindAsync("local-edit-during-push");
+        legacy = await BindAsync("legacy-delete");
+        await first.SyncNowAsync(1);
+        await first.DeletePlaylistPairAsync(1, local.Id, local.Name, account);
+        await first.DeletePlaylistPairAsync(1, changedRemote.Id, changedRemote.Name, account);
+        await first.DeletePlaylistPairAsync(1, racedRemote.Id, racedRemote.Name, account);
+        await first.DeletePlaylistPairAsync(1, racedLocal.Id, racedLocal.Name, account);
+        Check((await first.PushNowAsync(2)).Outcome == RemoteSyncOutcome.NoChanges,
+            "pending deletes owned by the first source do not make the other source's push partial");
+        await database.ExecuteAsync("UPDATE RemoteSyncPlaylistBinding SET DeleteRequested=1,DeleteSnapshot='from-v21' WHERE LocalId=?", legacy.Id);
+        await first.SyncNowAsync(2);
+        Check(api.DeleteCalls == 0 && await database.FindAsync<PlayList>(local.Id) is not null,
+            "a bidirectional alias cannot consume PullOnly deletion");
+        await first.PushNowAsync(2);
+        Check(api.DeleteCalls == 0 && api.Playlists.ContainsKey(local.Name),
+            "explicit push on another connection cannot consume PullOnly deletion");
+    }
+    finally
+    {
+        await first.StopAsync();
+        await database.CloseAsync();
+    }
+
+    var reopened = await LibraryDatabaseMigration.OpenAsync(null, directory, initialize,
+        _ => throw new InvalidOperationException("same-generation authorization reopen created a backup"));
+    var next = new RemoteSyncService(new(reopened), new(), api, NullLogger<RemoteSyncService>.Instance);
+    try
+    {
+        int baselineReads = api.PlaylistListReads;
+        await next.StartAsync();
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+        while (api.PlaylistListReads < baselineReads + 2) await Task.Delay(20, timeout.Token);
+        await next.ConfigureAsync(1, false, true, false, RemoteSyncMode.Bidirectional);
+        await next.SyncNowAsync(1);
+        await next.SyncNowAsync(2);
+        Check(api.DeleteCalls == 0 && await reopened.FindAsync<PlayList>(local.Id) is not null,
+            "restart and a mode change do not convert recorded PullOnly intent to automatic consent");
+
+        await next.StopAsync();
+        next = new RemoteSyncService(new(reopened), new(), api, NullLogger<RemoteSyncService>.Instance);
+        // Adding a second occurrence leaves the old set-based sync baseline unchanged.
+        api.Playlists[changedRemote.Name] = api.Playlists[changedRemote.Name] with { Entries = [new("track"), new("track")] };
+        await next.PushNowAsync(2);
+        Check(api.DeleteCalls == 0, "the alias still cannot consume persisted consent after a restart and mode change");
+        // Change the provider's view after the sync service has accepted its earlier snapshot.
+        api.BeforePlaylistDelete = id =>
+        {
+            if (id == racedRemote.Name)
+                api.Playlists[id] = api.Playlists[id] with { Entries = [new("track"), new("track")] };
+        };
+        api.AfterPlaylistRead = async id =>
+        {
+            if (id != racedLocal.Name) return;
+            api.AfterPlaylistRead = null;
+            await reopened.RunInTransactionAsync(db =>
+            {
+                db.Execute("UPDATE PlayList SET Name='edited while checking the remote snapshot' WHERE Id=?", racedLocal.Id);
+                RemoteSyncStore.AdvanceRevision(db);
+            });
+        };
+        var result = await next.PushNowAsync(1);
+        Check(result.Outcome == RemoteSyncOutcome.Partial && api.DeleteCalls == 1 &&
+            !api.Playlists.ContainsKey(local.Name) && await reopened.FindAsync<PlayList>(local.Id) is null &&
+            api.Playlists.ContainsKey(changedRemote.Name) && await reopened.FindAsync<PlayList>(changedRemote.Id) is not null &&
+            api.Playlists.ContainsKey(legacy.Name) && await reopened.FindAsync<PlayList>(legacy.Id) is not null,
+            "original source push deletes only the unchanged pair and keeps ambiguous or remotely edited requests pending");
+        Check(api.Playlists[racedRemote.Name].Entries.Count == 2 && await reopened.FindAsync<PlayList>(racedRemote.Id) is not null &&
+            (await next.GetIssuesAsync(1)).Any(issue => issue.Kind == "Delete" && issue.LocalPlaylistId == racedRemote.Id) &&
+            await reopened.ExecuteScalarAsync<int>("SELECT COUNT(*) FROM RemoteSyncOperation WHERE Kind='Delete' AND LocalId=? AND Conflict=1 AND Attempted=0",
+                racedRemote.Id) == 1,
+            "the final provider snapshot rejects a duplicate added after the service check without deleting either copy or recording an uncertain write");
+        var ownerIssues = await next.GetIssuesAsync(1);
+        Check(api.Playlists.ContainsKey(racedLocal.Name) &&
+            (await reopened.FindAsync<PlayList>(racedLocal.Id))?.Name == "edited while checking the remote snapshot" &&
+            await reopened.ExecuteScalarAsync<int>("SELECT COUNT(*) FROM RemoteSyncOperation WHERE Kind='Delete' AND LocalId=? AND Conflict=1 AND Attempted=0",
+                racedLocal.Id) == 1 && ownerIssues.Any(issue => issue.Kind == "Delete" && issue.LocalPlaylistId == racedLocal.Id),
+            "a local edit during push preserves both copies and records an unresolved delete before any attempt");
+        await next.SyncNowAsync(2);
+        var aliasIssues = await next.GetIssuesAsync(2);
+        Check(next.GetStatus(1) is { Pending: 0, Conflicts: 4 } && ownerIssues.Count == 4 &&
+            next.GetStatus(2) is { Pending: 0, Conflicts: 1 } && aliasIssues.Single().LocalPlaylistId == legacy.Id,
+            "badges include the same delete conflicts as the source-specific issue enumeration");
+
+        var ownerIssue = ownerIssues.Single(issue => issue.LocalPlaylistId == racedLocal.Id);
+        await next.ResolveIssueAsync(1, ownerIssue.Id, RemoteIssueResolution.Retry);
+        await next.ResolveIssueAsync(2, ownerIssue.Id, RemoteIssueResolution.KeepLocal);
+        await next.SyncNowAsync(2);
+        var ownerResult = await next.SyncNowAsync(1);
+        Check(next.GetStatus(1) is { Pending: 1, Conflicts: 3 } && ownerResult.Outcome == RemoteSyncOutcome.Partial &&
+            next.GetStatus(2) is { Pending: 0, Conflicts: 1 } &&
+            (await next.GetIssuesAsync(2)).Single().LocalPlaylistId == legacy.Id && api.DeleteCalls == 1,
+            "retry and a stale issue ID leave the other source's pending badge, issue list and write permissions unchanged");
+        Console.WriteLine("PASS delete authorization: account aliases, restart, mode change, local and remote snapshot races, and source-scoped status");
+    }
+    finally
+    {
+        await next.StopAsync();
+        await reopened.CloseAsync();
+    }
+
+    async Task<PlayList> BindAsync(string name)
+    {
+        var playlist = new PlayList { Name = name };
+        await database.InsertAsync(playlist);
+        api.Playlists.Add(name, new(new(name, name, true, true), name is "changed-delete" or "changed-during-delete" ? [new("track")] : []));
+        await first.BindPlaylistAsync(1, playlist.Id, name, null);
+        return playlist;
+    }
+}
+
+static async Task VerificationPushResultChecksAsync(string directory, Func<SQLiteAsyncConnection, bool, Task> initialize)
+{
+    var database = await LibraryDatabaseMigration.OpenAsync(null, directory, initialize, _ => { });
+    var api = new RemoteFixture();
+    var sync = new RemoteSyncService(new(database), new(), api, NullLogger<RemoteSyncService>.Instance);
+    try
+    {
+        await database.InsertAsync(new WebDavSource { Id = 1, Kind = RemoteSourceKind.FeiNiu });
+        await sync.ConfigureAsync(1, false, true, false);
+        for (int i = 1; i <= 3; i++)
+        {
+            await database.ExecuteAsync("INSERT INTO Song(Id,Title) VALUES(?,?)", i, "track-" + i);
+            await database.ExecuteAsync("INSERT INTO Music(Id,SongId,SourceId,Title) VALUES(?,?,1,?)", i, i, "track-" + i);
+            await database.InsertAsync(new RemoteTrack { MusicId = i, SourceId = 1, Href = "track-" + i });
+        }
+
+        var empty = await sync.PushNowAsync(1);
+        Check(empty.Outcome == RemoteSyncOutcome.NoChanges, "an idle manual push reports no changes");
+        var completed = await BindAsync("completed");
+        var pushed = await sync.PushNowAsync(1);
+        Check(pushed.Outcome == RemoteSyncOutcome.Succeeded && api.UnverifiedWriteCalls == 3 &&
+            api.Playlists[completed.Name].TrackGuids.SequenceEqual(["track-1", "track-2", "track-3"]),
+            "manual push confirms each eligible add in one unverified playlist");
+        Check((await sync.PushNowAsync(1)).Outcome == RemoteSyncOutcome.NoChanges && api.UnverifiedWriteCalls == 3,
+            "pushing again after readback is idle");
+
+        var uncertain = await BindAsync("unknown-write");
+        api.AmbiguousVerificationTarget = uncertain.Name;
+        var partial = await sync.PushNowAsync(1);
+        Check(partial == new RemoteSyncOperationResult(RemoteSyncOutcome.Partial, nameof(RemoteSyncFailure.UnknownWriteOutcome)) &&
+            api.UnverifiedWriteCalls == 4, "unknown first add reports partial without sending later items");
+        api.AmbiguousVerificationTarget = null;
+        Check((await sync.PushNowAsync(1)).Outcome == RemoteSyncOutcome.Partial && api.UnverifiedWriteCalls == 4,
+            "a new push cannot retry an unconfirmed write");
+        await sync.DetachPlaylistAsync(1, uncertain.Id, false);
+
+        var cancelled = await BindAsync("cancelled-after-write");
+        using var cancellation = new CancellationTokenSource();
+        api.AfterTrackWrite = () =>
+        {
+            cancellation.Cancel();
+            return Task.CompletedTask;
+        };
+        var interrupted = await sync.PushNowAsync(1, cancellation.Token);
+        Check(interrupted.Outcome == RemoteSyncOutcome.Cancelled && api.Playlists[cancelled.Name].TrackGuids.Count() == 1 &&
+            api.UnverifiedWriteCalls == 5, "cancelling in flight stops subsequent writes and reports cancellation");
+        await sync.PushNowAsync(1);
+        Check(api.UnverifiedWriteCalls == 5, "readback after cancellation never repeats an attempted add or assumes its permission");
+        await sync.DetachPlaylistAsync(1, cancelled.Id, false);
+
+        var edited = await BindAsync("local-edit-after-write");
+        api.AfterTrackWrite = async () =>
+        {
+            await database.RunInTransactionAsync(db =>
+            {
+                db.Execute("DELETE FROM PlayListMusic WHERE PlayListId=? AND SongId=2", edited.Id);
+                RemoteSyncStore.AdvanceRevision(db);
+            });
+        };
+        Check((await sync.PushNowAsync(1)).Outcome == RemoteSyncOutcome.Partial &&
+            api.Playlists[edited.Name].TrackGuids.SequenceEqual(["track-1"]) && api.UnverifiedWriteCalls == 6,
+            "a concurrent local edit prevents the next verified add in the same confirmation");
+
+        api.Identity = new(RemoteSourceKind.FeiNiu, "server", "other-user");
+        var failed = await sync.PushNowAsync(1);
+        Check(failed == new RemoteSyncOperationResult(RemoteSyncOutcome.Failed, nameof(RemoteSyncFailure.AccountChanged)) &&
+            api.UnverifiedWriteCalls == 6, "account mismatch reports failure and performs no writes");
+        Console.WriteLine("PASS manual outcomes and VerificationAdd: all members, idle, unknown response, cancellation, concurrent edits and account mismatch");
+    }
+    finally
+    {
+        await sync.StopAsync();
+        await database.CloseAsync();
+    }
+
+    async Task<PlayList> BindAsync(string name)
+    {
+        var list = new PlayList { Name = name };
+        await database.InsertAsync(list);
+        for (int i = 1; i <= 3; i++)
+            await database.InsertAsync(new PlayListMusic { PlayListId = list.Id, MusicId = i, SongId = i, Order = 4 - i });
+        api.Playlists.Add(name, new(new(name, name, false, false), []));
+        await sync.BindPlaylistAsync(1, list.Id, name, null);
+        return list;
+    }
 }
 
 static void Check(bool condition, string description)

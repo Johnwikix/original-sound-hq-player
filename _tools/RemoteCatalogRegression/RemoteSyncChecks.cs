@@ -15,9 +15,11 @@ internal static class RemoteSyncChecks
 
     internal static async Task RunAsync(CancellationToken token)
     {
-        CheckProgress();
+        await CheckProgressAsync(token);
         await CheckNewSourceDefaultsAsync(token);
         await CheckNavidromeMigrationAsync();
+        await CheckV20ToV21SyncModeMigrationAsync();
+        await CheckV21DeleteAuthorizationMigrationAsync();
         var directory = Directory.CreateTempSubdirectory("remote-sync-v11-");
         SQLiteAsyncConnection? database = null;
         try
@@ -128,8 +130,8 @@ internal static class RemoteSyncChecks
             foreach (var source in new[] { feiniu, jellyfin, navidrome })
             {
                 var settings = await RemoteSyncStore.ReadSettingsAsync(db, source.Id);
-                Program.Check(settings is { FavoritesEnabled: true, PlaylistsEnabled: true, PlaybackEnabled: true, AccountKey: "" } &&
-                    settings.Kind == source.Kind, $"{source.Kind} must start with all sync switches on");
+                Program.Check(settings is { FavoritesEnabled: true, PlaylistsEnabled: true, PlaybackEnabled: true, AccountKey: "", SyncMode: RemoteSyncMode.PullOnly } &&
+                    settings.Kind == source.Kind, $"{source.Kind} must start in PullOnly mode with all sync switches on");
             }
             Program.Check(await db.ExecuteScalarAsync<int>("SELECT COUNT(*) FROM RemoteSyncSource") == 3,
                 "plain WebDAV should not have a sync settings row");
@@ -140,10 +142,10 @@ internal static class RemoteSyncChecks
                 "a new playlist did not register intents for all newly added sync sources");
 
             await db.ExecuteAsync("""
-                UPDATE RemoteSyncSource SET FavoritesEnabled=0,PlaylistsEnabled=0,PlaybackEnabled=0,Revision=17,PlaybackRevision=5
+                UPDATE RemoteSyncSource SET FavoritesEnabled=0,PlaylistsEnabled=0,PlaybackEnabled=0,SyncMode=1,Revision=17,PlaybackRevision=5
                 WHERE SourceId=?
                 """, jellyfin.Id);
-            await db.ExecuteAsync("UPDATE RemoteSyncSource SET PlaylistsEnabled=0 WHERE SourceId=?", navidrome.Id);
+            await db.ExecuteAsync("UPDATE RemoteSyncSource SET PlaylistsEnabled=0,SyncMode=1 WHERE SourceId=?", navidrome.Id);
             int jellyfinId = jellyfin.Id;
             jellyfin.Name = "Renamed Jellyfin";
             await db.ExecuteAsync("""
@@ -166,8 +168,8 @@ internal static class RemoteSyncChecks
                 _ => throw new CheckException("same-version source defaults reopened with a backup"));
             var disabled = await RemoteSyncStore.ReadSettingsAsync(db, jellyfinId);
             var partial = await RemoteSyncStore.ReadSettingsAsync(db, navidrome.Id);
-            Program.Check(disabled is { Enabled: false, Revision: 17, PlaybackRevision: 5 } &&
-                partial is { FavoritesEnabled: true, PlaylistsEnabled: false, PlaybackEnabled: true },
+            Program.Check(disabled is { Enabled: false, Revision: 17, PlaybackRevision: 5, SyncMode: RemoteSyncMode.Bidirectional } &&
+                partial is { FavoritesEnabled: true, PlaylistsEnabled: false, PlaybackEnabled: true, SyncMode: RemoteSyncMode.Bidirectional },
                 "saving a source or restarting replaced its explicit sync preferences");
             Console.WriteLine("PASS new-source sync defaults: FeiNiu, Jellyfin, Navidrome, WebDAV exclusion, rollback and retry, playlist scope and retained settings");
 
@@ -201,6 +203,7 @@ internal static class RemoteSyncChecks
             await database.RunInTransactionAsync(db =>
             {
                 db.Execute("ALTER TABLE RemoteSyncSource DROP COLUMN PlaybackRevision");
+                db.Execute("ALTER TABLE RemoteSyncSource DROP COLUMN SyncMode");
                 db.Execute("ALTER TABLE RemoteSyncPlaylistKnown DROP COLUMN ImportedCopyId");
                 db.Execute("PRAGMA user_version=12");
                 foreach (var (id, uri, key) in new[] { (1, root, oldKey), (2, folded, ambiguous), (3, root, ambiguous) })
@@ -238,7 +241,7 @@ internal static class RemoteSyncChecks
             database = await LibraryDatabaseMigration.OpenAsync(null, directory.FullName, Initialize,
                 path => Program.Check(path == backup, "v13 retry replaced its restore point"));
             var settings = await RemoteSyncStore.ReadSettingsAsync(database, 1);
-            Program.Check(settings is { PlaybackEnabled: true, PlaybackRevision: 7, DataScopeId: 1 } && settings.AccountKey == newKey &&
+            Program.Check(settings is { PlaybackEnabled: true, PlaybackRevision: 7, DataScopeId: 1, SyncMode: RemoteSyncMode.PullOnly } && settings.AccountKey == newKey &&
                 await database.ExecuteScalarAsync<string>("SELECT AccountKey FROM RemoteSyncPlaylistKnown") == "1/" + newKey &&
                 await database.ExecuteScalarAsync<string>("SELECT RemoteAccountKey FROM PlayListMusic") == newKey &&
                 await database.ExecuteScalarAsync<string>("SELECT AccountKey FROM RemoteSyncPlaylistCreateIntent") == newKey &&
@@ -264,6 +267,163 @@ internal static class RemoteSyncChecks
     }
 
     private static Task Initialize(SQLiteAsyncConnection db, bool upgrading) => RemoteSyncStore.InitializeAsync(db, upgrading);
+
+    private static Task CheckProgressAsync(CancellationToken _)
+    {
+        CheckProgress();
+        return Task.CompletedTask;
+    }
+
+    private static async Task CheckV21DeleteAuthorizationMigrationAsync()
+    {
+        var directory = Directory.CreateTempSubdirectory("remote-sync-v21-");
+        SQLiteAsyncConnection? database = null;
+        try
+        {
+            string active = Path.Combine(directory.FullName, LibraryDatabaseMigration.ActiveFile);
+            database = await LibraryDatabaseMigration.OpenAsync(null, directory.FullName, LiveRemoteSyncChecks.InitializeAsync, _ => { });
+            await database.CloseAsync();
+            database = null;
+            using (var previous = new SQLiteConnection(active))
+            {
+                foreach (string name in new[] { "DeleteSourceId", "DeleteSourceRevision", "DeleteAutoRevision", "DeleteRemoteSnapshot" })
+                    previous.Execute($"ALTER TABLE RemoteSyncPlaylistBinding DROP COLUMN {name}");
+                previous.Execute("""
+                    INSERT INTO RemoteSyncPlaylistBinding(AccountKey,LocalId,RemoteGuid,DeleteRequested,DeleteSnapshot)
+                    VALUES(?1,51,'legacy-target',1,'preserved-local-snapshot')
+                    """, Scope);
+                previous.Execute("PRAGMA main.user_version=21");
+            }
+            string? backup = null;
+            try
+            {
+                await LibraryDatabaseMigration.OpenAsync(null, directory.FullName,
+                    path => backup = path, async (db, version) =>
+                    {
+                        Program.Check(version.Includes(22), "v22 authorization schema is selected for v21");
+                        await RemoteSyncStore.InitializeAsync(db, version);
+                        throw new CheckException("interrupted before v22 generation commit");
+                    });
+                throw new InvalidOperationException("v22 migration unexpectedly completed");
+            }
+            catch (CheckException error) when (error.Message == "interrupted before v22 generation commit") { }
+
+            using (var old = new SQLiteConnection(backup!, SQLiteOpenFlags.ReadOnly))
+                Program.Check(old.ExecuteScalar<int>("PRAGMA main.user_version") == 21 &&
+                    old.GetTableInfo("RemoteSyncPlaylistBinding").All(column => column.Name != "DeleteSourceId") &&
+                    old.ExecuteScalar<string>("SELECT RemoteGuid FROM RemoteSyncPlaylistBinding WHERE LocalId=51") == "legacy-target",
+                    "the independent v21 backup retains the original queued delete");
+            database = await LibraryDatabaseMigration.OpenAsync(null, directory.FullName,
+                path => Program.Check(path == backup, "v22 retry reused the original backup"),
+                (db, version) => RemoteSyncStore.InitializeAsync(db, version));
+            Program.Check(await database.ExecuteScalarAsync<int>("PRAGMA main.user_version") == LibraryDatabaseMigration.CurrentVersion &&
+                await database.ExecuteScalarAsync<int>("""
+                    SELECT COUNT(*) FROM RemoteSyncPlaylistBinding WHERE AccountKey=? AND LocalId=51 AND RemoteGuid='legacy-target'
+                        AND DeleteRequested=1 AND DeleteSnapshot='preserved-local-snapshot' AND DeleteSourceId=0
+                        AND DeleteAutoRevision=-1 AND DeleteRemoteSnapshot=''
+                    """, Scope) == 1, "v22 preserves v21 playlist identity and intent without granting delete authority");
+            await database.CloseAsync();
+            database = await LibraryDatabaseMigration.OpenAsync(null, directory.FullName,
+                _ => throw new CheckException("v22 same-generation reopen created another backup"),
+                (db, version) => RemoteSyncStore.InitializeAsync(db, version));
+            Console.WriteLine("PASS v21 -> v22: legacy delete safety, independent backup, interrupted retry and same-generation reopen");
+        }
+        finally
+        {
+            if (database is not null) await database.CloseAsync();
+            directory.Delete(true);
+        }
+    }
+
+    private static async Task CheckV20ToV21SyncModeMigrationAsync()
+    {
+        var directory = Directory.CreateTempSubdirectory("remote-sync-v20-");
+        SQLiteAsyncConnection? database = null;
+        try
+        {
+            string file = Path.Combine(directory.FullName, LibraryDatabaseMigration.ActiveFile);
+            using (var old = new SQLiteConnection(file))
+            {
+                old.Execute("PRAGMA main.user_version=20");
+                old.CreateTable<WebDavSource>();
+                old.Insert(new WebDavSource { Id = 1, Kind = RemoteSourceKind.FeiNiu, Name = "FeiNiu" });
+                old.Insert(new WebDavSource { Id = 2, Kind = RemoteSourceKind.Navidrome, Name = "Navidrome" });
+                old.Execute("""
+                    CREATE TABLE RemoteSyncConfiguration(
+                        Id INTEGER PRIMARY KEY CHECK(Id=1), SourceId INTEGER NOT NULL DEFAULT 0,
+                        AccountKey TEXT NOT NULL DEFAULT '', FavoritesEnabled INTEGER NOT NULL DEFAULT 0,
+                        PlaylistsEnabled INTEGER NOT NULL DEFAULT 0, PlaybackEnabled INTEGER NOT NULL DEFAULT 0,
+                        Revision INTEGER NOT NULL DEFAULT 0, LibraryRevision INTEGER NOT NULL DEFAULT 0,
+                        LastSuccessUnixMs INTEGER NOT NULL DEFAULT 0)
+                    """);
+                old.Execute("INSERT INTO RemoteSyncConfiguration(Id,LibraryRevision) VALUES(1,42)");
+                old.Execute("""
+                    CREATE TABLE RemoteSyncSource(
+                        SourceId INTEGER PRIMARY KEY, AccountKey TEXT NOT NULL DEFAULT '',
+                        FavoritesEnabled INTEGER NOT NULL DEFAULT 0, PlaylistsEnabled INTEGER NOT NULL DEFAULT 0,
+                        PlaybackEnabled INTEGER NOT NULL DEFAULT 0, Revision INTEGER NOT NULL DEFAULT 0,
+                        LastSuccessUnixMs INTEGER NOT NULL DEFAULT 0, PlaybackRevision INTEGER NOT NULL DEFAULT 0)
+                    """);
+                old.Execute("INSERT INTO RemoteSyncSource VALUES(1,'feiniu:key',1,1,1,9,1000,9),(2,'navidrome:key',1,0,0,4,2000,3)");
+                old.Execute("""
+                    CREATE TABLE RemoteSyncPlaylistBinding(
+                        AccountKey TEXT NOT NULL, LocalId INTEGER NOT NULL, RemoteGuid TEXT NOT NULL DEFAULT '',
+                        BaseName TEXT, DesiredName TEXT, Detached INTEGER NOT NULL DEFAULT 0,
+                        DeleteRequested INTEGER NOT NULL DEFAULT 0, DeleteRevision INTEGER NOT NULL DEFAULT 0, CreatedRemotely INTEGER NOT NULL DEFAULT 0,
+                        VerificationPending INTEGER NOT NULL DEFAULT 0, AddPermission INTEGER NOT NULL DEFAULT 0,
+                        PRIMARY KEY(AccountKey, LocalId))
+                    """);
+                old.Execute("INSERT INTO RemoteSyncPlaylistBinding(AccountKey,LocalId,RemoteGuid,BaseName) VALUES('1/feiniu:key',7,'cloud-7','List 7')");
+            }
+
+            string? backup = null;
+            try
+            {
+                database = await LibraryDatabaseMigration.OpenAsync(null, directory.FullName,
+                    path => backup = path,
+                    async (db, version) =>
+                    {
+                        await RemoteSyncStore.InitializeAsync(db, version);
+                        throw new InvalidOperationException("v21 interrupted before version commit");
+                    });
+                throw new CheckException("interrupted v20 upgrade completed");
+            }
+            catch (InvalidOperationException error) when (error.Message == "v21 interrupted before version commit") { }
+
+            Program.Check(backup is not null, "v20 -> v21 created a backup");
+            using (var restored = new SQLiteConnection(backup!, SQLiteOpenFlags.ReadOnly))
+            {
+                Program.Check(restored.ExecuteScalar<int>("PRAGMA main.user_version") == 20 &&
+                    restored.GetTableInfo("RemoteSyncSource").All(col => col.Name != nameof(RemoteSyncSettings.SyncMode)) &&
+                    restored.GetTableInfo("RemoteSyncPlaylistBinding").All(col => col.Name != "DeleteSnapshot"),
+                    "v20 backup stays at v20 without SyncMode or DeleteSnapshot");
+            }
+
+            database = await LibraryDatabaseMigration.OpenAsync(null, directory.FullName,
+                path => Program.Check(path == backup, "v20 retry reused its backup"),
+                (db, version) => RemoteSyncStore.InitializeAsync(db, version));
+            Program.Check(await database.ExecuteScalarAsync<int>("PRAGMA main.user_version") == LibraryDatabaseMigration.CurrentVersion,
+                "v21 migration committed the current generation");
+            var feiniu = await RemoteSyncStore.ReadSettingsAsync(database, 1);
+            var navidrome = await RemoteSyncStore.ReadSettingsAsync(database, 2);
+            Program.Check(feiniu is { FavoritesEnabled: true, PlaylistsEnabled: true, PlaybackEnabled: true, Revision: 9, PlaybackRevision: 9, SyncMode: RemoteSyncMode.PullOnly } &&
+                navidrome is { FavoritesEnabled: true, PlaylistsEnabled: false, PlaybackEnabled: false, Revision: 4, PlaybackRevision: 3, SyncMode: RemoteSyncMode.PullOnly } &&
+                await database.ExecuteScalarAsync<int>("SELECT COUNT(*) FROM pragma_table_info('RemoteSyncPlaylistBinding') WHERE name='DeleteSnapshot'") == 1 &&
+                await database.ExecuteScalarAsync<string>("SELECT DeleteSnapshot FROM RemoteSyncPlaylistBinding WHERE AccountKey='1/feiniu:key' AND LocalId=7") == "",
+                "v21 migration defaults existing sources to PullOnly while preserving prior switches, revisions and playlist bindings");
+            await database.CloseAsync();
+
+            database = await LibraryDatabaseMigration.OpenAsync(null, directory.FullName,
+                _ => throw new CheckException("same-generation v21 restart created a backup"),
+                (db, version) => RemoteSyncStore.InitializeAsync(db, version));
+            Console.WriteLine("PASS v20 -> v21: SyncMode default, restorable backup, interrupted retry and same-generation reopen");
+        }
+        finally
+        {
+            if (database is not null) await database.CloseAsync();
+            directory.Delete(true);
+        }
+    }
 
     private static void CheckProgress()
     {

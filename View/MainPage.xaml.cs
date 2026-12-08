@@ -54,6 +54,7 @@ namespace WinUIMusicPlayer.View
         {
             InitializeComponent();
             WinUIMusicPlayer.Services.UiLayoutDiagnostics.Track(this);
+            WinUIMusicPlayer.Services.UiLayoutDiagnostics.TrackShell(NavigationViewControl);
             NavigationCacheMode = Microsoft.UI.Xaml.Navigation.NavigationCacheMode.Disabled;
             ViewModel = viewModel;
             DataContext = this;

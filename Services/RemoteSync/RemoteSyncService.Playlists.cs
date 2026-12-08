@@ -33,6 +33,7 @@ public sealed partial class RemoteSyncService
                 DELETE FROM RemoteSyncPlaylistCreateIntent WHERE SourceId=? AND EXISTS(
                     SELECT 1 FROM RemoteSyncPlaylistBinding b WHERE b.AccountKey=? AND b.LocalId=RemoteSyncPlaylistCreateIntent.LocalId)
                 """, run.Source.Id, run.Scope);
+            if (!run.AllowPush) return;
             var queued = db.Query<PlayList>("""
                 SELECT p.* FROM RemoteSyncPlaylistCreateIntent i JOIN PlayList p ON p.Id=i.LocalId
                 WHERE i.SourceId=? AND (i.AccountKey='' OR i.AccountKey=?) AND COALESCE(p.CreationOrigin,0) IN (0,4)
@@ -53,7 +54,7 @@ public sealed partial class RemoteSyncService
         }).ConfigureAwait(false);
         var bindings = await ReadBindingsAsync(run).ConfigureAwait(false);
         List<PlayList> backfill = [];
-        if (run.IsManual)
+        if (run.IsManual && run.AllowPush)
         {
             await InTransactionAsync(run, db =>
                 backfill = db.Query<PlayList>(UnboundLocalPlaylistsSql + " ORDER BY p.Id", run.Scope, run.Source.Id,
@@ -71,6 +72,7 @@ public sealed partial class RemoteSyncService
             if (local is null) continue;
             if (binding.RemoteGuid.Length == 0)
             {
+                if (!run.AllowPush) continue;
                 var created = await CreateRemotePlaylistAsync(run, local, remoteNames).ConfigureAwait(false);
                 if (created is not null)
                 {
@@ -78,6 +80,15 @@ public sealed partial class RemoteSyncService
                     if (run.IsManual)
                         changed |= await SyncBoundPlaylistAsync(run, created, local, catalog!).ConfigureAwait(false);
                 }
+                continue;
+            }
+
+            if (binding.DeleteRequested && !CanRunPlaylistDelete(run, binding))
+            {
+                if (binding.DeleteSourceId == 0 || binding.DeleteSourceId == run.Source.Id && binding.DeleteSourceRevision != run.Source.ConfigurationRevision)
+                    await SaveIssueAsync(run, "Delete", local.Id, binding.RemoteGuid, local.Name).ConfigureAwait(false);
+                else if (binding.DeleteSourceId == run.Source.Id)
+                    run.ReconciliationPending = true;
                 continue;
             }
 
@@ -122,7 +133,10 @@ public sealed partial class RemoteSyncService
         }
         if (sameNameOnly && (binding.DeleteRequested || snapshot.Playlist.Name != local.Name)) return false;
         if (binding.DeleteRequested)
+        {
+            if (!CanRunPlaylistDelete(run, binding)) return false;
             return await DeleteRemotePlaylistAsync(run, binding, local, snapshot).ConfigureAwait(false);
+        }
 
         bool changed = await ReconcileFeiNiuMirrorsAsync(run, binding, local, snapshot, catalog, sameNameOnly).ConfigureAwait(false);
         bool canWrite = CanWrite(snapshot.Playlist, binding.CreatedRemotely);
@@ -248,10 +262,11 @@ public sealed partial class RemoteSyncService
                 DeleteOperation(db, run.Scope, "VerificationAdd", local.Id, operation.ItemKey);
             }
         }).ConfigureAwait(false);
+        if (unsettled) run.ReconciliationPending = true;
         if (canWrite) return (false, unsettled);
 
         bool changed = await PullUnverifiedMembersAsync(run, local, snapshot, catalog).ConfigureAwait(false);
-        if (unsettled || capability is not (RemoteSyncPlaylistAddPermission.UserApproved or RemoteSyncPlaylistAddPermission.Confirmed))
+        if (!run.AllowPush || unsettled || capability is not (RemoteSyncPlaylistAddPermission.UserApproved or RemoteSyncPlaylistAddPermission.Confirmed))
             return (changed, unsettled);
 
         PlaylistMemberProjection? plan = null;
@@ -263,7 +278,7 @@ public sealed partial class RemoteSyncService
                 plan.Operations.GetValueOrDefault(track) is { Attempted: true } or { Conflict: true }) continue;
             if (!await MarkAttemptAsync(run, "VerificationAdd", local.Id, track, local.Name, "0", "1",
                 db => ReadLibraryRevision(db) == plan.Revision &&
-                    FindBinding(db, run.Scope, local.Id) is { Detached: false, VerificationPending: true } current &&
+                    FindBinding(db, run.Scope, local.Id) is { Detached: false, DeleteRequested: false, VerificationPending: true } current &&
                     current.RemoteGuid == guid && current.AddPermission == capability &&
                     entries.Any(entry => IsCurrentMember(db, run, entry, track)),
                 db =>
@@ -272,16 +287,22 @@ public sealed partial class RemoteSyncService
                         db.Execute("UPDATE RemoteSyncPlaylistBinding SET AddPermission=? WHERE AccountKey=? AND LocalId=?",
                             RemoteSyncPlaylistAddPermission.Attempted, run.Scope, local.Id);
                     foreach (var entry in entries) LinkEntry(db, run.Scope, local.Id, entry.Id, track);
-                }).ConfigureAwait(false)) continue;
+                }).ConfigureAwait(false))
+            {
+                if (!run.IsExplicitPush) continue;
+                run.ReconciliationPending = true;
+                return (changed, true);
+            }
             try
             {
+                run.Token.ThrowIfCancellationRequested();
                 await _api.SetPlaylistTrackAsync(run.Source, run.Settings.AccountKey, guid,
                     new(track, Included: true, AllowUnverifiedAdd: true), run.Token).ConfigureAwait(false);
+                run.RemoteChanges = true;
                 await InTransactionAsync(run, db => db.Execute("""
                     UPDATE RemoteSyncOperation SET RequestAcknowledged=1
                     WHERE AccountKey=? AND Kind='VerificationAdd' AND LocalId=? AND ItemKey=?
                     """, run.Scope, local.Id, track)).ConfigureAwait(false);
-                RequestSync(run.Source.Id);
             }
             catch (RemoteSyncException error) when (error.Failure is RemoteSyncFailure.Forbidden or RemoteSyncFailure.Rejected)
             {
@@ -291,8 +312,38 @@ public sealed partial class RemoteSyncService
                         RemoteSyncPlaylistAddPermission.Denied, run.Scope, local.Id);
                     DeleteOperation(db, run.Scope, "VerificationAdd", local.Id, track);
                 }).ConfigureAwait(false);
+                run.RecordProblem(error.Failure);
+                return (changed, true);
             }
-            return (changed, true);
+            if (!run.IsExplicitPush)
+            {
+                RequestSync(run.Source.Id);
+                return (changed, true);
+            }
+
+            var confirmed = await _api.GetPlaylistAsync(run.Source, guid, run.Token, run.Settings.AccountKey).ConfigureAwait(false);
+            if (confirmed.Playlist.Guid != guid || confirmed.Playlist.Name != snapshot.Playlist.Name ||
+                confirmed.Playlist.CreatedAt != snapshot.Playlist.CreatedAt || confirmed.Playlist.WriteDenied ||
+                confirmed.NonAudioEntryCount != snapshot.NonAudioEntryCount ||
+                confirmed.Entries.Count != snapshot.Entries.Count + 1 ||
+                confirmed.TrackGuids.Count(key => key == track) != 1 ||
+                !confirmed.TrackGuids.Where(key => key != track).SequenceEqual(snapshot.TrackGuids, StringComparer.Ordinal))
+            {
+                // The attempt remains in the database so a later read can reconcile it without repeating the write.
+                run.ReconciliationPending = true;
+                return (changed, true);
+            }
+
+            await InTransactionAsync(run, db =>
+            {
+                SaveBaseMember(db, run.Scope, local.Id, track);
+                DeleteOperation(db, run.Scope, "VerificationAdd", local.Id, track);
+                db.Execute("UPDATE RemoteSyncPlaylistBinding SET AddPermission=? WHERE AccountKey=? AND LocalId=? AND RemoteGuid=?",
+                    RemoteSyncPlaylistAddPermission.Confirmed, run.Scope, local.Id, guid);
+            }).ConfigureAwait(false);
+            capability = RemoteSyncPlaylistAddPermission.Confirmed;
+            counts[track] = 1;
+            snapshot = confirmed;
         }
         return (changed, false);
     }
@@ -392,6 +443,7 @@ public sealed partial class RemoteSyncService
         try
         {
             string guid = await _api.CreatePlaylistAsync(run.Source, run.Settings.AccountKey, local.Name, run.Token).ConfigureAwait(false);
+            run.RemoteChanges = true;
             RemoteSyncPlaylistBinding? binding = null;
             await InTransactionAsync(run, db =>
             {
@@ -409,6 +461,7 @@ public sealed partial class RemoteSyncService
         catch (RemoteSyncException error) when (error.Failure is RemoteSyncFailure.UnknownWriteOutcome or
             RemoteSyncFailure.Rejected or RemoteSyncFailure.Forbidden)
         {
+            run.RecordProblem(error.Failure);
             await SaveIssueAsync(run, "Create", local.Id, "", local.Name).ConfigureAwait(false);
             return null;
         }
@@ -417,7 +470,8 @@ public sealed partial class RemoteSyncService
     private async Task<bool> DeleteRemotePlaylistAsync(SyncRun run, RemoteSyncPlaylistBinding binding, PlayList local,
         RemotePlaylistSnapshot snapshot)
     {
-        if (!CanDelete(run, binding, snapshot))
+        if (!CanDelete(run, binding, snapshot) ||
+            snapshot.GetDeleteFingerprint() != binding.DeleteRemoteSnapshot)
         {
             await SaveIssueAsync(run, "Delete", local.Id, binding.RemoteGuid, local.Name).ConfigureAwait(false);
             return false;
@@ -429,37 +483,43 @@ public sealed partial class RemoteSyncService
             return false;
         }
 
-        bool unchanged = false;
-        await InTransactionAsync(run, db =>
+        if (!await MarkAttemptAsync(run, "Delete", local.Id, binding.RemoteGuid, local.Name, snapshot.Playlist.Name, "", db =>
         {
-            var baseline = BaseMembers(db, run.Scope, local.Id);
-            unchanged = binding.BaseName == snapshot.Playlist.Name && baseline.SetEquals(snapshot.TrackGuids) &&
-                binding.DeleteRevision == db.ExecuteScalar<long>("SELECT LibraryRevision FROM RemoteSyncConfiguration WHERE Id=1");
-        }).ConfigureAwait(false);
-        if (!unchanged)
+            if (FindBinding(db, run.Scope, local.Id) is not { Detached: false, DeleteRequested: true } current ||
+                current.RemoteGuid != binding.RemoteGuid || !CanRunPlaylistDelete(run, current) ||
+                current.DeleteSnapshot != binding.DeleteSnapshot || current.DeleteRemoteSnapshot != binding.DeleteRemoteSnapshot)
+                return false;
+
+            // Validate the local snapshot in the transaction that records the remote attempt.
+            if (current.BaseName == snapshot.Playlist.Name && BaseMembers(db, run.Scope, local.Id).SetEquals(snapshot.TrackGuids) &&
+                IsPlaylistDeleteUnchanged(db, current))
+                return true;
+
+            SaveIssue(db, run.Scope, "Delete", local.Id, binding.RemoteGuid, local.Name);
+            return false;
+        }).ConfigureAwait(false))
         {
-            await SaveIssueAsync(run, "Delete", local.Id, binding.RemoteGuid, local.Name).ConfigureAwait(false);
+            run.ReconciliationPending = true;
             return false;
         }
-        if (!await MarkAttemptAsync(run, "Delete", local.Id, binding.RemoteGuid, local.Name, snapshot.Playlist.Name, "",
-            db => FindBinding(db, run.Scope, local.Id) is { Detached: false, DeleteRequested: true } &&
-                ReadLibraryRevision(db) == binding.DeleteRevision).ConfigureAwait(false))
-            return false;
         try
         {
-            await _api.DeletePlaylistAsync(run.Source, run.Settings.AccountKey, binding.RemoteGuid, run.Token, binding.CreatedRemotely)
+            run.Token.ThrowIfCancellationRequested();
+            await _api.DeletePlaylistAsync(run.Source, run.Settings.AccountKey, binding.RemoteGuid, binding.DeleteRemoteSnapshot,
+                run.Token, binding.CreatedRemotely)
                 .ConfigureAwait(false);
+            run.RemoteChanges = true;
             await InTransactionAsync(run, db =>
             {
-                db.Execute("UPDATE RemoteSyncPlaylistBinding SET Detached=1,DeleteRequested=0 WHERE AccountKey=? AND LocalId=?",
+                db.Execute("UPDATE RemoteSyncPlaylistBinding SET Detached=1,DeleteRequested=0,DeleteSnapshot='' WHERE AccountKey=? AND LocalId=?",
                     run.Scope, local.Id);
                 // The remote delete is acknowledged. A new local edit made during the request owns the surviving local copy.
-                if (ReadLibraryRevision(db) == binding.DeleteRevision)
+                if (IsPlaylistDeleteUnchanged(db, binding))
                 {
                     db.Execute("DELETE FROM PlayListMusic WHERE PlayListId=?", local.Id);
                     db.Execute("DELETE FROM RemoteSyncPlaylistCreateIntent WHERE LocalId=?", local.Id);
                     db.Execute("DELETE FROM RemoteSyncPlaylistNameOrigin WHERE PlaylistId=?", local.Id);
-                    db.Execute("UPDATE RemoteSyncPlaylistBinding SET Detached=1,DeleteRequested=0 WHERE LocalId=?", local.Id);
+                    db.Execute("UPDATE RemoteSyncPlaylistBinding SET Detached=1,DeleteRequested=0,DeleteSnapshot='' WHERE LocalId=?", local.Id);
                     db.Execute("DELETE FROM PlayList WHERE Id=?", local.Id);
                 }
                 ClearMembers(db, run.Scope, local.Id);
@@ -469,13 +529,35 @@ public sealed partial class RemoteSyncService
             }).ConfigureAwait(false);
             return true;
         }
+        catch (RemoteSyncException error) when (error.Failure == RemoteSyncFailure.PlaylistChanged)
+        {
+            // The provider found a newer playlist before sending a DELETE. Preserve both copies
+            // and mark a conflict without suggesting an uncertain remote write.
+            run.ReconciliationPending = true;
+            await InTransactionAsync(run, db =>
+                db.Execute("""
+                    UPDATE RemoteSyncOperation SET Conflict=1,Resolution=0,Attempted=0
+                    WHERE AccountKey=? AND Kind='Delete' AND LocalId=? AND ItemKey=?
+                    """, run.Scope, local.Id, binding.RemoteGuid)).ConfigureAwait(false);
+            return false;
+        }
         catch (RemoteSyncException error) when (error.Failure is RemoteSyncFailure.UnknownWriteOutcome or
             RemoteSyncFailure.Rejected or RemoteSyncFailure.Forbidden or RemoteSyncFailure.NotFound)
         {
+            run.RecordProblem(error.Failure);
             await SaveIssueAsync(run, "Delete", local.Id, binding.RemoteGuid, local.Name).ConfigureAwait(false);
             return false;
         }
     }
+
+    private static bool CanRunPlaylistDelete(SyncRun run, RemoteSyncPlaylistBinding binding) =>
+        run.AllowPush && binding.AccountKey == run.Scope && binding.DeleteSourceId == run.Source.Id &&
+        binding.DeleteSourceRevision == run.Source.ConfigurationRevision && binding.DeleteRemoteSnapshot.Length != 0 &&
+        (run.IsExplicitPush || binding.DeleteAutoRevision == run.Settings.Revision);
+
+    private static bool IsPlaylistDeleteUnchanged(SQLiteConnection db, RemoteSyncPlaylistBinding binding) =>
+        binding.DeleteSnapshot.Length != 0 &&
+        string.Equals(RemoteSyncStore.ComputePlaylistDeleteSnapshot(db, binding.LocalId), binding.DeleteSnapshot, StringComparison.Ordinal);
 
     private async Task<bool> SyncPlaylistNameAsync(SyncRun run, RemoteSyncPlaylistBinding binding, PlayList local, string remoteName)
     {
@@ -502,6 +584,7 @@ public sealed partial class RemoteSyncService
 
         if (desired != remoteName)
         {
+            if (!run.AllowPush) return false;
             var fresh = await _api.GetPlaylistAsync(run.Source, binding.RemoteGuid, run.Token, run.Settings.AccountKey).ConfigureAwait(false);
             if (fresh.Playlist.Name != remoteName) return false;
             if (!await MarkAttemptAsync(run, "Rename", local.Id, "", local.Name, remoteName, desired,
@@ -512,10 +595,12 @@ public sealed partial class RemoteSyncService
             {
                 await _api.RenamePlaylistAsync(run.Source, run.Settings.AccountKey, binding.RemoteGuid, desired, run.Token,
                     binding.CreatedRemotely).ConfigureAwait(false);
+                run.RemoteChanges = true;
                 RequestSync(run.Source.Id);
             }
             catch (RemoteSyncException error) when (error.Failure is RemoteSyncFailure.Forbidden or RemoteSyncFailure.Rejected)
             {
+                run.RecordProblem(error.Failure);
                 await SaveIssueAsync(run, "Rename", local.Id, "", local.Name).ConfigureAwait(false);
             }
             return false;
@@ -617,6 +702,7 @@ public sealed partial class RemoteSyncService
                 (!member.InBase && localPresent && !remotePresent || member.InBase && localRemoved && remotePresent) && eligible);
             if (shouldWrite)
             {
+                if (!run.AllowPush) continue;
                 if (remoteDuplicate)
                 {
                     await SaveIssueAsync(run, "Member", local.Id, member.Guid, local.Name).ConfigureAwait(false);
@@ -652,10 +738,12 @@ public sealed partial class RemoteSyncService
                     await _api.SetPlaylistTrackAsync(run.Source, run.Settings.AccountKey, binding.RemoteGuid,
                         new(member.Guid, localPresent, removal?.EntryId, removal?.Index, latest.Playlist.UpdatedAt,
                             ProvenCreatedByAccount: binding.CreatedRemotely), run.Token).ConfigureAwait(false);
+                    run.RemoteChanges = true;
                     RequestSync(run.Source.Id);
                 }
                 catch (RemoteSyncException error) when (error.Failure is RemoteSyncFailure.Forbidden or RemoteSyncFailure.Rejected)
                 {
+                    run.RecordProblem(error.Failure);
                     await SaveIssueAsync(run, "Member", local.Id, member.Guid, local.Name).ConfigureAwait(false);
                     if (removeByIndex) break;
                     continue;

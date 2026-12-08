@@ -87,6 +87,19 @@ using (var source = new SQLiteConnection(seedPath))
     source.Execute("INSERT INTO PlayListMusic(Id,PlayListId,MusicId,SongId,[Order]) VALUES(?,?,9999,0,10)", orphanEntry, playlistId);
     source.Execute("INSERT INTO PlaybackHistory(Id,MusicId,SongIdAtPlay,Title,DurationPlayedMs) VALUES(?,?,0,'Prior title',9876)", playId, musicId);
     source.Execute("INSERT INTO MusicLyrics(MusicId,Lyrics) VALUES(?,?)", musicId, storedLyrics);
+    source.Execute("INSERT INTO WebDavSource(Id,Kind,Name,Enabled) VALUES(1,1,'Published fixture sync',1)");
+    source.Execute("""
+        INSERT INTO RemoteSyncSource(SourceId,AccountKey,FavoritesEnabled,PlaylistsEnabled,PlaybackEnabled,Revision,LastSuccessUnixMs,PlaybackRevision)
+        VALUES(1,'jellyfin:fixture',1,1,1,5,123,5)
+        """);
+    source.Execute("ALTER TABLE RemoteSyncSource DROP COLUMN SyncMode");
+    source.Execute("ALTER TABLE RemoteSyncPlaylistBinding DROP COLUMN DeleteSnapshot");
+    foreach (string column in new[] { "DeleteSourceId", "DeleteSourceRevision", "DeleteAutoRevision", "DeleteRemoteSnapshot" })
+        source.Execute($"ALTER TABLE RemoteSyncPlaylistBinding DROP COLUMN {column}");
+    source.Execute("""
+        INSERT INTO RemoteSyncPlaylistBinding(AccountKey,LocalId,RemoteGuid,DeleteRequested,DeleteRevision)
+        VALUES('1/jellyfin:fixture',?,'historical-delete',1,8)
+        """, playlistId);
     source.Execute("ALTER TABLE Music ADD COLUMN Lyrics TEXT");
     source.Execute("UPDATE Music SET Lyrics=? WHERE Id=?", oldLyric, musicId);
     source.Execute("CREATE INDEX Music_SongId ON Music(SongId)");
@@ -143,7 +156,9 @@ using (var restored = new SQLiteConnection(recovery, SQLiteOpenFlags.ReadOnly))
     CheckIdentity(restored, historicalSongId: 0);
     Check(restored.ExecuteScalar<string>("SELECT Lyrics FROM Music WHERE Id=?", musicId) == oldLyric &&
         restored.ExecuteScalar<int>("SELECT count(*) FROM PlayListMusic WHERE Id=?", orphanEntry) == 1 &&
-        restored.ExecuteScalar<int>("SELECT count(*) FROM sqlite_master WHERE name=?", checkpointName) == 0,
+        restored.ExecuteScalar<int>("SELECT count(*) FROM sqlite_master WHERE name=?", checkpointName) == 0 &&
+        restored.ExecuteScalar<int>("SELECT DeleteRequested FROM RemoteSyncPlaylistBinding WHERE LocalId=?", playlistId) == 1 &&
+        restored.ExecuteScalar<int>("SELECT count(*) FROM pragma_table_info('RemoteSyncPlaylistBinding') WHERE name='DeleteSourceId'") == 0,
         "standalone backup contains pre-upgrade lyrics and playlist entries");
 }
 Console.WriteLine($"Verified backup {snapshot} | version={oldVersion} | bytes={new FileInfo(snapshot).Length} | SHA256={backupHash}");
@@ -164,7 +179,15 @@ try
     Check(db.ExecuteScalar<int>("SELECT count(*) FROM PlayListMusic WHERE Id=?", orphanEntry) == 0 &&
         db.ExecuteScalar<int>("SELECT count(*) FROM sqlite_master WHERE name='Music_SongId'") == 0 &&
         db.ExecuteScalar<int>("SELECT count(*) FROM Music INDEXED BY IX_Music_SongId WHERE SongId=?", songId) == 1 &&
-        db.ExecuteScalar<int>($"SELECT count(*) FROM {checkpointName}") == 0, "completed v20 cleanup with the canonical index");
+        db.ExecuteScalar<int>("SELECT count(*) FROM pragma_table_info('RemoteSyncSource') WHERE name='SyncMode'") == 1 &&
+        db.ExecuteScalar<int>("SELECT count(*) FROM pragma_table_info('RemoteSyncPlaylistBinding') WHERE name='DeleteSnapshot'") == 1 &&
+        db.ExecuteScalar<int>("SELECT count(*) FROM RemoteSyncSource WHERE SourceId=1 AND FavoritesEnabled=1 AND PlaylistsEnabled=1 AND PlaybackEnabled=1 AND Revision=5 AND SyncMode=0") == 1 &&
+        db.ExecuteScalar<int>("""
+            SELECT count(*) FROM RemoteSyncPlaylistBinding WHERE LocalId=? AND RemoteGuid='historical-delete'
+                AND DeleteRequested=1 AND DeleteSourceId=0 AND DeleteAutoRevision=-1 AND DeleteRemoteSnapshot=''
+            """, playlistId) == 1 &&
+        db.ExecuteScalar<int>($"SELECT count(*) FROM {checkpointName}") == 0,
+        "completed v20 cleanup, v21 sync mode defaults and v22 unapproved legacy deletion");
 }
 finally { upgraded.CloseAsync().GetAwaiter().GetResult(); }
 

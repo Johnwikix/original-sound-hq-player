@@ -96,7 +96,7 @@ internal static class RemoteVersionSyncChecks
         var engine = new RemoteSyncService(database, library, api, NullLogger<RemoteSyncService>.Instance);
         try
         {
-            await engine.ConfigureAsync(source.Id, true, true, true, token);
+            await engine.ConfigureAsync(source.Id, true, true, true, RemoteSyncMode.Bidirectional, token);
             await SyncAsync();
             string scope = RemoteSyncStore.Scope(engine.GetSettings(source.Id));
             Check(await db.ExecuteScalarAsync<bool>("SELECT IsFavorite FROM Song WHERE Id=?", formerlyStarred.SongId) &&
@@ -127,6 +127,7 @@ internal static class RemoteVersionSyncChecks
 
             await engine.ConfigureAsync(source.Id, false, false, true, token);
             await engine.StartAsync();
+            await VerifyClaimWaitAsync(db, engine.GetSettings(source.Id), lossy, token);
             await VerifyPlaybackAsync(db, engine, database, api, fixture, local, lossy, source.Id, token);
 
             if (includeStorageReport)
@@ -185,6 +186,47 @@ internal static class RemoteVersionSyncChecks
         }
     }
 
+    private static async Task VerifyClaimWaitAsync(SQLiteAsyncConnection db, RemoteSyncSettings settings, Music music,
+        CancellationToken token)
+    {
+        // The dispatch worker can queue its claim while the database still has a writer.
+        const string runId = "claim-clock";
+        const string eventId = "just-enqueued-during-claim";
+        Task<RemotePlaybackEvent?> claim;
+        var connection = db.GetConnection();
+        bool skipLock = connection.SkipLock;
+        RemotePlaybackEvent? result;
+        connection.SkipLock = false;
+        try
+        {
+            using (connection.Lock())
+            {
+                long beforeClaim = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+                claim = RemotePlaybackStore.ClaimAsync(db, settings, runId, token);
+                long enqueuedAt;
+                long started = Stopwatch.GetTimestamp();
+                do
+                {
+                    Thread.Sleep(1);
+                    enqueuedAt = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+                } while (enqueuedAt <= beforeClaim && Stopwatch.GetElapsedTime(started) < TimeSpan.FromSeconds(1));
+                Check(enqueuedAt > beforeClaim, "fixture clock did not advance during the queued claim");
+                connection.Execute("""
+                    INSERT INTO RemoteSyncPlaybackOutbox(EventId,RunId,SourceId,AccountKey,ConfigurationRevision,
+                        MusicId,TrackGuid,OccurredAt,EnqueuedAt,Delivery)
+                    VALUES(?,?,?,?,?,?,?,?,?,?)
+                    """, eventId, runId, settings.SourceId, settings.AccountKey, settings.PlaybackRevision,
+                    music.Id, Lossy, beforeClaim, enqueuedAt, RemotePlaybackDelivery.Ready);
+            }
+            result = await claim;
+        }
+        finally { connection.SkipLock = skipLock; }
+        int delivery = await db.ExecuteScalarAsync<int>("SELECT Delivery FROM RemoteSyncPlaybackOutbox WHERE EventId=?", eventId);
+        Check(result?.EventId == eventId, $"fresh outbox work queued during claim must send, delivery was {(RemotePlaybackDelivery)delivery}");
+        await db.ExecuteAsync("DELETE FROM RemoteSyncPlaybackOutbox WHERE EventId=?", eventId);
+        Console.WriteLine("PASS SQLite dispatch claim preserves events inserted while waiting for the transaction");
+    }
+
     private static async Task VerifyPlaybackAsync(SQLiteAsyncConnection db, RemoteSyncService engine, MusicDatabaseService database,
         IRemoteSyncApi api, NavidromeFixture fixture, Music local, Music lossy, int sourceId, CancellationToken token)
     {
@@ -239,14 +281,26 @@ internal static class RemoteVersionSyncChecks
                 coordinator.Confirm(music, sample);
             }
             else remote.Confirm(music, sample);
-            var report = await EventuallyAsync(async () => await db.FindWithQueryAsync<RemotePlaybackEvent>(
-                "SELECT * FROM RemoteSyncPlaybackOutbox WHERE MusicId=? AND TrackGuid=? AND Delivery=?",
-                music.Id, expected, RemotePlaybackDelivery.Reported), async () =>
+            RemotePlaybackEvent report;
+            try
             {
-                ipc.Snapshot = sample with { CurrentMs = 1000, Timestamp = 2 * frequency };
-                dispatcher.Timer.Advance();
-                await Task.Delay(25, token);
-            }, $"Navidrome version playback #{occurrence} for {expected} did not settle", 200);
+                report = await EventuallyAsync(async () => await db.FindWithQueryAsync<RemotePlaybackEvent>(
+                    "SELECT * FROM RemoteSyncPlaybackOutbox WHERE MusicId=? AND TrackGuid=? AND Delivery=?",
+                    music.Id, expected, RemotePlaybackDelivery.Reported), async () =>
+                {
+                    ipc.Snapshot = sample with { CurrentMs = 1000, Timestamp = 2 * frequency };
+                    dispatcher.Timer.Advance();
+                    await Task.Delay(25, token);
+                }, $"Navidrome version playback #{occurrence} for {expected} did not settle", 200);
+            }
+            catch (CheckException error)
+            {
+                var outbox = await db.QueryAsync<RemotePlaybackEvent>(
+                    "SELECT * FROM RemoteSyncPlaybackOutbox WHERE SourceId=? ORDER BY EnqueuedAt, EventId", sourceId);
+                var status = engine.GetStatus(sourceId);
+                string deliveries = string.Join(", ", outbox.Select(row => $"{row.TrackGuid}/{row.Delivery}/{row.OccurredAt}/{row.EnqueuedAt}"));
+                throw new CheckException($"{error.Message}; outbox [{deliveries}], problem {status.Problem ?? "none"}");
+            }
             Check(fixture.Reports.Count == occurrence && fixture.Reports.Last() == expected &&
                 report.TrackGuid == expected && report.PlayedMs == 1000, "durable delivery and the first scrobble must use the same selected version");
         }

@@ -1,3 +1,4 @@
+using AnimatedWin2dControls.Impressionist;
 using System;
 using System.ComponentModel;
 using System.IO;
@@ -14,7 +15,7 @@ namespace WinUIMusicPlayer.Services;
 
 /// <summary>播放封面/调色板展示管线。后台工作受任务屏障管理，不持有页面或 AppViewModel。</summary>
 public sealed class CoverPresentationService(AppState state, ApplicationTasks tasks, SystemMediaControlsService media,
-    WebDavLibraryService webDav, ILogger<CoverPresentationService> logger) : IDisposable
+    ILogger<CoverPresentationService> logger) : IDisposable
 {
     private sealed class CoverFallbackHolder(byte[]? bytes)
     {
@@ -154,33 +155,32 @@ public sealed class CoverPresentationService(AppState state, ApplicationTasks ta
         try
         {
             if (!CanPublish()) return;
-            byte[]? picData = await Task.Run(async () =>
+            var coverVersion = CoverRequest.Capture(music);
+            var rawPath = await Task.Run(() => FindCurrentRawPath(coverVersion, token), token);
+            byte[]? picData = null;
+            if (rawPath is null)
             {
-                token.ThrowIfCancellationRequested();
-                // 热缓存直接用于取色/大图展示，不再每次切歌都读取完整原图数组。
-                if (music.ImageHash is { Length: > 0 })
-                {
-                    string cachedRaw = FindRawCachePath(music.ImageHash);
-                    if (File.Exists(cachedRaw) && new FileInfo(cachedRaw).Length > 0 &&
-                        LocalCoverSource.IsCacheCurrent(music, cachedRaw))
-                        return null;
-                }
-                return await GetRawImage(music, false, token);
-            }, token);
-            if (token.IsCancellationRequested) return;
+                var cover = await Task.Run(() => ReadCoverAsync(coverVersion, token), token);
+                if (cover is null) return;
+                coverVersion = cover.Value.Version;
+                picData = cover.Value.Bytes;
+                if (picData.Length > 0)
+                    rawPath = await Task.Run(() => FindCurrentRawPath(coverVersion, token), token);
+            }
+            if (!coverVersion.IsCurrent() || token.IsCancellationRequested) return;
 
             if (prepareArtwork)
             {
                 AnimatedWin2dControls.Impressionist.PaletteResult? palette = null;
-                if (!string.IsNullOrEmpty(music.ImageHash))
+                if (rawPath is not null && coverVersion.ImageHash.Length > 0)
                 {
-                    string thumbPath = CoverLoadQueue.GetThumbCachePath(music.ImageHash, CoverLoadQueue.CoverSize);
+                    string thumbPath = CoverLoadQueue.GetThumbCachePath(coverVersion.ImageHash, 150);
                     palette = await AnimatedWin2dControls.Impressionist.PaletteExtractor
                         .ExtractFromBmpCacheAsync(thumbPath, state.Preferences.PaletteAlgorithm, ct: token);
                 }
                 if (palette is null)
                 {
-                    picData ??= await Task.Run(() => GetRawImage(music, false, token), token);
+                    picData ??= await CoverEncodedData.ReadFileAsync(rawPath ?? "", token);
                     if (picData is { Length: > 0 })
                         palette = await Task.Run(() =>
                             AnimatedWin2dControls.Impressionist.PaletteExtractor
@@ -195,16 +195,16 @@ public sealed class CoverPresentationService(AppState state, ApplicationTasks ta
                 {
                     // 优先读缩略图 BMP 缓存（90KB，最快）；
                     // 缓存缺失（首次播放/被清理）时直接用已读取的大图数据兜底。
-                    if (!string.IsNullOrEmpty(music.ImageHash))
+                    if (rawPath is not null && coverVersion.ImageHash.Length > 0)
                     {
-                        string artworkThumbPath = CoverLoadQueue.GetThumbCachePath(music.ImageHash, CoverLoadQueue.CoverSize);
+                        string artworkThumbPath = CoverLoadQueue.GetThumbCachePath(coverVersion.ImageHash, 150);
                         artwork = await AnimatedWin2dControls.Impressionist.ArtworkPixelDecoder
                             .LoadSquareRgba8FromBmpCacheAsync(artworkThumbPath, ct: token);
                     }
 
                     if (artwork is null)
                     {
-                        picData ??= await Task.Run(() => GetRawImage(music, false, token), token);
+                        picData ??= await CoverEncodedData.ReadFileAsync(rawPath ?? "", token);
                         if (picData is { Length: > 0 })
                             artwork = await AnimatedWin2dControls.Impressionist.ArtworkPixelDecoder
                                 .LoadSquareRgba8FromImageBytesAsync(picData, ct: token);
@@ -215,11 +215,11 @@ public sealed class CoverPresentationService(AppState state, ApplicationTasks ta
                 if (usesDefaultPalette)
                     palette = await GetCurrentDefaultPaletteAsync(token);
                 if (token.IsCancellationRequested) return;
-                string artworkHash = music.IsRemote && picData is { Length: 0 } ? "" : music.ImageHash ?? "";
+                string artworkHash = picData is { Length: 0 } ? "" : coverVersion.ImageHash;
 
                 void PublishArtwork()
                 {
-                    if (!CanPublishArtwork()) return;
+                    if (!CanPublishArtwork() || !coverVersion.IsCurrent()) return;
                     _defaultPaletteVersion++;
                     _artworkMusic = music;
                     _usesDefaultPalette = usesDefaultPalette;
@@ -247,25 +247,18 @@ public sealed class CoverPresentationService(AppState state, ApplicationTasks ta
             // 正常路径只保留共享文件；缓存失败时才保留原图/已有字节用于兜底。
             string? mediaCoverPath = null;
             byte[]? mediaFallbackCover = picData;
-            if (music.ImageHash is { Length: > 0 })
+            if (rawPath is not null)
             {
-                string rawPath = FindRawCachePath(music.ImageHash);
                 try
                 {
-                    if (File.Exists(rawPath) && new FileInfo(rawPath).Length > 0)
-                    {
-                        // 展示缓存生成失败仍可直接使用原图，字节也保留到实际打开文件后。
-                        mediaCoverPath = rawPath;
-                        bool hadDisplayCache = File.Exists(PlaybackCoverImage.GetCachePath(rawPath));
-                        mediaCoverPath = await Task.Run(
-                            () => PlaybackCoverImage.GetOrCreateAsync(rawPath, mediaToken), mediaToken);
-                        mediaFallbackCover = null;
-                        if (music.IsRemote && !hadDisplayCache && mediaCoverPath != rawPath)
-                            await webDav.TrimCoverCacheAsync(rawPath, mediaToken);
-                    }
+                    string displayPath = GetDisplayCoverCachePath(rawPath);
+                    mediaCoverPath = await Task.Run(
+                        () => PlaybackCoverImage.GetOrCreateAsync(rawPath, mediaToken, displayPath), mediaToken);
+                    mediaFallbackCover = null;
                 }
                 catch (OperationCanceledException) { throw; }
-                catch (Exception ex) { logger.LogWarning(ex, "准备系统媒体封面缓存失败，保留原图兜底"); }
+                catch (Exception ex) when (ex is not OutOfMemoryException)
+                { logger.LogWarning(ex, "准备系统媒体封面缓存失败"); }
             }
             picData = null;
 
@@ -280,7 +273,7 @@ public sealed class CoverPresentationService(AppState state, ApplicationTasks ta
                 try
                 {
                     var fallbackCover = fallbackHolder.Take();
-                    if (!CanPublish() || preview?.CommitToken is { IsCancellationRequested: true }
+                    if (!CanPublish() || !coverVersion.IsCurrent() || preview?.CommitToken is { IsCancellationRequested: true }
                         || !ReferenceEquals(music, state.Playback.CurrentPlayingMusic)) return;
 
                     media.UpdateSystemMediaControlsState();
@@ -314,6 +307,20 @@ public sealed class CoverPresentationService(AppState state, ApplicationTasks ta
         {
             if (preview is not null) preview.AcceptsCommit = false;
         }
+    }
+
+    private static string? FindCurrentRawPath(CoverRequest version, CancellationToken token)
+    {
+        token.ThrowIfCancellationRequested();
+        if (version.ImageHash.Length == 0) return null;
+        string path = FindRawCachePath(version.ImageHash);
+        if (path.Length == 0) return null;
+        if (File.Exists(path))
+            return CoverImageLimits.IsEncodedSizeSupported(new FileInfo(path).Length) && version.IsLocalCacheCurrent(path, token)
+                ? path : null;
+
+        string display = GetDisplayCoverCachePath(path);
+        return PlaybackCoverImage.IsValidCache(display) && version.IsLocalCacheCurrent(display, token) ? display : null;
     }
 
     private void DisplayCoverChanged(object? sender, PropertyChangedEventArgs args)

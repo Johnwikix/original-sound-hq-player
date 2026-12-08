@@ -54,7 +54,7 @@ internal static class CrossProtocolSyncChecks
         {
             foreach (var peer in peers)
             {
-                await engine.ConfigureAsync(peer.SourceId, true, true, true, token);
+                await engine.ConfigureAsync(peer.SourceId, true, true, true, RemoteSyncMode.Bidirectional, token);
                 await SyncAsync(peer);
             }
 
@@ -430,7 +430,7 @@ internal static class CrossProtocolSyncChecks
         public Task<string> CreatePlaylistAsync(CatalogSession session, string account, string name, CancellationToken token) => throw new NotSupportedException();
         public Task RenamePlaylistAsync(CatalogSession session, string account, string id, string name, CancellationToken token, bool proof = false) =>
             throw new NotSupportedException();
-        public Task DeletePlaylistAsync(CatalogSession session, string account, string id, CancellationToken token, bool proof = false) =>
+        public Task DeletePlaylistAsync(CatalogSession session, string account, string id, string expectedFingerprint, CancellationToken token, bool proof = false) =>
             throw new NotSupportedException();
         public Task<CatalogSession> AuthenticateAsync(Uri root, string user, string password, CancellationToken token, string? device = null) =>
             throw new NotSupportedException();

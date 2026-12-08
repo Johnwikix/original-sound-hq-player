@@ -33,39 +33,47 @@ public static class PaletteExtractor
         CancellationToken ct = default,
         bool deterministicInit = true)
     {
-        if (imageBytes is not { Length: > 0 }) return null;
+        if (!CoverImageLimits.IsEncodedSizeSupported(imageBytes.Length)) return null;
 
-        using var memStream = new MemoryStream(imageBytes, writable: false);
-        using var rasStream = memStream.AsRandomAccessStream();
-        var decoder = await BitmapDecoder.CreateAsync(rasStream).AsTask(ct);
+        try
+        {
+            using var memStream = new MemoryStream(imageBytes, writable: false);
+            using var rasStream = memStream.AsRandomAccessStream();
+            var decoder = await BitmapDecoder.CreateAsync(rasStream).AsTask(ct);
 
-        const uint MaxSize = 200;
-        uint srcW = decoder.PixelWidth, srcH = decoder.PixelHeight;
-        float scale = Math.Min(1f, Math.Min((float)MaxSize / srcW, (float)MaxSize / srcH));
-        uint dstW = Math.Max(1, (uint)(srcW * scale));
-        uint dstH = Math.Max(1, (uint)(srcH * scale));
+            const uint MaxSize = 200;
+            uint srcW = decoder.PixelWidth, srcH = decoder.PixelHeight;
+            if (!CoverImageLimits.IsSourceSizeSupported(srcW, srcH)) return null;
+            var (dstW, dstH) = CoverImageLimits.LimitSize(srcW, srcH, MaxSize, MaxSize);
 
-        ct.ThrowIfCancellationRequested();
+            ct.ThrowIfCancellationRequested();
 
-        var pd = await decoder.GetPixelDataAsync(
-            BitmapPixelFormat.Bgra8,
-            BitmapAlphaMode.Straight,
-            new BitmapTransform
-            {
-                ScaledWidth = dstW,
-                ScaledHeight = dstH,
-                InterpolationMode = BitmapInterpolationMode.Fant,
-            },
-            ExifOrientationMode.IgnoreExifOrientation,
-            ColorManagementMode.DoNotColorManage).AsTask(ct);
+            var pd = await decoder.GetPixelDataAsync(
+                BitmapPixelFormat.Bgra8,
+                BitmapAlphaMode.Straight,
+                new BitmapTransform
+                {
+                    ScaledWidth = dstW,
+                    ScaledHeight = dstH,
+                    InterpolationMode = BitmapInterpolationMode.Fant,
+                },
+                ExifOrientationMode.IgnoreExifOrientation,
+                ColorManagementMode.DoNotColorManage).AsTask(ct);
 
-        var pixels = pd.DetachPixelData();
-        ct.ThrowIfCancellationRequested();
+            var pixels = pd.DetachPixelData();
+            ct.ThrowIfCancellationRequested();
 
-        var colorDict = ImagePixelSampler.SampleBgra8Pixels(pixels, (int)dstW, (int)dstH, 10);
-        if (colorDict.Count == 0) return null;
+            if (pixels.Length != dstW * dstH * 4) return null;
+            var colorDict = ImagePixelSampler.SampleBgra8Pixels(pixels, (int)dstW, (int)dstH, 10);
+            if (colorDict.Count == 0) return null;
 
-        return RunAlgorithm(colorDict, 4, algorithm, deterministicInit);
+            return RunAlgorithm(colorDict, 4, algorithm, deterministicInit);
+        }
+        catch (Exception ex) when (ex is IOException or ArgumentException ||
+            ((uint)ex.HResult & 0xffffff00u) == 0x88982f00u)
+        {
+            return null;
+        }
     }
 
     public static PaletteResult ExtractFromBgra8Pixels(

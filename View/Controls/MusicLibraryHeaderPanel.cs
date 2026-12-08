@@ -2,6 +2,7 @@ using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using System;
 using Windows.Foundation;
+using WinUIMusicPlayer.Services;
 
 namespace WinUIMusicPlayer.View.Controls;
 
@@ -12,8 +13,11 @@ public sealed partial class MusicLibraryHeaderPanel : Panel
     private const double BottomSpacingWhenStacked = 6;
     private bool _stacked;
 
+    public MusicLibraryHeaderPanel() => UiLayoutDiagnostics.Track(this);
+
     protected override Size MeasureOverride(Size availableSize)
     {
+        UiLayoutDiagnostics.Measure(this, availableSize);
         if (Children.Count != 2) return base.MeasureOverride(availableSize);
         var navigation = Children[0];
         var filters = Children[1];
@@ -35,6 +39,7 @@ public sealed partial class MusicLibraryHeaderPanel : Panel
 
     protected override Size ArrangeOverride(Size finalSize)
     {
+        UiLayoutDiagnostics.Arrange(this, finalSize);
         if (Children.Count != 2) return base.ArrangeOverride(finalSize);
         var navigation = Children[0];
         var filters = Children[1];
@@ -63,10 +68,17 @@ public sealed partial class MusicLibraryFilterPanel : Panel
     private const double ColumnSpacing = 8;
     private const double RowSpacing = 6;
 
-    protected override Size MeasureOverride(Size availableSize) => LayoutRows(availableSize, arrange: false);
+    public MusicLibraryFilterPanel() => UiLayoutDiagnostics.Track(this);
+
+    protected override Size MeasureOverride(Size availableSize)
+    {
+        UiLayoutDiagnostics.Measure(this, availableSize);
+        return LayoutRows(availableSize, arrange: false);
+    }
 
     protected override Size ArrangeOverride(Size finalSize)
     {
+        UiLayoutDiagnostics.Arrange(this, finalSize);
         LayoutRows(finalSize, arrange: true);
         return finalSize;
     }

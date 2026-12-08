@@ -36,6 +36,8 @@ public sealed record RemotePlaylistPairRow(RemoteLocalPlaylist Local, RemotePlay
 internal sealed record RemotePlaylistDeleteTarget(int SourceId, int LocalId, string LocalName, string RemoteGuid,
     string RemoteName, string AccountKey);
 
+internal sealed record RemoteSyncPushTarget(int SourceId, string SourceName);
+
 public sealed partial class RemoteSyncViewModel(
     RemoteSyncService sync, MusicDatabaseService database, WebDavLibraryService sources,
     LastFmService lastFm, AppLifecycle lifecycle, ApplicationTasks tasks, ILogger<RemoteSyncViewModel> logger) : ObservableObject
@@ -66,6 +68,8 @@ public sealed partial class RemoteSyncViewModel(
     private bool _issuesRequested;
     private string _error = "";
     private string _sameNameResult = "";
+    private string _pushNotice = "";
+    private string _syncNotice = "";
 
     public WebDavSource[] Connections { get; private set => SetProperty(ref field, value); } = [];
     public RemoteLocalPlaylist[] LocalPlaylists { get; private set => SetProperty(ref field, value); } = [];
@@ -122,9 +126,38 @@ public sealed partial class RemoteSyncViewModel(
         }
     }
 
+    private bool HasLibrarySyncEnabled => CurrentSettings is { } settings &&
+        (settings.FavoritesEnabled || settings.PlaylistsEnabled);
     public bool CanEdit => IsActive && _ready && !_running;
     public bool CanToggle => CanEdit && SelectedSource is { Enabled: true };
     public bool CanSync => CanToggle && SyncEnabled;
+    public bool CanEditSyncMode => CanToggle && HasLibrarySyncEnabled;
+    public bool CanPush => CanSync && HasLibrarySyncEnabled;
+    public int SyncModeIndex
+    {
+        get => CurrentSettings?.SyncMode == RemoteSyncMode.Bidirectional ? 1 : 0;
+        set
+        {
+            if (CanEditSyncMode && CurrentSettings is { } current && value is 0 or 1)
+            {
+                var mode = value == 1 ? RemoteSyncMode.Bidirectional : RemoteSyncMode.PullOnly;
+                if (current.SyncMode != mode)
+                    SaveSettings(current with { SyncMode = mode });
+            }
+        }
+    }
+    public string SyncModeDescription => CurrentSettings?.SyncMode == RemoteSyncMode.Bidirectional
+        ? Text("RemoteSyncModeBidirectionalHelp")
+        : Text("RemoteSyncModePullOnlyHelp");
+    public string SyncNowLabel => CurrentSettings is { AutoPushEnabled: false } settings &&
+        (settings.FavoritesEnabled || settings.PlaylistsEnabled)
+        ? Text("RemoteSyncPullNow")
+        : Text("RemoteSyncNow");
+    public string PushDescription => _pushNotice.Length != 0 && SelectedSource is { Enabled: true } && HasLibrarySyncEnabled
+        ? _pushNotice
+        : CurrentSettings?.SyncMode == RemoteSyncMode.Bidirectional
+            ? Text("RemoteSyncPushBidirectionalHelp")
+            : Text("RemoteSyncPushHelp");
     public bool CanManagePlaylists => CanToggle && CurrentSettings?.PlaylistsEnabled == true;
     public bool CanEditPlaylist => IsManagerCurrent && CanManagePlaylists;
     public bool ShowPlaylistManagerNavigation => _managerName is null;
@@ -199,7 +232,8 @@ public sealed partial class RemoteSyncViewModel(
             bool busy = _running || _edits.ContainsKey(SourceId) || status?.IsBusy == true;
             string lastSuccess = status?.LastSuccessUtc is { } time && time > DateTime.MinValue
                 ? Format("RemoteSyncLastSuccess", time.ToLocalTime().ToString("g", CultureInfo.CurrentCulture)) : "";
-            string description = busy ? Text("RemoteSyncBusy") : lastSuccess.Length == 0 ? Text("RemoteSyncReady") : "";
+            string description = busy ? Text("RemoteSyncBusy") : _syncNotice.Length != 0 ? _syncNotice
+                : lastSuccess.Length == 0 ? Text("RemoteSyncReady") : "";
             if (lastSuccess.Length != 0)
                 description = description.Length == 0 ? lastSuccess : description + " · " + lastSuccess;
             if (status is { } current)
@@ -220,8 +254,10 @@ public sealed partial class RemoteSyncViewModel(
         : CurrentStatus?.Problem is { Length: > 0 } problem ? ProblemText(problem) : "";
     public bool HasWarning => Warning.Length != 0;
 
-    public string SameNameDescription => SelectedSource is { Enabled: true } && CurrentSettings?.PlaylistsEnabled == true && _sameNameResult.Length != 0
-        ? _sameNameResult : Text("RemoteSyncSameNameHelp");
+    public string SameNameDescription => SelectedSource is { Enabled: true } && CurrentSettings is { PlaylistsEnabled: true } settings
+        ? _sameNameResult.Length != 0 ? _sameNameResult
+            : settings.AutoPushEnabled ? Text("RemoteSyncSameNameHelp") : Text("RemoteSyncSameNamePullHelp")
+        : Text("RemoteSyncSameNameHelp");
 
     internal void Attach(DispatcherQueue dispatcher)
     {
@@ -303,6 +339,8 @@ public sealed partial class RemoteSyncViewModel(
             ClosePlaylistManager();
         _error = "";
         _sameNameResult = "";
+        _pushNotice = "";
+        _syncNotice = "";
         _issueReadSourceId = value?.Id ?? 0;
         _issuesReady = false;
         Issues = [];
@@ -318,6 +356,8 @@ public sealed partial class RemoteSyncViewModel(
         {
             _error = "";
             _sameNameResult = "";
+            _pushNotice = "";
+            _syncNotice = "";
             _settingsWrites = completion;
         }
         else
@@ -333,7 +373,7 @@ public sealed partial class RemoteSyncViewModel(
         await previous;
         if (!ReferenceEquals(_edits.GetValueOrDefault(edit.SourceId), edit)) return;
         string error = "";
-        try { await sync.ConfigureAsync(edit.SourceId, edit.FavoritesEnabled, edit.PlaylistsEnabled, edit.PlaybackEnabled); }
+        try { await sync.ConfigureAsync(edit.SourceId, edit.FavoritesEnabled, edit.PlaylistsEnabled, edit.PlaybackEnabled, edit.SyncMode); }
         catch (RemoteSyncException ex) { error = ProblemText(ex.Failure.ToString()); }
         catch (Exception ex)
         {
@@ -356,17 +396,46 @@ public sealed partial class RemoteSyncViewModel(
     }
 
     [RelayCommand]
-    private Task SyncNowAsync()
+    private Task SyncNowAsync() => CanSync
+        ? RunManualSyncAsync(SourceId, push: false)
+        : Task.CompletedTask;
+
+    internal RemoteSyncPushTarget? GetPushTarget() =>
+        CanPush && SelectedSource is { } source ? new(source.Id, source.Name) : null;
+
+    internal Task<bool> PushNowAsync(RemoteSyncPushTarget target) => target == GetPushTarget()
+        ? RunManualSyncAsync(target.SourceId, push: true)
+        : Task.FromResult(false);
+
+    private async Task<bool> RunManualSyncAsync(int sourceId, bool push)
     {
-        if (!CanSync) return Task.CompletedTask;
-        int sourceId = SourceId;
-        return RunAsync(token => sync.SyncNowAsync(sourceId, token));
+        _syncNotice = "";
+        _pushNotice = "";
+        var result = new RemoteSyncOperationResult(RemoteSyncOutcome.Cancelled);
+        bool completed = await RunAsync(async token =>
+        {
+            result = push ? await sync.PushNowAsync(sourceId, token) : await sync.SyncNowAsync(sourceId, token);
+            if (token.IsCancellationRequested || SourceId != sourceId) return;
+            string notice = result.Outcome switch
+            {
+                RemoteSyncOutcome.Succeeded => Text(push ? "RemoteSyncPushCompleted" : "RemoteSyncManualCompleted"),
+                RemoteSyncOutcome.NoChanges => Text("RemoteSyncManualNoChanges"),
+                RemoteSyncOutcome.Partial => Text("RemoteSyncManualPartial"),
+                RemoteSyncOutcome.Cancelled => Text("RemoteSyncManualCancelled"),
+                _ => ""
+            };
+            if (push) _pushNotice = notice;
+            else _syncNotice = notice;
+            if (result.Problem is { } problem) _error = ProblemText(problem);
+        });
+        return completed && result.Outcome is RemoteSyncOutcome.Succeeded or RemoteSyncOutcome.NoChanges;
     }
 
     [RelayCommand]
     private Task SyncSameNameAsync()
     {
         if (!CanManagePlaylists) return Task.CompletedTask;
+        _pushNotice = "";
         int sourceId = SourceId;
         return RunAsync(async token =>
         {
@@ -521,7 +590,13 @@ public sealed partial class RemoteSyncViewModel(
 
     [RelayCommand]
     private Task PublishPlaylistAsync() => CanPublishPlaylist && LocalPlaylist is { } playlist
-        ? ChangePlaylistAsync((id, token) => sync.PublishPlaylistAsync(id, playlist.Id, token)) : Task.CompletedTask;
+        ? ChangePlaylistAsync(async (id, token) =>
+        {
+            bool pullOnly = !sync.GetSettings(id).AutoPushEnabled;
+            await sync.PublishPlaylistAsync(id, playlist.Id, token);
+            if (pullOnly && IsManagerCurrent)
+                ManagerNotice = Text("RemoteSyncPublishPendingPush");
+        }) : Task.CompletedTask;
 
     [RelayCommand]
     private Task ImportPlaylistAsync() => CanImportPlaylist && RemotePlaylist is { } playlist
@@ -597,7 +672,15 @@ public sealed partial class RemoteSyncViewModel(
             ? new(_managerSourceId, local.Id, pair.LocalName, guid, pair.RemoteName, accountKey) : null;
 
     internal Task<bool> DeleteBothAsync(RemotePlaylistDeleteTarget target) => target == GetDeleteTarget()
-        ? ChangePlaylistAsync((id, token) => sync.DeletePlaylistPairAsync(id, target.LocalId, target.RemoteGuid, target.AccountKey, token))
+        ? ChangePlaylistAsync(async (id, token) =>
+        {
+            await sync.DeletePlaylistPairAsync(id, target.LocalId, target.RemoteGuid, target.AccountKey, token);
+            if (SourceId == target.SourceId && !sync.GetSettings(id).AutoPushEnabled)
+            {
+                _pushNotice = Text("RemoteSyncDeletePendingPush");
+                OnPropertyChanged(nameof(PushDescription));
+            }
+        })
         : Task.FromResult(false);
 
     private Task<bool> ChangePlaylistAsync(Func<int, CancellationToken, Task> action)
@@ -722,6 +805,12 @@ public sealed partial class RemoteSyncViewModel(
         OnPropertyChanged(nameof(CanEdit));
         OnPropertyChanged(nameof(CanToggle));
         OnPropertyChanged(nameof(CanSync));
+        OnPropertyChanged(nameof(CanEditSyncMode));
+        OnPropertyChanged(nameof(CanPush));
+        OnPropertyChanged(nameof(SyncModeIndex));
+        OnPropertyChanged(nameof(SyncModeDescription));
+        OnPropertyChanged(nameof(SyncNowLabel));
+        OnPropertyChanged(nameof(PushDescription));
         OnPropertyChanged(nameof(CanManagePlaylists));
         OnPropertyChanged(nameof(CanEditPlaylist));
         OnPropertyChanged(nameof(ShowPlaylistManagerNavigation));

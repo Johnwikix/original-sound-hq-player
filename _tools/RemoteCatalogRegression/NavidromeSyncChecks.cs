@@ -80,7 +80,7 @@ internal static class NavidromeSyncChecks
             "Navidrome denies smart and foreign public playlists");
         int before = writes;
         await RejectAsync(() => api.RenamePlaylistAsync(session, key, "smart", "New", token), RemoteSyncFailure.Forbidden);
-        await RejectAsync(() => api.DeletePlaylistAsync(session, key, "foreign", token), RemoteSyncFailure.Forbidden);
+        await RejectAsync(() => api.DeletePlaylistAsync(session, key, "foreign", "", token), RemoteSyncFailure.Forbidden);
         var snapshot = await api.ReadPlaylistAsync(session, "owned", token, key);
         Check(snapshot.Entries.SequenceEqual([new("a", Index: 0), new("b", Index: 1)]), "Navidrome preserves order and index");
         var remove = new RemotePlaylistTrackMutation("b", false, Index: 1, ExpectedUpdatedAt: snapshot.Playlist.UpdatedAt);
@@ -101,7 +101,12 @@ internal static class NavidromeSyncChecks
             "Navidrome removes the intended track");
         Check(await api.CreatePlaylistAsync(session, key, "Created & playlist", token) == "created", "Navidrome returns new playlist ID");
 
-        await api.DeletePlaylistAsync(session, key, "owned", token);
+        int beforeDelete = writes;
+        await RejectAsync(() => api.DeletePlaylistAsync(session, key, "owned", snapshot.GetDeleteFingerprint(), token),
+            RemoteSyncFailure.PlaylistChanged);
+        Check(writes == beforeDelete, "Navidrome did not send a playlist delete after its fresh read differed.");
+        var current = await api.ReadPlaylistAsync(session, "owned", token, key);
+        await api.DeletePlaylistAsync(session, key, "owned", current.GetDeleteFingerprint(), token);
 
         const long occurredAt = 1_700_000_000_123;
         await api.ReportPlaybackAsync(session, key, new("a", occurredAt), token);

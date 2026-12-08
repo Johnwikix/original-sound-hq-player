@@ -3598,4 +3598,23 @@ Sunucu: {1}</value>
   <data name="FavoriteM3u8ImportFailed" xml:space="preserve"><value>Favoriler içe aktarılamadı. M3U8 dosyasının okunabilir ve geçerli olduğunu kontrol edin.</value></data>
   <data name="FavoriteM3u8ExportFailed" xml:space="preserve"><value>Favoriler dışa aktarılamadı. Kayıt konumunu kontrol edip yeniden deneyin.</value></data>
   <data name="FavoriteM3u8DetailsFailed" xml:space="preserve"><value>Ayrıntılar açılamadı. Yeniden deneyin.</value></data>
+  <data name="RemoteSyncMode" xml:space="preserve"><value>Eşitleme modu</value></data>
+  <data name="RemoteSyncModePullOnly" xml:space="preserve"><value>Yalnızca otomatik al</value></data>
+  <data name="RemoteSyncModeBidirectional" xml:space="preserve"><value>Çift yönlü</value></data>
+  <data name="RemoteSyncModePullOnlyHelp" xml:space="preserve"><value>Favoriler ve çalma listeleri sunucudan yalnızca otomatik olarak alınır. Yerel değişiklikler siz elle gönderene kadar bu cihazda kalır. Çalma bildirimi etkinse devam eder.</value></data>
+  <data name="RemoteSyncModeBidirectionalHelp" xml:space="preserve"><value>Favori ve çalma listesi değişikliklerini otomatik olarak alır ve gönderir. Birden fazla cihazda düzenleme yapmak değişikliklerin üzerine yazabilir.</value></data>
+  <data name="RemoteSyncPullNow" xml:space="preserve"><value>Şimdi al</value></data>
+  <data name="RemoteSyncPushHeading" xml:space="preserve"><value>Elle gönder</value></data>
+  <data name="RemoteSyncPushNow" xml:space="preserve"><value>Sunucuya gönder</value></data>
+  <data name="RemoteSyncPushHelp" xml:space="preserve"><value>Yerel favorileri, eşleştirilmiş çalma listesi değişikliklerini ve yayınlanmamış yerel çalma listelerini sunucuya elle gönderin.</value></data>
+  <data name="RemoteSyncPushBidirectionalHelp" xml:space="preserve"><value>Çift yönlü eşitleme açık ve yerel değişiklikleri otomatik olarak yükler. Şimdi elle de gönderebilirsiniz.</value></data>
+  <data name="RemoteSyncPushConfirm" xml:space="preserve"><value>Yerel favori ve çalma listesi değişiklikleri “{0}” bağlantısına gönderilsin mi?&#10;&#10;Bu işlem eklenen veya kaldırılan favorileri, eşleştirilmiş çalma listesi değişikliklerini ve yayınlanmamış yerel çalma listelerini yükler. Çoklu cihaz kullanımında diğer cihazlardaki değişikliklerin üzerine yazılabilir.</value></data>
+  <data name="RemoteSyncSameNamePullHelp" xml:space="preserve"><value>Her iki tarafta da tam olarak aynı ada sahip tekil çalma listelerini eşleştirir ve parçaları yalnızca sunucudan alır. Yerel parçaları yüklemek için elle gönderi kullanın.</value></data>
+  <data name="RemoteSyncPublishPendingPush" xml:space="preserve"><value>Yayınlanmak üzere sıraya alındı. Yüklemek için bu pencereyi kapatıp “Sunucuya gönder”i seçin.</value></data>
+  <data name="RemoteSyncDeletePendingPush" xml:space="preserve"><value>Her iki çalma listesinin silinmesi sıraya alındı. Tamamlamak için “Sunucuya gönder”i seçin.</value></data>
+  <data name="RemoteSyncPushCompleted" xml:space="preserve"><value>Gönderme tamamlandı.</value></data>
+  <data name="RemoteSyncManualCompleted" xml:space="preserve"><value>Eşitleme tamamlandı.</value></data>
+  <data name="RemoteSyncManualNoChanges" xml:space="preserve"><value>Eşitlenecek değişiklik yok.</value></data>
+  <data name="RemoteSyncManualPartial" xml:space="preserve"><value>Bazı değişiklikler bekliyor veya onay gerektiriyor.</value></data>
+  <data name="RemoteSyncManualCancelled" xml:space="preserve"><value>Eşitleme iptal edildi.</value></data>
 </root>

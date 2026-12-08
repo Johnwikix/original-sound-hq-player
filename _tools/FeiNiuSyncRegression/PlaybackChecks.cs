@@ -111,7 +111,7 @@ internal static class PlaybackChecks
         await database.ExecuteAsync("DELETE FROM RemoteTrack WHERE SourceId BETWEEN 31 AND 33");
         await database.ExecuteAsync("DELETE FROM Music WHERE SourceId BETWEEN 31 AND 33");
         await database.ExecuteAsync("DELETE FROM WebDavSource WHERE Id BETWEEN 31 AND 33");
-        await service.ConfigureAsync(before.SourceId, before.FavoritesEnabled, before.PlaylistsEnabled, before.PlaybackEnabled);
+        await service.ConfigureAsync(before.SourceId, before.FavoritesEnabled, before.PlaylistsEnabled, before.PlaybackEnabled, before.SyncMode);
         Console.WriteLine("PASS FeiNiu playback outbox: multi-account targets, aliases, eligibility, account fences, timestamps and crash recovery");
 
         Task<RemotePlaybackDelivery> Delivery(string id) => database.ExecuteScalarAsync<RemotePlaybackDelivery>(

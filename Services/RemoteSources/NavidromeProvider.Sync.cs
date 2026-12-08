@@ -109,11 +109,12 @@ internal sealed partial class NavidromeProvider
         await WriteSyncAsync(session, "updatePlaylist", parameters, token).ConfigureAwait(false);
     }
 
-    public async Task DeletePlaylistAsync(CatalogSession session, string expectedAccountKey, string guid, CancellationToken token,
+    public async Task DeletePlaylistAsync(CatalogSession session, string expectedAccountKey, string guid, string expectedFingerprint, CancellationToken token,
         bool provenCreatedByAccount = false)
     {
         var snapshot = await ReadEditableSyncPlaylistAsync(session, expectedAccountKey, guid, token).ConfigureAwait(false);
         if (!snapshot.Playlist.CanDelete) throw RemoteSyncHttp.Forbidden();
+        snapshot.RequireDeleteFingerprint(expectedFingerprint);
         await WriteSyncAsync(session, "deletePlaylist", SyncIdParameter(guid), token).ConfigureAwait(false);
     }
 

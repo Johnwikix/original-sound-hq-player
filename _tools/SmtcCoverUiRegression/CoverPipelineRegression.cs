@@ -19,8 +19,7 @@ internal static class CoverPipelineRegression
         using var media = new SystemMediaControlsService(NullLogger<SystemMediaControlsService>.Instance);
         media.Initialize(new PlaybackCommands());
         var coverLogger = new CoverLogger();
-        using var covers = new CoverPresentationService(state, tasks, media,
-            new WebDavLibraryService(), coverLogger);
+        using var covers = new CoverPresentationService(state, tasks, media, coverLogger);
         covers.Start();
         state.Presentation.PropertyChanged += (_, _) =>
             Check(App.MainWindow.DispatcherQueue.HasThreadAccess, "Cover state was published off the UI thread");
@@ -69,7 +68,7 @@ internal static class CoverPipelineRegression
             ToolUtils.ContinueRead.TrySetResult();
             await committed;
             await WaitForMediaAsync(bytesMusic, 320, 200);
-            Check(ToolUtils.RawReads == reads + 1 && CoverLoadQueue.ThumbnailReads == thumbnailReads + 1,
+            Check(ToolUtils.RawReads == reads + 1 && CoverLoadQueue.ThumbnailReads == thumbnailReads,
                 "An in-flight preview restarted cover preparation at commit");
 
             // 保留真实异步获取时序，停在原图返回前，再切到新歌。

@@ -1,13 +1,9 @@
-using CommunityToolkit.WinUI;
-using Microsoft.Extensions.Logging;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Media;
 using Microsoft.UI.Xaml.Media.Animation;
 using Microsoft.Xaml.Interactivity;
 using System;
-using System.Threading;
-using System.Threading.Tasks;
 using WinUIMusicPlayer.Model;
 using WinUIMusicPlayer.Utils;
 
@@ -15,204 +11,113 @@ namespace WinUIMusicPlayer.Behaviors;
 
 public class AlbumCoverBehavior : Behavior<Image>
 {
-    private static readonly ILogger<AlbumCoverBehavior> _logger =
-        WinUIMusicPlayer.App.GetLogger<AlbumCoverBehavior>();
-
     public static readonly DependencyProperty MusicProperty =
         DependencyProperty.Register(nameof(Music), typeof(Music), typeof(AlbumCoverBehavior),
             new PropertyMetadata(null, OnMusicChanged));
 
-    public Music Music
+    public Music? Music
     {
-        get => (Music)GetValue(MusicProperty);
+        get => (Music?)GetValue(MusicProperty);
         set => SetValue(MusicProperty, value);
     }
 
-    public bool Prioritize { get; set; }
-
-    private static void OnMusicChanged(DependencyObject d, DependencyPropertyChangedEventArgs e)
+    public bool Prioritize
     {
-        if (d is AlbumCoverBehavior b)
-            b.Load(e.NewValue as Music);
+        get => _prioritize;
+        set
+        {
+            _prioritize = value;
+            _loader?.SetSizing(0, value);
+        }
     }
 
-    private CancellationTokenSource? _cts;
-
+    private bool _prioritize;
+    private VisibleCoverLoader? _loader;
     private Storyboard? _fadeInStoryboard;
-    private DoubleAnimation? _fadeInAnimation;
-    private CubicEase? _fadeInEase;
+
+    private static void OnMusicChanged(DependencyObject sender, DependencyPropertyChangedEventArgs args)
+    {
+        ((AlbumCoverBehavior)sender)._loader?.SetMusic((Music?)args.NewValue, retainSource: false);
+    }
 
     protected override void OnAttached()
     {
         base.OnAttached();
-        if (Prioritize)
-        {
-            AssociatedObject.Loaded += OnPriorityImageLoaded;
-            AssociatedObject.Unloaded += OnPriorityImageUnloaded;
-        }
-        if (Music != null) Load(Music);
+        var image = AssociatedObject;
+        _loader = new VisibleCoverLoader(image, ShowSource, ClearSource, usesCoverSize: true);
+        _loader.SetSizing(0, Prioritize);
+        _loader.SetMusic(Music, retainSource: false);
+        image.Loaded += OnLoaded;
+        image.Unloaded += OnUnloaded;
+        if (image.IsLoaded) Activate(image);
     }
 
     protected override void OnDetaching()
     {
-        if (Prioritize && AssociatedObject is { } image)
-        {
-            image.Loaded -= OnPriorityImageLoaded;
-            image.Unloaded -= OnPriorityImageUnloaded;
-        }
-        CancelLoad();
-        if (_fadeInStoryboard != null)
-        {
-            _fadeInStoryboard.Stop();
-            // 注意: WinUI 3 的 Storyboard.Target DP 没有公开的 ClearValue 路径
-            // (TargetPropertyProperty 是属性名 DP, 不是 target 对象 DP)
-            // 缓存的 Storyboard 持有 AssociatedObject 引用,
-            // 但 Behavior 与 AssociatedObject 同生死, 不会泄漏
-        }
-        if (AssociatedObject != null)
-        {
-            SetSource(null);
-            AssociatedObject.Opacity = 0;
-        }
+        var image = AssociatedObject;
+        image.Loaded -= OnLoaded;
+        image.Unloaded -= OnUnloaded;
+        _loader?.Detach();
+        _loader = null;
+        ClearSource();
+        _fadeInStoryboard = null;
         base.OnDetaching();
     }
 
-    private void OnPriorityImageLoaded(object sender, RoutedEventArgs args)
+    private void OnLoaded(object sender, RoutedEventArgs args) => Activate((Image)sender);
+
+    private void Activate(Image image)
     {
-        if (_cts is null && Music is { } music) Load(music);
+        // Centered images can measure to zero before the first source is assigned.
+        _loader?.Attach(VisualTreeHelper.GetParent(image) as FrameworkElement ?? image);
     }
 
-    private void OnPriorityImageUnloaded(object sender, RoutedEventArgs args)
+    private void OnUnloaded(object sender, RoutedEventArgs args)
     {
-        if (AssociatedObject is { IsLoaded: true } image)
-            image.DispatcherQueue.TryEnqueue(ClearUnloadedPriorityImage);
-        else
-            ClearUnloadedPriorityImage();
+        var image = (Image)sender;
+        if (!image.IsLoaded) _loader?.Detach();
+        else image.DispatcherQueue.TryEnqueue(CheckUnloaded);
     }
 
-    private void ClearUnloadedPriorityImage()
+    private void CheckUnloaded()
     {
-        if (AssociatedObject is not { IsLoaded: false }) return;
-        CancelLoad();
-        SetSource(null);
+        if (AssociatedObject is { IsLoaded: false }) _loader?.Detach();
     }
 
-    public void CancelLoad()
+    private void ShowSource(CoverLoadQueue.CoverArtwork artwork)
     {
-        _cts?.Cancel();
-        _cts?.Dispose();
-        _cts = null;
-    }
-
-    private void Load(Music? music)
-    {
-        CancelLoad();
-
-        if (AssociatedObject == null) return;
-
-        if (music == null)
+        if (artwork.Source is null)
         {
-            SetSource(null);
-            AssociatedObject.Opacity = 0;
+            ClearSource();
             return;
         }
-        if (Prioritize && !AssociatedObject.IsLoaded) return;
 
-        AssociatedObject.Opacity = 0;
-        _cts = new CancellationTokenSource();
-        var token = _cts.Token;
-
-        _ = WaitAndApplyAsync(music, token);
-    }
-
-    private async Task WaitAndApplyAsync(Music music, CancellationToken token)
-    {
-        const int maxAttempts = 3;
-        for (int attempt = 0; attempt < maxAttempts; attempt++)
+        if (AssociatedObject is not { } image) return;
+        image.Source = artwork.Source;
+        if (_fadeInStoryboard is null)
         {
-            if (token.IsCancellationRequested || AssociatedObject == null) return;
-
-            Task<Microsoft.UI.Xaml.Media.ImageSource?> task;
-            try
+            var animation = new DoubleAnimation
             {
-                task = CoverLoadQueue.EnqueueAsync(music, token, Prioritize);
-            }
-            catch (Exception ex)
-            {
-                _logger.LogError(ex, "WaitAndApplyAsync EnqueueAsync 失败");
-                return;
-            }
-
-            try
-            {
-                var source = await task.WaitAsync(token);
-                try
-                {
-                    if (token.IsCancellationRequested || AssociatedObject == null || source == null)
-                        return;
-
-                    SetSource(source);
-                    if (IsSourceOwned(source))
-                        source = null;
-                    FadeIn();
-                    return;
-                }
-                finally
-                {
-                    if (!IsSourceOwned(source))
-                        DisposeImageSource(source);
-                }
-            }
-            catch (OperationCanceledException)
-            {
-                if (token.IsCancellationRequested) return;
-            }
+                From = 0,
+                To = 1,
+                Duration = TimeSpan.FromMilliseconds(300),
+                EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut }
+            };
+            Storyboard.SetTarget(animation, image);
+            Storyboard.SetTargetProperty(animation, "Opacity");
+            _fadeInStoryboard = new Storyboard();
+            _fadeInStoryboard.Children.Add(animation);
         }
-    }
-
-    private void EnsureFadeInCache()
-    {
-        if (_fadeInStoryboard != null) return;
-        _fadeInEase = new CubicEase { EasingMode = EasingMode.EaseOut };
-        _fadeInAnimation = new DoubleAnimation
-        {
-            From = 0,
-            To = 1,
-            Duration = TimeSpan.FromMilliseconds(300),
-            EasingFunction = _fadeInEase
-        };
-        _fadeInStoryboard = new Storyboard();
-        _fadeInStoryboard.Children.Add(_fadeInAnimation);
-        Storyboard.SetTargetProperty(_fadeInAnimation, "Opacity");
-    }
-
-    private void FadeIn()
-    {
-        if (AssociatedObject == null) return;
-        EnsureFadeInCache();
-        _fadeInStoryboard!.Stop();
-        Storyboard.SetTarget(_fadeInAnimation!, AssociatedObject);
+        _fadeInStoryboard.Stop();
+        image.Opacity = 1;
         _fadeInStoryboard.Begin();
     }
 
-    private void SetSource(ImageSource? source)
+    private void ClearSource()
     {
-        if (AssociatedObject == null) return;
-        var previous = AssociatedObject.Source;
-        if (ReferenceEquals(previous, source)) return;
-        AssociatedObject.Source = null;
-        AssociatedObject.Source = source;
-        DisposeImageSource(previous);
+        _fadeInStoryboard?.Stop();
+        if (AssociatedObject is not { } image) return;
+        image.Source = null;
+        image.Opacity = 0;
     }
-
-    private static void DisposeImageSource(ImageSource? source)
-    {
-        if (source is IDisposable disposable)
-            disposable.Dispose();
-    }
-
-    private bool IsSourceOwned(ImageSource? source) =>
-        source is not null && ReferenceEquals(source, AssociatedObject?.Source);
-
-    public static void ClearImagesInContainer(DependencyObject parent) { }
 }

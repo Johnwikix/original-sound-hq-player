@@ -4,10 +4,12 @@ using Lyricify.Lyrics.Searchers;
 using Lyricify.Lyrics.Searchers.Helpers;
 using Microsoft.Extensions.Logging;
 using System;
+using System.IO;
 using System.Net;
 using System.Net.Http;
 using System.Threading;
 using System.Threading.Tasks;
+using WinUIMusicPlayer.Helper;
 using WinUIMusicPlayer.Model;
 
 namespace WinUIMusicPlayer.WebService
@@ -42,63 +44,44 @@ namespace WinUIMusicPlayer.WebService
             };
             _httpClient = new HttpClient(_clientHandler) { MaxResponseContentBufferSize = 8 * 1024 * 1024 };
         }
-        public async Task<byte[]?> GetMixedCoverImageAsync(Music music, CancellationToken cancellationToken = default)
+        public Task<byte[]?> GetMixedCoverImageAsync(Music music, CancellationToken cancellationToken = default) =>
+            GetMixedCoverImageAsync(music.Title, music.Author, music.Album, cancellationToken);
+
+        internal async Task<byte[]?> GetMixedCoverImageAsync(string title, string artist, string album,
+            CancellationToken cancellationToken)
+        {
+            if (AppData.UnknownAlbums.Contains(album)) return null;
+            var query = new TrackMultiArtistMetadata
+            {
+                Album = album, Title = title, Artists = [.. SplitArtists(artist)]
+            };
+            return await GetCoverImageAsync(query, Searchers.Netease, cancellationToken).ConfigureAwait(false)
+                ?? await GetCoverImageAsync(query, Searchers.QQMusic, cancellationToken).ConfigureAwait(false);
+        }
+
+        private async Task<byte[]?> GetCoverImageAsync(TrackMultiArtistMetadata query, Searchers searcher,
+            CancellationToken cancellationToken)
         {
             try
             {
+                var result = await SearchHelper.Search(query, searcher, CompareHelper.MatchType.Low, cancellationToken)
+                    .ConfigureAwait(false);
                 cancellationToken.ThrowIfCancellationRequested();
-                if (AppData.UnknownAlbums.Contains(music.Album))
+                return result switch
                 {
-                    return null;
-                }
-                var imageBytes = await GetCoverImageAsync(music, Searchers.Netease, cancellationToken);
-                if (imageBytes is null || imageBytes.Length == 0)
-                {
-                    cancellationToken.ThrowIfCancellationRequested();
-                    return await GetCoverImageAsync(music, Searchers.QQMusic, cancellationToken);
-                }
-                return imageBytes;
+                    NeteaseSearchResult netease => await GetSongAlbumPicData(netease.AlbumPicUrl, cancellationToken).ConfigureAwait(false),
+                    QQMusicSearchResult qq => await GetSongAlbumPicDataFromQQ(qq.AlbumId, cancellationToken).ConfigureAwait(false),
+                    _ => null
+                };
             }
-            catch (OperationCanceledException)
+            catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested) { throw; }
+            catch (Exception ex) when (ex is not OutOfMemoryException)
             {
-                return null;
-            }
-            catch (Exception ex)
-            {
-                _logger.LogError(ex, $"GetMixedCoverImageAsync 歌词获取失败: {ex.Message}");
+                _logger.LogWarning(ex, "在线封面匹配失败");
                 return null;
             }
         }
-        public async Task<byte[]?> GetCoverImageAsync(Music music, Searchers searchers = Searchers.Netease, CancellationToken cancellationToken = default)
-        {
-            try
-            {
-                var search = await SearchHelper.Search(new TrackMultiArtistMetadata()
-                {
-                    Album = music.Album,
-                    Title = music.Title,
-                }, searchers, CompareHelper.MatchType.Low, cancellationToken);
-                cancellationToken.ThrowIfCancellationRequested();
-                if (search is NeteaseSearchResult neteaseSearch)
-                {
-                    return await GetSongAlbumPicData(neteaseSearch?.AlbumPicUrl, cancellationToken);
-                }
-                else if (search is QQMusicSearchResult qQMusicSearchResult)
-                {
-                    return await GetSongAlbumPicDataFromQQ(qQMusicSearchResult?.AlbumId, cancellationToken);
-                }
-                return null;
-            }
-            catch (OperationCanceledException)
-            {
-                return null;
-            }
-            catch (Exception ex)
-            {
-                _logger.LogError(ex, $"GetCoverImageAsync 歌词获取失败: {ex.Message}");
-                return null;
-            }
-        }
+
         public async Task<(string Lyrics, string Trans, LyricsSearchStatus Status)> GetMixedLyricsAsync(Music music, CancellationToken cancellationToken = default)
         {
             var netease = await GetLyricsAsync(music, Searchers.Netease, cancellationToken);
@@ -194,54 +177,32 @@ namespace WinUIMusicPlayer.WebService
 
         public async Task<byte[]?> GetSongAlbumPicData(string? url, CancellationToken cancellationToken = default)
         {
+            if (!Uri.TryCreate(url, UriKind.Absolute, out var uri) || uri.Scheme is not ("https" or "http"))
+                return null;
+
+            using var deadline = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+            deadline.CancelAfter(TimeSpan.FromSeconds(20));
             try
             {
-                if (string.IsNullOrEmpty(url)) return null;
-                cancellationToken.ThrowIfCancellationRequested();
-                byte[] imageBytes = await _httpClient.GetByteArrayAsync(url, cancellationToken);
-                cancellationToken.ThrowIfCancellationRequested();
-                return imageBytes;
+                using var response = await _httpClient.GetAsync(uri, HttpCompletionOption.ResponseHeadersRead, deadline.Token)
+                    .ConfigureAwait(false);
+                if (!response.IsSuccessStatusCode) return null;
+                using var stream = await response.Content.ReadAsStreamAsync(deadline.Token).ConfigureAwait(false);
+                byte[] image = await CoverEncodedData.ReadStreamAsync(stream, response.Content.Headers.ContentLength,
+                    8 * 1024 * 1024, deadline.Token).ConfigureAwait(false);
+                return await CoverEncodedData.IsDecodableAsync(image, deadline.Token).ConfigureAwait(false) ? image : null;
             }
-            catch (HttpRequestException ex)
+            catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested) { throw; }
+            catch (Exception ex) when (ex is HttpRequestException or IOException or InvalidDataException or OperationCanceledException)
             {
-                return null;
-            }
-            catch (TaskCanceledException)
-            {
-                return null;
-            }
-            catch (Exception ex)
-            {
-                _logger.LogError(ex, $"GetSongAlbumPicData 歌词获取失败: {ex.Message}");
+                _logger.LogDebug(ex, "在线封面下载失败");
                 return null;
             }
         }
 
-        public async Task<byte[]?> GetSongAlbumPicDataFromQQ(string? albumMid, CancellationToken cancellationToken = default)
-        {
-            try
-            {
-                if (string.IsNullOrEmpty(albumMid)) return null;
-                string url = $"https://y.qq.com/music/photo_new/T002R800x800M000{albumMid}.jpg";
-                cancellationToken.ThrowIfCancellationRequested();
-                byte[] imageBytes = await _httpClient.GetByteArrayAsync(url, cancellationToken);
-                cancellationToken.ThrowIfCancellationRequested();
-                return imageBytes;
-            }
-            catch (HttpRequestException ex)
-            {
-                return null;
-            }
-            catch (TaskCanceledException)
-            {
-                return null;
-            }
-            catch (Exception ex)
-            {
-                _logger.LogError(ex, $"GetSongAlbumPicDataFromQQ 歌词获取失败: {ex.Message}");
-                return null;
-            }
-        }
+        public Task<byte[]?> GetSongAlbumPicDataFromQQ(string? albumMid, CancellationToken cancellationToken = default) =>
+            string.IsNullOrWhiteSpace(albumMid) ? Task.FromResult<byte[]?>(null) :
+            GetSongAlbumPicData($"https://y.qq.com/music/photo_new/T002R800x800M000{Uri.EscapeDataString(albumMid)}.jpg", cancellationToken);
 
         public void Dispose()
         {

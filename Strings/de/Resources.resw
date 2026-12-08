@@ -3598,4 +3598,23 @@ Server: {1}</value>
   <data name="FavoriteM3u8ImportFailed" xml:space="preserve"><value>Favoriten konnten nicht importiert werden. Prüfe, ob die M3U8-Datei lesbar und gültig ist.</value></data>
   <data name="FavoriteM3u8ExportFailed" xml:space="preserve"><value>Favoriten konnten nicht exportiert werden. Prüfe den Speicherort und versuche es erneut.</value></data>
   <data name="FavoriteM3u8DetailsFailed" xml:space="preserve"><value>Details konnten nicht geöffnet werden. Versuche es erneut.</value></data>
+  <data name="RemoteSyncMode" xml:space="preserve"><value>Synchronisierungsmodus</value></data>
+  <data name="RemoteSyncModePullOnly" xml:space="preserve"><value>Nur automatisch abrufen</value></data>
+  <data name="RemoteSyncModeBidirectional" xml:space="preserve"><value>Bidirektional</value></data>
+  <data name="RemoteSyncModePullOnlyHelp" xml:space="preserve"><value>Favoriten und Wiedergabelisten werden nur automatisch vom Server abgerufen. Lokale Änderungen bleiben auf diesem Gerät, bis Sie sie manuell senden. Die Wiedergabemeldung bleibt aktiv.</value></data>
+  <data name="RemoteSyncModeBidirectionalHelp" xml:space="preserve"><value>Änderungen an Favoriten und Wiedergabelisten automatisch abrufen und senden. Gleichzeitige Bearbeitung auf mehreren Geräten kann Änderungen überschreiben.</value></data>
+  <data name="RemoteSyncPullNow" xml:space="preserve"><value>Jetzt abrufen</value></data>
+  <data name="RemoteSyncPushHeading" xml:space="preserve"><value>Manuell senden</value></data>
+  <data name="RemoteSyncPushNow" xml:space="preserve"><value>An Server senden</value></data>
+  <data name="RemoteSyncPushHelp" xml:space="preserve"><value>Lokale Favoriten, Änderungen an verknüpften Wiedergabelisten und unveröffentlichte lokale Wiedergabelisten manuell an den Server senden.</value></data>
+  <data name="RemoteSyncPushBidirectionalHelp" xml:space="preserve"><value>Die bidirektionale Synchronisierung ist aktiv und lädt lokale Änderungen automatisch hoch. Sie können auch jetzt manuell senden.</value></data>
+  <data name="RemoteSyncPushConfirm" xml:space="preserve"><value>Lokale Änderungen an Favoriten und Wiedergabelisten an „{0}“ senden?&#10;&#10;Dadurch werden hinzugefügte oder entfernte Favoriten, Änderungen an verknüpften Wiedergabelisten sowie unveröffentlichte lokale Wiedergabelisten hochgeladen. Bei mehreren Geräten können Änderungen anderer Geräte überschrieben werden.</value></data>
+  <data name="RemoteSyncSameNamePullHelp" xml:space="preserve"><value>Wiedergabelisten mit einmaligem identischem Namen auf beiden Seiten verknüpfen und Titel nur vom Server abrufen. Verwenden Sie „Manuell senden“, um lokale Titel hochzuladen.</value></data>
+  <data name="RemoteSyncPublishPendingPush" xml:space="preserve"><value>Zur Veröffentlichung vorgemerkt. Schließen Sie dieses Fenster und wählen Sie „An Server senden“.</value></data>
+  <data name="RemoteSyncDeletePendingPush" xml:space="preserve"><value>Löschen beider Wiedergabelisten vorgemerkt. Wählen Sie „An Server senden“, um es auszuführen.</value></data>
+  <data name="RemoteSyncPushCompleted" xml:space="preserve"><value>Senden abgeschlossen.</value></data>
+  <data name="RemoteSyncManualCompleted" xml:space="preserve"><value>Synchronisierung abgeschlossen.</value></data>
+  <data name="RemoteSyncManualNoChanges" xml:space="preserve"><value>Keine Änderungen zum Synchronisieren.</value></data>
+  <data name="RemoteSyncManualPartial" xml:space="preserve"><value>Einige Änderungen stehen noch aus oder müssen bestätigt werden.</value></data>
+  <data name="RemoteSyncManualCancelled" xml:space="preserve"><value>Synchronisierung abgebrochen.</value></data>
 </root>

@@ -47,9 +47,8 @@ namespace WinUIMusicPlayer
                     Utils.ToolUtils.FindRawCachePath("large"),
                     CancellationToken.None,
                     PlaybackCoverImage.MaxPixelSize);
-                if (probe is not SoftwareBitmapSource probeSource)
-                    throw new Exception("ImageHelper 未返回 SoftwareBitmapSource");
-                probeSource.Dispose();
+                if (probe is not WriteableBitmap probeSource || probeSource.PixelWidth != 1536)
+                    throw new Exception("ImageHelper did not publish independently owned image pixels.");
 
                 await VerifyFirstCoverAsync(host);
                 var control = new ImageSwitcher { IsActive = false, Width = 300, Height = 300 };
@@ -57,17 +56,17 @@ namespace WinUIMusicPlayer
                 await WaitAsync(() => control.IsLoaded);
                 control.ImageHash = "missing";
                 control.IsActive = true;
-                await WaitAsync(() => IsSoftwareSource(Current(control)));
+                await WaitAsync(() => IsWritableSource(Current(control)));
                 var defaultSource = Current(control)
                     ?? throw new Exception("默认封面未发布");
                 control.ImageHash = "large";
-                await WaitAsync(() => IsSoftwareSource(Current(control)) &&
+                await WaitAsync(() => IsWritableSource(Current(control)) &&
                     !ReferenceEquals(Current(control), defaultSource));
                 defaultSource = null;
                 var largeSource = Current(control)
                     ?? throw new Exception("大图封面未发布");
                 control.ImageHash = "portrait";
-                await WaitAsync(() => IsSoftwareSource(Current(control)) &&
+                await WaitAsync(() => IsWritableSource(Current(control)) &&
                     !ReferenceEquals(Current(control), largeSource));
                 var portraitSource = Current(control)
                     ?? throw new Exception("纵向封面未发布");
@@ -76,12 +75,23 @@ namespace WinUIMusicPlayer
                     throw new Exception("场景交接使用了旧封面或空布局");
                 largeSource = null;
                 control.ImageHash = "small";
-                await WaitAsync(() => IsSoftwareSource(Current(control)) &&
+                await WaitAsync(() => IsWritableSource(Current(control)) &&
                     !ReferenceEquals(Current(control), portraitSource));
                 portraitSource = null;
 
                 await VerifyCacheFallbackAsync(control, "portrait", 800, 2400);
                 await VerifyCacheFallbackAsync(control, "large", 3072, 3072);
+                string displayOnly = Utils.ToolUtils.GetDisplayCoverCachePath(Utils.ToolUtils.FindRawCachePath("display_only"));
+                string largeCache = Utils.ToolUtils.GetDisplayCoverCachePath(Utils.ToolUtils.FindRawCachePath("large"));
+                File.Copy(largeCache, displayOnly, overwrite: true);
+                try
+                {
+                    control.ImageHash = "display_only";
+                    await WaitAsync(() => control.IsCoverSettled("display_only") &&
+                        Current(control) is WriteableBitmap { PixelWidth: 1536, PixelHeight: 1536 });
+                }
+                finally { File.Delete(displayOnly); }
+
                 await VerifyWidthLimitDecodeAsync();
                 await VerifyCacheFallbackAsync(control, "oriented", 2400, 800);
 
@@ -101,23 +111,23 @@ namespace WinUIMusicPlayer
                 control.ImageHash = "portrait";
                 control.ImageHash = "small";
                 var rapidPrevious = Current(control);
-                await WaitAsync(() => IsSoftwareSource(Current(control)) &&
+                await WaitAsync(() => IsWritableSource(Current(control)) &&
                     !ReferenceEquals(Current(control), rapidPrevious));
                 var rapidCurrent = Current(control);
                 rapidPrevious = null;
                 await Task.Delay(500);
-                if (!IsSoftwareSource(Current(control)) ||
+                if (!IsWritableSource(Current(control)) ||
                     !ReferenceEquals(Current(control), rapidCurrent))
                     throw new Exception("迟到的大图覆盖小图");
                 control.IsActive = false;
                 control.ImageHash = "large";
                 await Task.Delay(100);
-                if (!IsSoftwareSource(Current(control)))
+                if (!IsWritableSource(Current(control)))
                     throw new Exception("隐藏详情页仍加载新图");
                 var previousSource = Current(control)
                     ?? throw new Exception("隐藏详情页没有保留当前封面");
                 control.IsActive = true;
-                await WaitAsync(() => IsSoftwareSource(Current(control)) &&
+                await WaitAsync(() => IsWritableSource(Current(control)) &&
                     !ReferenceEquals(Current(control), previousSource));
                 await Task.Delay(500);
                 if (((ShadowImage)control.FindName("LastAlbumArtImage")).Source is not null)
@@ -182,8 +192,8 @@ namespace WinUIMusicPlayer
         private static ImageSource? Current(ImageSwitcher control)
             => ((ShadowImage)control.FindName("AlbumArtImage")).Source;
 
-        private static bool IsSoftwareSource(ImageSource? source)
-            => source is SoftwareBitmapSource;
+        private static bool IsWritableSource(ImageSource? source)
+            => source is WriteableBitmap;
 
         private static async Task VerifyCacheFallbackAsync(ImageSwitcher control, string source, int width, int height)
         {
@@ -208,7 +218,7 @@ namespace WinUIMusicPlayer
                 control.ImageHash = hash;
                 await WaitAsync(() => Current(control) is { } image &&
                     !ReferenceEquals(image, previous) &&
-                    IsSoftwareSource(image));
+                    IsWritableSource(image));
             }
             finally
             {
@@ -323,6 +333,7 @@ namespace WinUIMusicPlayer.Utils
 {
     internal static partial class ToolUtils
     {
+        internal static string GetDisplayCoverCachePath(string path) => PlaybackCoverImage.GetCachePath(path);
         internal static string FindRawCachePath(string hash)
             => Path.Combine(AppContext.BaseDirectory, "fixtures", hash + "_raw.bin");
     }

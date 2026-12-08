@@ -1,19 +1,36 @@
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.Linq;
+using System.Security.Cryptography;
+using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
 using SQLite;
 using WinUIMusicPlayer.Model;
+using WinUIMusicPlayer.Services.RemoteSources;
 using WinUIMusicPlayer.Services.RemoteSync;
 
 namespace WinUIMusicPlayer.Services;
 
+public enum RemoteSyncMode
+{
+    PullOnly = 0,
+    Bidirectional = 1
+}
+
 public sealed record RemoteSyncSettings(int SourceId = 0, string AccountKey = "", bool FavoritesEnabled = false,
-    bool PlaylistsEnabled = false, bool PlaybackEnabled = false, long Revision = 0, int DataScopeId = 0, RemoteSourceKind Kind = RemoteSourceKind.FeiNiu, long PlaybackRevision = 0)
+    bool PlaylistsEnabled = false, bool PlaybackEnabled = false, long Revision = 0, int DataScopeId = 0,
+    RemoteSourceKind Kind = RemoteSourceKind.FeiNiu, long PlaybackRevision = 0,
+    RemoteSyncMode SyncMode = RemoteSyncMode.PullOnly)
 {
     internal bool Enabled => FavoritesEnabled || PlaylistsEnabled || PlaybackEnabled;
+    internal bool AutoPushEnabled => SyncMode == RemoteSyncMode.Bidirectional;
 }
+
+public enum RemoteSyncOutcome { Succeeded, NoChanges, Partial, Failed, Cancelled }
+
+public readonly record struct RemoteSyncOperationResult(RemoteSyncOutcome Outcome, string? Problem = null);
 
 public sealed record RemoteSyncStatus(bool IsBusy = false, DateTime? LastSuccessUtc = null,
     int Pending = 0, int Conflicts = 0, string? Problem = null,
@@ -36,12 +53,13 @@ public enum RemoteIssueResolution { KeepLocal = 1, UseRemote = 2, Retry = 3 }
 internal static class RemoteSyncStore
 {
     internal static Task InitializeAsync(SQLiteAsyncConnection database, bool upgrading) =>
-        InitializeAsync(database, upgrading, upgrading);
+        InitializeAsync(database, upgrading, upgrading, upgrading);
 
     internal static Task InitializeAsync(SQLiteAsyncConnection database, LibraryDatabaseMigration.DatabaseVersion version) =>
-        InitializeAsync(database, version.Includes(12), version.Includes(13));
+        InitializeAsync(database, version.Includes(12), version.Includes(13), version.Includes(22));
 
-    private static Task InitializeAsync(SQLiteAsyncConnection database, bool migrateFeiNiu, bool migrateNavidrome) => database.RunInTransactionAsync(db =>
+    private static Task InitializeAsync(SQLiteAsyncConnection database, bool migrateFeiNiu, bool migrateNavidrome,
+        bool migratePlaylistDelete) => database.RunInTransactionAsync(db =>
     {
         if (migrateFeiNiu) MigrateFeiNiuTables(db);
 
@@ -101,10 +119,31 @@ internal static class RemoteSyncStore
             CREATE TABLE IF NOT EXISTS RemoteSyncPlaylistBinding(
                 AccountKey TEXT NOT NULL, LocalId INTEGER NOT NULL, RemoteGuid TEXT NOT NULL DEFAULT '',
                 BaseName TEXT, DesiredName TEXT, Detached INTEGER NOT NULL DEFAULT 0,
-                DeleteRequested INTEGER NOT NULL DEFAULT 0, DeleteRevision INTEGER NOT NULL DEFAULT 0, CreatedRemotely INTEGER NOT NULL DEFAULT 0,
+                DeleteRequested INTEGER NOT NULL DEFAULT 0, DeleteRevision INTEGER NOT NULL DEFAULT 0,
+                DeleteSnapshot TEXT NOT NULL DEFAULT '', CreatedRemotely INTEGER NOT NULL DEFAULT 0,
+                DeleteSourceId INTEGER NOT NULL DEFAULT 0, DeleteSourceRevision INTEGER NOT NULL DEFAULT -1,
+                DeleteAutoRevision INTEGER NOT NULL DEFAULT -1, DeleteRemoteSnapshot TEXT NOT NULL DEFAULT '',
                 VerificationPending INTEGER NOT NULL DEFAULT 0, AddPermission INTEGER NOT NULL DEFAULT 0,
                 PRIMARY KEY(AccountKey, LocalId))
             """);
+        var bindingColumns = db.GetTableInfo("RemoteSyncPlaylistBinding");
+        if (migratePlaylistDelete)
+        {
+            // Pre-v22 requests have no proven source or approval. Defaults prevent any connection from executing them.
+            foreach (var (name, definition) in new[]
+            {
+                (nameof(RemoteSyncPlaylistBinding.DeleteSourceId), "INTEGER NOT NULL DEFAULT 0"),
+                (nameof(RemoteSyncPlaylistBinding.DeleteSourceRevision), "INTEGER NOT NULL DEFAULT -1"),
+                (nameof(RemoteSyncPlaylistBinding.DeleteAutoRevision), "INTEGER NOT NULL DEFAULT -1"),
+                (nameof(RemoteSyncPlaylistBinding.DeleteRemoteSnapshot), "TEXT NOT NULL DEFAULT ''")
+            })
+            {
+                if (!bindingColumns.Any(column => column.Name == name))
+                    db.Execute($"ALTER TABLE RemoteSyncPlaylistBinding ADD COLUMN {name} {definition}");
+            }
+        }
+        if (!bindingColumns.Any(column => column.Name == nameof(RemoteSyncPlaylistBinding.DeleteSnapshot)))
+            db.Execute("ALTER TABLE RemoteSyncPlaylistBinding ADD COLUMN DeleteSnapshot TEXT NOT NULL DEFAULT ''");
         if (!db.GetTableInfo("RemoteSyncPlaylistBinding").Any(column => column.Name == nameof(RemoteSyncPlaylistBinding.VerificationPending)))
             db.Execute("ALTER TABLE RemoteSyncPlaylistBinding ADD COLUMN VerificationPending INTEGER NOT NULL DEFAULT 0");
         if (!db.GetTableInfo("RemoteSyncPlaylistBinding").Any(column => column.Name == nameof(RemoteSyncPlaylistBinding.AddPermission)))
@@ -152,6 +191,8 @@ internal static class RemoteSyncStore
             db.Execute("ALTER TABLE RemoteSyncSource ADD COLUMN PlaybackRevision INTEGER NOT NULL DEFAULT 0");
             db.Execute("UPDATE RemoteSyncSource SET PlaybackRevision=Revision");
         }
+        if (!db.GetTableInfo("RemoteSyncSource").Any(column => column.Name == nameof(RemoteSyncSettings.SyncMode)))
+            db.Execute("ALTER TABLE RemoteSyncSource ADD COLUMN SyncMode INTEGER NOT NULL DEFAULT 0");
         if (migrateNavidrome) MigrateNavidromeAccounts(db);
     });
 
@@ -385,6 +426,35 @@ internal static class RemoteSyncStore
             """, playlistId, entryId);
     }
 
+    internal static string? ComputePlaylistDeleteSnapshot(SQLiteConnection db, int localId)
+    {
+        if (db.Find<PlayList>(localId) is not { } playlist) return null;
+        var entries = db.Query<PlayListMusic>(
+            "SELECT Id,MusicId,SongId,RequestedMusicId,[Order],RemoteSourceId,RemoteAccountKey,RemoteTrackGuid FROM PlayListMusic WHERE PlayListId=? ORDER BY Id",
+            localId);
+        var builder = new StringBuilder();
+        AppendString(builder, playlist.Name ?? "");
+        builder.Append(entries.Count.ToString(CultureInfo.InvariantCulture)).Append('\n');
+        foreach (var entry in entries)
+        {
+            builder.Append(entry.Id.ToString(CultureInfo.InvariantCulture)).Append(':')
+                .Append(entry.MusicId.ToString(CultureInfo.InvariantCulture)).Append(':')
+                .Append(entry.SongId.ToString(CultureInfo.InvariantCulture)).Append(':')
+                .Append(entry.RequestedMusicId?.ToString(CultureInfo.InvariantCulture) ?? "").Append(':')
+                .Append(entry.Order.ToString(CultureInfo.InvariantCulture)).Append(':')
+                .Append(entry.RemoteSourceId?.ToString(CultureInfo.InvariantCulture) ?? "").Append(':');
+            AppendString(builder, entry.RemoteAccountKey ?? "");
+            AppendString(builder, entry.RemoteTrackGuid ?? "");
+        }
+        return SnapshotDigest(builder);
+    }
+
+    private static string SnapshotDigest(StringBuilder builder) =>
+        Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(builder.ToString())));
+
+    private static void AppendString(StringBuilder target, string value) =>
+        target.Append(value.Length.ToString(CultureInfo.InvariantCulture)).Append(':').Append(value).Append('\n');
+
     internal static readonly string PlaylistEntriesSql = """
         SELECT * FROM PlayListMusic WHERE PlayListId=? ORDER BY [Order] DESC,Id
         """;
@@ -404,8 +474,9 @@ internal sealed class RemoteSyncConfigurationRow
     public bool SourceEnabled { get; set; }
     public int SourceConfigurationRevision { get; set; }
     public RemoteSourceKind SourceKind { get; set; }
+    public RemoteSyncMode SyncMode { get; set; } = RemoteSyncMode.PullOnly;
 
-    public RemoteSyncSettings ToSettings() => new(SourceId, AccountKey, FavoritesEnabled, PlaylistsEnabled, PlaybackEnabled, Revision, DataScopeId, SourceKind, PlaybackRevision);
+    public RemoteSyncSettings ToSettings() => new(SourceId, AccountKey, FavoritesEnabled, PlaylistsEnabled, PlaybackEnabled, Revision, DataScopeId, SourceKind, PlaybackRevision, SyncMode);
 }
 
 internal sealed class RemoteSyncFavoritePair
@@ -428,6 +499,11 @@ internal sealed class RemoteSyncPlaylistBinding
     public bool Detached { get; set; }
     public bool DeleteRequested { get; set; }
     public long DeleteRevision { get; set; }
+    public string DeleteSnapshot { get; set; } = "";
+    public int DeleteSourceId { get; set; }
+    public int DeleteSourceRevision { get; set; } = -1;
+    public long DeleteAutoRevision { get; set; } = -1;
+    public string DeleteRemoteSnapshot { get; set; } = "";
     public bool CreatedRemotely { get; set; }
     public bool VerificationPending { get; set; }
     public RemoteSyncPlaylistAddPermission AddPermission { get; set; }

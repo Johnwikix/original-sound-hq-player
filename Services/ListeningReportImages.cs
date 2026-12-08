@@ -1,3 +1,7 @@
+using AnimatedWin2dControls.Impressionist;
+using System.Runtime.InteropServices.WindowsRuntime;
+using WinUIMusicPlayer.Helper;
+using WinUIMusicPlayer.Services.WebDav;
 using System;
 using System.IO;
 using System.Threading;
@@ -14,38 +18,54 @@ internal static class ListeningReportImages
     internal const int Width = 1080;
     internal const int Height = 1350;
     internal const uint CoverSize = 256;
-    private const long MaxCoverBytes = 8 * 1024 * 1024;
-    private const ulong MaxSourcePixels = 4_000_000;
 
     internal static Task<SoftwareBitmap?> DecodeCoverAsync(string? hash, CancellationToken token)
     {
-        if (string.IsNullOrEmpty(hash) || hash.AsSpan().IndexOfAnyExcept("0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ-_") >= 0)
+        if (!WebDavCachePaths.IsCoverKey(hash))
             return Task.FromResult<SoftwareBitmap?>(null);
-        return Task.Run(() => DecodeCachedCoverAsync(hash, token), token);
+        return Task.Run(() => DecodeCachedCoverAsync(hash!, token), token);
     }
 
     private static async Task<SoftwareBitmap?> DecodeCachedCoverAsync(string hash, CancellationToken token)
     {
         string path = ToolUtils.FindRawCachePath(hash);
-        if (!File.Exists(path)) path = CoverLoadQueue.GetThumbCachePath(hash, CoverLoadQueue.CoverSize);
-        if (!File.Exists(path)) return null;
-        using var file = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read | FileShare.Delete,
-            1, FileOptions.Asynchronous);
-        if (file.Length is <= 0 or > MaxCoverBytes) return null;
-        using var stream = file.AsRandomAccessStream();
-        var decoder = await BitmapDecoder.CreateAsync(stream).AsTask().ConfigureAwait(false);
-        token.ThrowIfCancellationRequested();
-        uint width = decoder.PixelWidth;
-        uint height = decoder.PixelHeight;
-        if (width == 0 || height == 0 || (ulong)width * height > MaxSourcePixels) return null;
-        double scale = Math.Min(1d, (double)CoverSize / Math.Max(width, height));
-        return await decoder.GetSoftwareBitmapAsync(BitmapPixelFormat.Bgra8, BitmapAlphaMode.Premultiplied,
-            new BitmapTransform
+        if (path.Length > 0 && !File.Exists(path)) path = ToolUtils.GetDisplayCoverCachePath(path);
+        try
+        {
+            if (File.Exists(path))
             {
-                ScaledWidth = Math.Max(1u, (uint)(width * scale)),
-                ScaledHeight = Math.Max(1u, (uint)(height * scale)),
-                InterpolationMode = BitmapInterpolationMode.Fant
-            }, ExifOrientationMode.RespectExifOrientation, ColorManagementMode.ColorManageToSRgb).AsTask().ConfigureAwait(false);
+                using var file = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read | FileShare.Delete,
+                    1, FileOptions.Asynchronous);
+                if (CoverImageLimits.IsEncodedSizeSupported(file.Length))
+                {
+                    using var stream = file.AsRandomAccessStream();
+                    var decoder = await BitmapDecoder.CreateAsync(stream).AsTask().ConfigureAwait(false);
+                    token.ThrowIfCancellationRequested();
+                    if (CoverImageLimits.IsSourceSizeSupported(decoder.PixelWidth, decoder.PixelHeight))
+                        return await decoder.GetSoftwareBitmapAsync(BitmapPixelFormat.Bgra8, BitmapAlphaMode.Premultiplied,
+                            ImageHelper.CreateLongestSideTransform(decoder.PixelWidth, decoder.PixelHeight, CoverSize),
+                            ExifOrientationMode.RespectExifOrientation, ColorManagementMode.ColorManageToSRgb)
+                            .AsTask().ConfigureAwait(false);
+                }
+            }
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException ||
+            ((uint)ex.HResult & 0xffffff00u) == 0x88982f00u) { }
+
+        string thumbPath = CoverLoadQueue.GetThumbCachePath(hash, 150);
+        var pixels = await CoverThumbnail.TryReadAsync(thumbPath, (int)CoverSize, token).ConfigureAwait(false);
+        if (pixels is null) return null;
+        var bitmap = new SoftwareBitmap(BitmapPixelFormat.Bgra8, pixels.Width, pixels.Height, BitmapAlphaMode.Premultiplied);
+        try
+        {
+            bitmap.CopyFromBuffer(pixels.Bytes.AsBuffer());
+            return bitmap;
+        }
+        catch
+        {
+            bitmap.Dispose();
+            throw;
+        }
     }
 
     internal static async Task<string?> PickPathAsync(WindowId owner, string suggestedName, CancellationToken token)

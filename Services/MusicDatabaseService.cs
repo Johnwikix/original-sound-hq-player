@@ -652,7 +652,7 @@ namespace WinUIMusicPlayer.Services
             var parameters = ids.Cast<object>().ToArray();
             await _dbConnection.RunInTransactionAsync(connection =>
             {
-                connection.Execute($"UPDATE RemoteSyncPlaylistBinding SET Detached=1,DeleteRequested=0 WHERE LocalId IN ({placeholders})", parameters);
+                connection.Execute($"UPDATE RemoteSyncPlaylistBinding SET Detached=1,DeleteRequested=0,DeleteSnapshot='' WHERE LocalId IN ({placeholders})", parameters);
                 connection.Execute($"DELETE FROM RemoteSyncPlaylistCreateIntent WHERE LocalId IN ({placeholders})", parameters);
                 connection.Execute($"DELETE FROM RemoteSyncPlaylistNameOrigin WHERE PlaylistId IN ({placeholders})", parameters);
                 connection.Execute($"DELETE FROM RemoteSyncOperation WHERE Kind NOT IN ('Favorite','TrackChoice') AND LocalId IN ({placeholders})", parameters);

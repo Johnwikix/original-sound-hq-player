@@ -1,3 +1,5 @@
+using System.IO;
+using WinUIMusicPlayer.Helper;
 using Microsoft.Extensions.Logging;
 using System;
 using System.Collections.Concurrent;
@@ -182,8 +184,11 @@ public sealed partial class WebDavLibraryService
             using var deadline = CancellationTokenSource.CreateLinkedTokenSource(token);
             deadline.CancelAfter(TimeSpan.FromSeconds(20));
             await using var response = await provider.OpenCoverAsync(session, track.CoverId, deadline.Token).ConfigureAwait(false);
-            using var body = await RemoteMediaHttp.ReadBodyAsync(response, 8 * 1024 * 1024, deadline.Token).ConfigureAwait(false);
-            return (body.ToArray(), false);
+            byte[] bytes = await CoverEncodedData.ReadStreamAsync(response.Stream, response.Message.Content.Headers.ContentLength,
+                CatalogCoverLimit, deadline.Token).ConfigureAwait(false);
+            if (!await CoverEncodedData.IsDecodableAsync(bytes, deadline.Token).ConfigureAwait(false))
+                throw new InvalidDataException("Remote provider did not return a supported cover.");
+            return (bytes, false);
         }
         catch (WebDavException ex) when (ex.Status == HttpStatusCode.NotFound || ex.Code == "ResourceMissing") { return ([], true); }
         catch (WebDavException ex) when (ex.Code == "AuthenticationFailed")

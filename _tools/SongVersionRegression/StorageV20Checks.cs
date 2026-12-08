@@ -159,7 +159,7 @@ internal static class StorageV20Checks
         }).ToArray();
         try
         {
-            await LibraryDatabaseMigration.OpenAsync(null, directory, 20, steps,
+            await LibraryDatabaseMigration.OpenAsync(null, directory, LibraryDatabaseMigration.CurrentVersion, steps,
                 (db, version) => InitializeSchemaAsync(db, version.Upgrading), backupReady);
             throw new InvalidOperationException("Expected interruption before the global version commit.");
         }

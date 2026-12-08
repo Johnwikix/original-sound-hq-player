@@ -58,13 +58,20 @@ internal sealed partial class RegressionApp
             await WaitForAsync(() => viewModel.CanEdit);
             await SettleAsync();
             var toggle = Find<ToggleSwitch>(panel, "RemoteSyncEnabled");
+            var mode = Find<ComboBox>(panel, "RemoteSyncMode");
+            var syncNow = Find<Button>(panel, "RemoteSyncNow");
+            var pushNow = Find<Button>(panel, "RemoteSyncPushNow");
             var issues = Find<CommunityToolkit.WinUI.Controls.SettingsCard>(panel, "RemoteSyncIssues");
-            Check(!toggle.IsEnabled && !toggle.IsOn && toggle.ActualHeight > 0 && !issues.IsEnabled && issues.ActualHeight > 0
+            Check(!toggle.IsEnabled && !toggle.IsOn && toggle.ActualHeight > 0 && !mode.IsEnabled && mode.SelectedIndex == 0 &&
+                !syncNow.IsEnabled && !pushNow.IsEnabled && !issues.IsEnabled && issues.ActualHeight > 0
                 && Find<ToggleSwitch>(panel, "LastFmEnabled").IsEnabled, "cold start without sources keeps media sync visible and Last.fm available");
             database.Sources = [new(1, "Fnos")];
             sources.NotifySourcesChanged();
             await WaitForAsync(() => viewModel.CanManagePlaylists && toggle.IsOn && issues.IsEnabled);
             await SettleAsync();
+            Check(mode.IsEnabled && mode.SelectedIndex == 0 && Equals(syncNow.Content, ToolUtils.GetString("RemoteSyncPullNow")) &&
+                pushNow.IsEnabled && sync.SettingsWrites == 0,
+                "new source defaults to pull-only mode with push button enabled and writes no settings");
 
             var scroll = Find<ScrollViewer>(panel, "SettingsSyncScrollViewer");
             var remoteHeading = Find<TextBlock>(panel, "SettingsSyncRemoteHeading");
@@ -105,6 +112,7 @@ internal sealed partial class RegressionApp
                 lastSuccessUtc.ToLocalTime().ToString("g", CultureInfo.CurrentCulture));
             Check(viewModel.SelectedSource?.Kind == RemoteSourceKind.Navidrome &&
                 Equals(enableCard.Description, ToolUtils.GetString("RemoteSyncEnabledHelp")) && Equals(statusCard.Description, lastSuccess) &&
+                mode.SelectedIndex == 0 && Equals(syncNow.Content, ToolUtils.GetString("RemoteSyncPullNow")) &&
                 enableCard.ActualHeight > 0 && statusCard.ActualHeight > 0,
                 $"Chinese Navidrome settings show the enable description and last success ({enableCard.ActualHeight:F0}/{statusCard.ActualHeight:F0} DIP)");
             source.SelectedIndex = 0;

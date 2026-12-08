@@ -6,6 +6,7 @@ using Microsoft.UI.Xaml.Input;
 using Microsoft.UI.Xaml.Media;
 using Microsoft.UI.Xaml.Media.Animation;
 using WinUIMusicPlayer.View;
+using WinUIMusicPlayer.Services;
 
 internal sealed partial class TestWindow
 {
@@ -60,6 +61,15 @@ internal sealed partial class TestWindow
         foreach (var (tag, page) in seen)
             Check(ReferenceEquals(page, await Open(tag)), tag + " reuses the first page instance");
 
+        int refreshesForSelectorBurst = _app.RefreshCount;
+        for (int index = 0; index < 24; index++)
+            Selector.SelectedItem = Selector.Items[index % Selector.Items.Count];
+        Selector.SelectedItem = Selector.Items[0];
+        await Wait(() => ActiveTab is SongListPage { IsLoaded: true });
+        Check(_app.RefreshCount == refreshesForSelectorBurst + 1 && ReferenceEquals(seen["song"], ActiveTab),
+            "real SelectorBar events from one dispatcher turn commit and refresh only the last tab");
+        await Open("favourite");
+
         _shell.ShellFrame.Content = browser;
         await Wait(() => browser.IsLoaded && ActiveTab is FavouritePlayListPage { IsLoaded: true });
         Check(ReferenceEquals(_shell.CurrentLibraryPage, browser) && !ReferenceEquals(ActiveTab, seen["favourite"]),
@@ -72,6 +82,58 @@ internal sealed partial class TestWindow
         await Wait(() => _shell.CurrentLibraryPage?.IsLoaded == true && ActiveTab is FavouritePlayListPage { IsLoaded: true });
         Check(ReferenceEquals(_shell.CurrentLibraryPage, browser), "sidebar return reuses the cached outer browser");
         Check(_app.RefreshCount > refreshesBeforeReentry, "sidebar reentry refreshes the active source");
+    }
+
+    private async Task CheckSelectorLayoutStressAsync()
+    {
+        var navigation = _shell.ShellNavigation;
+        var root = (FrameworkElement)Content;
+        var sizes = new List<Windows.Foundation.Size>();
+        var originalPosition = AppWindow.Position;
+        var originalSize = AppWindow.Size;
+        double scale = await SelectorStress.PreferFractionalDisplayAsync(this, root);
+        _shell.Content = null;
+        navigation.Content = _shell.ShellFrame;
+        navigation.PaneDisplayMode = NavigationViewPaneDisplayMode.Left;
+        _shell.Content = navigation;
+        UiLayoutDiagnostics.TrackShell(navigation);
+        try
+        {
+            await Wait(() => Selector.IsLoaded && ActiveTab is { IsLoaded: true });
+            for (int batch = 0; batch < 16; batch++)
+            {
+                int previousRefreshes = _app.RefreshCount;
+                int index = batch;
+                string previous = (string)Selector.SelectedItem!.Tag;
+                var items = Selector.Items;
+                var target = items[(items.IndexOf(Selector.SelectedItem) + 1) % items.Count];
+                await SelectorStress.ObserveFrameAsync(root, () =>
+                {
+                    navigation.IsPaneOpen = index % 2 == 0;
+                    if (index % 2 == 0) SelectorStress.Resize(this, root, 1170.4, 912);
+                    else SelectorStress.Resize(this, root, 1152, 1998.4);
+                    for (int step = 0; step < 15; step++) Selector.SelectedItem = items[step % items.Count];
+                    Selector.SelectedItem = target;
+                });
+                string expected = (string)target.Tag;
+                await Wait(() => _shell.CurrentLibraryPage!.ViewModel.SelectedPageTag == expected && ActiveTab is { IsLoaded: true });
+                Check(_app.RefreshCount == previousRefreshes + 1 && Selector.SelectedItem == target && target.IsSelected && expected != previous,
+                    $"selector burst {index + 1} renders the requested tab with one refresh");
+                sizes.Add(root.XamlRoot.Size);
+                Check(root.XamlRoot.RasterizationScale == scale, "library stress keeps the selected monitor DPI");
+            }
+            Check(sizes.Distinct().Count() >= 2,
+                $"240 library selections with pane changes and live UI/render probes at {scale:F2}x DPI; " +
+                $"observed window sizes {string.Join(", ", sizes.Distinct().Select(size => $"{size.Width:F1}x{size.Height:F1} DIP"))}");
+        }
+        finally
+        {
+            _shell.Content = null;
+            navigation.Content = null;
+            _shell.Content = _shell.ShellFrame;
+            AppWindow.Move(originalPosition);
+            AppWindow.Resize(originalSize);
+        }
     }
 
     private void CheckProductionPresenterXaml()

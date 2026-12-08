@@ -59,7 +59,7 @@ public sealed partial class App : Application
         ListeningReportViewModel? reports = null;
         try
         {
-            string fixture = Path.Combine(AppContext.BaseDirectory, "artifacts");
+            string fixture = Path.Combine(AppContext.BaseDirectory, "artifacts", Guid.NewGuid().ToString("N"));
             Directory.CreateDirectory(fixture);
             string cover = Path.Combine(fixture, "cover.png");
             using (var stream = File.Create(cover))
@@ -94,6 +94,12 @@ public sealed partial class App : Application
             MainWindow.AppWindow.ResizeClient(new Windows.Graphics.SizeInt32(1000, 720));
             MainWindow.AppWindow.Move(new Windows.Graphics.PointInt32(-10000, -10000));
             MainWindow.AppWindow.Show(false);
+            if (Environment.GetEnvironmentVariable("COVER_QUEUE_FOCUS") == "1")
+            {
+                await CheckQueueLifecycleAsync(frame);
+                File.WriteAllLines(_result, _checks);
+                return;
+            }
             await CheckHeatmapAsync(frame, db, stats, service, surviving);
             await db.InsertAsync(new PlaybackHistory
             {
@@ -103,7 +109,7 @@ public sealed partial class App : Application
             frame.Navigate(typeof(StatsPage));
             await Until(() => !stats.IsLoading && stats.TopAlbums.Count == 1, "real statistics query");
             var page = (StatsPage)frame.Content;
-            await Until(() => Images(page).Count == 3, "real compiled templates");
+            await RevealStatsArtworkAsync(page);
             var album = stats.TopAlbums[0];
             var artist = stats.TopArtists[0];
             var song = stats.TopSongs[0];
@@ -168,6 +174,7 @@ public sealed partial class App : Application
             await stats.StopAsync();
             await CheckCoverPriorityAsync(cover);
             await ListeningReportChecks.RunAsync(frame, db, app, reports, fixture, cover, Check, _checks.Add);
+            await CheckQueueLifecycleAsync(frame);
             File.WriteAllLines(_result, _checks);
         }
         catch (Exception ex)
@@ -180,7 +187,7 @@ public sealed partial class App : Application
             if (reports is not null) await reports.StopAsync();
             if (stats is not null) await stats.StopAsync();
             if (db is not null) await db.CloseAsync();
-            CoverLoadQueue.Shutdown();
+            await CoverLoadQueue.ShutdownAsync();
             MainWindow?.Close();
             Exit();
         }
@@ -359,6 +366,7 @@ public sealed partial class App : Application
 
         AppSettings.IsAutoCoverEnabled = true;
         app.Publish(legacy);
+        await RevealStatsArtworkAsync(page);
         await Until(() => Images(page).Count(candidate => candidate.Source is not null) == 2, "legacy blank hash album and artist artwork");
         Check(legacy.ImageHash.Length == 0 && matcher.MatchCount == 1,
             "real album and artist templates render an empty-hash remote cover through one shared match");
@@ -482,6 +490,16 @@ public sealed partial class App : Application
         if (!condition) throw new InvalidOperationException(message);
         _checks.Add("PASS: " + message);
     }
+
+    private static async Task RevealStatsArtworkAsync(StatsPage page)
+    {
+        await Until(() => Images(page).Count == 3, "real compiled templates");
+        var scroll = (ScrollViewer)page.FindName("StatsScroll");
+        var artwork = (FrameworkElement)VisualTreeHelper.GetParent(Images(page)[0]);
+        double offset = artwork.TransformToVisual(scroll).TransformPoint(new(0, 0)).Y + scroll.VerticalOffset;
+        scroll.ChangeView(null, Math.Max(0, offset - 80), null, true);
+    }
+
     private static List<Image> Images(DependencyObject root)
     {
         var result = new List<Image>();

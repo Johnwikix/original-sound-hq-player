@@ -1,11 +1,8 @@
 using System;
-using System.Buffers;
 using System.IO;
-using System.Runtime.InteropServices.WindowsRuntime;
 using System.Threading;
 using System.Threading.Tasks;
 using Windows.Graphics.Imaging;
-using Windows.Storage.Streams;
 
 namespace AnimatedWin2dControls.Impressionist
 {
@@ -28,63 +25,21 @@ namespace AnimatedWin2dControls.Impressionist
     }
 
     /// <summary>
-    /// 从封面缩略图 BMP 缓存（见主工程 CoverLoadQueue：8B 对齐头 + Bgra8 预乘裸像素、
+    /// 从封面缩略图 BMP 缓存（见主工程 CoverLoadQueue：54 字节 BMP 头 + BGRA8 预乘裸像素、
     /// 自上而下）或原始图片字节（JPEG/PNG 等任意格式）解码出固定尺寸的方形
     /// <see cref="ArtworkPixelData"/>：中心裁方 + 双线性缩放到 <see cref="ArtworkPixelData.Edge"/>²。
     /// </summary>
     public static class ArtworkPixelDecoder
     {
-        private const int BmpHeaderSize = 54;
-
         public static async Task<ArtworkPixelData?> LoadSquareRgba8FromBmpCacheAsync(
             string? bmpCachePath,
             int edge = ArtworkPixelData.Edge,
             CancellationToken ct = default)
         {
-            if (string.IsNullOrEmpty(bmpCachePath) || !File.Exists(bmpCachePath)) return null;
-
-            byte[]? rented = null;
-            try
-            {
-                int w, h, pixelBytes;
-
-                await using (var fs = new FileStream(
-                    bmpCachePath, FileMode.Open, FileAccess.Read, FileShare.Read,
-                    bufferSize: 4096, useAsync: true))
-                {
-                    if (fs.Length < BmpHeaderSize + 4) return null;
-
-                    var header = new byte[BmpHeaderSize];
-                    await fs.ReadExactlyAsync(header, ct);
-
-                    if (header[0] != (byte)'B' || header[1] != (byte)'M') return null;
-
-                    w = BitConverter.ToInt32(header[18..22]);
-                    h = Math.Abs(BitConverter.ToInt32(header[22..26]));
-                    if (w <= 0 || h <= 0 || w > 4096 || h > 4096) return null;
-
-                    pixelBytes = w * h * 4;
-                    if (fs.Length < BmpHeaderSize + pixelBytes) return null;
-
-                    rented = ArrayPool<byte>.Shared.Rent(pixelBytes);
-                    await fs.ReadExactlyAsync(rented.AsMemory(0, pixelBytes), ct);
-                }
-
-                return ConvertToSquareRgba8(rented, w, h, edge);
-            }
-            catch (OperationCanceledException)
-            {
-                throw;
-            }
-            catch (Exception)
-            {
-                return null;
-            }
-            finally
-            {
-                if (rented is not null)
-                    ArrayPool<byte>.Shared.Return(rented, clearArray: false);
-            }
+            if (string.IsNullOrEmpty(bmpCachePath) || edge is <= 0 or > ArtworkPixelData.Edge) return null;
+            var pixels = await CoverThumbnail.TryReadAsync(bmpCachePath, CoverImageLimits.MaxOutputDimension, ct)
+                .ConfigureAwait(false);
+            return pixels is null ? null : ConvertToSquareRgba8(pixels.Bytes, pixels.Width, pixels.Height, edge);
         }
 
         /// <summary>
@@ -97,45 +52,41 @@ namespace AnimatedWin2dControls.Impressionist
             int edge = ArtworkPixelData.Edge,
             CancellationToken ct = default)
         {
-            if (imageBytes is not { Length: > 0 }) return null;
+            if (!CoverImageLimits.IsEncodedSizeSupported(imageBytes.Length) || edge is <= 0 or > ArtworkPixelData.Edge) return null;
 
             try
             {
-                using var stream = new InMemoryRandomAccessStream();
-                await stream.WriteAsync(imageBytes.AsBuffer());
-                stream.Seek(0);
+                using var memory = new MemoryStream(imageBytes, writable: false);
+                using var stream = memory.AsRandomAccessStream();
+                BitmapDecoder decoder = await BitmapDecoder.CreateAsync(stream).AsTask().ConfigureAwait(false);
+                ct.ThrowIfCancellationRequested();
 
-                BitmapDecoder decoder = await BitmapDecoder.CreateAsync(stream);
-
-                uint width = decoder.OrientedPixelWidth;
-                uint height = decoder.OrientedPixelHeight;
-                if (width <= 0 || height <= 0) return null;
-
-                double scale = Math.Min(1d, 256 / (double)Math.Max(width, height));
-
+                uint width = decoder.PixelWidth, height = decoder.PixelHeight;
+                if (!CoverImageLimits.IsSourceSizeSupported(width, height)) return null;
+                var (scaledWidth, scaledHeight) = CoverImageLimits.LimitSize(width, height, 256, 256);
                 var transform = new BitmapTransform
                 {
-                    ScaledWidth = Math.Max(1u, (uint)Math.Round(width * scale)),
-                    ScaledHeight = Math.Max(1u, (uint)Math.Round(height * scale)),
-                    InterpolationMode = BitmapInterpolationMode.Fant,
+                    ScaledWidth = scaledWidth,
+                    ScaledHeight = scaledHeight,
+                    InterpolationMode = BitmapInterpolationMode.Fant
                 };
+                if (width != height && decoder.OrientedPixelWidth == height)
+                    (scaledWidth, scaledHeight) = (scaledHeight, scaledWidth);
 
                 PixelDataProvider provider = await decoder.GetPixelDataAsync(
-                    BitmapPixelFormat.Bgra8,
-                    BitmapAlphaMode.Premultiplied,
-                    transform,
-                    ExifOrientationMode.RespectExifOrientation,
-                    ColorManagementMode.ColorManageToSRgb);
-
+                    BitmapPixelFormat.Bgra8, BitmapAlphaMode.Premultiplied, transform,
+                    ExifOrientationMode.RespectExifOrientation, ColorManagementMode.ColorManageToSRgb)
+                    .AsTask().ConfigureAwait(false);
+                ct.ThrowIfCancellationRequested();
                 byte[] pixels = provider.DetachPixelData();
-
-                return ConvertToSquareRgba8(pixels, (int)transform.ScaledWidth, (int)transform.ScaledHeight, edge);
+                return pixels.Length == scaledWidth * scaledHeight * 4
+                    ? ConvertToSquareRgba8(pixels, (int)scaledWidth, (int)scaledHeight, edge) : null;
             }
             catch (OperationCanceledException)
             {
                 throw;
             }
-            catch (Exception)
+            catch (Exception ex) when (ex is not OutOfMemoryException)
             {
                 return null;
             }

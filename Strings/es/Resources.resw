@@ -3598,4 +3598,23 @@ Servidor: {1}</value>
   <data name="FavoriteM3u8ImportFailed" xml:space="preserve"><value>No se pudieron importar los favoritos. Comprueba que el archivo M3U8 es válido y se puede leer.</value></data>
   <data name="FavoriteM3u8ExportFailed" xml:space="preserve"><value>No se pudieron exportar los favoritos. Comprueba la ubicación e inténtalo de nuevo.</value></data>
   <data name="FavoriteM3u8DetailsFailed" xml:space="preserve"><value>No se pudieron abrir los detalles. Inténtalo de nuevo.</value></data>
+  <data name="RemoteSyncMode" xml:space="preserve"><value>Modo de sincronización</value></data>
+  <data name="RemoteSyncModePullOnly" xml:space="preserve"><value>Solo descarga automática</value></data>
+  <data name="RemoteSyncModeBidirectional" xml:space="preserve"><value>Bidireccional</value></data>
+  <data name="RemoteSyncModePullOnlyHelp" xml:space="preserve"><value>Solo descarga automáticamente favoritos y listas desde el servidor. Los cambios locales permanecen en este dispositivo hasta que los envíes manualmente. El registro de reproducción sigue activo.</value></data>
+  <data name="RemoteSyncModeBidirectionalHelp" xml:space="preserve"><value>Descarga y envía automáticamente los cambios de favoritos y listas. Editar en varios dispositivos puede sobrescribir cambios.</value></data>
+  <data name="RemoteSyncPullNow" xml:space="preserve"><value>Descargar ahora</value></data>
+  <data name="RemoteSyncPushHeading" xml:space="preserve"><value>Envío manual</value></data>
+  <data name="RemoteSyncPushNow" xml:space="preserve"><value>Enviar al servidor</value></data>
+  <data name="RemoteSyncPushHelp" xml:space="preserve"><value>Envía manualmente al servidor los favoritos locales, los cambios de listas vinculadas y las listas locales sin publicar.</value></data>
+  <data name="RemoteSyncPushBidirectionalHelp" xml:space="preserve"><value>La sincronización bidireccional está activada y sube los cambios locales automáticamente. También puedes enviar ahora manualmente.</value></data>
+  <data name="RemoteSyncPushConfirm" xml:space="preserve"><value>¿Enviar los cambios locales de favoritos y listas a «{0}»?&#10;&#10;Se subirán los favoritos añadidos o eliminados, los cambios en listas vinculadas y las listas locales sin publicar. Si usas varios dispositivos, podrían sobrescribirse los cambios de otros.</value></data>
+  <data name="RemoteSyncSameNamePullHelp" xml:space="preserve"><value>Vincula las listas cuyo nombre exacto aparezca una vez en cada lado y descarga canciones solo desde el servidor. Usa el envío manual para subir canciones locales.</value></data>
+  <data name="RemoteSyncPublishPendingPush" xml:space="preserve"><value>En cola para publicar. Cierra esta ventana y selecciona «Enviar al servidor» para subirla.</value></data>
+  <data name="RemoteSyncDeletePendingPush" xml:space="preserve"><value>Se programó la eliminación de ambas listas. Selecciona «Enviar al servidor» para completarla.</value></data>
+  <data name="RemoteSyncPushCompleted" xml:space="preserve"><value>Envío completado.</value></data>
+  <data name="RemoteSyncManualCompleted" xml:space="preserve"><value>Sincronización completada.</value></data>
+  <data name="RemoteSyncManualNoChanges" xml:space="preserve"><value>No hay cambios que sincronizar.</value></data>
+  <data name="RemoteSyncManualPartial" xml:space="preserve"><value>Hay cambios pendientes o que necesitan confirmación.</value></data>
+  <data name="RemoteSyncManualCancelled" xml:space="preserve"><value>Sincronización cancelada.</value></data>
 </root>

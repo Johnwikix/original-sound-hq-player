@@ -7,6 +7,7 @@ using WinUIMusicPlayer.Helper;
 using WinUIMusicPlayer.Model;
 using WinUIMusicPlayer.Services.RemoteSources;
 using WinUIMusicPlayer.Services.WebDav;
+using WinUIMusicPlayer.Utils;
 
 namespace WinUIMusicPlayer.Services;
 
@@ -14,14 +15,13 @@ public sealed partial class WebDavLibraryService
 {
     private const int CatalogCoverLimit = 8 * 1024 * 1024;
 
-    private async Task<(byte[] Bytes, bool CanMatch)> ReadJellyfinCoverAsync(Music music, WebDavSource source, RemoteTrack track, CancellationToken token)
+    private async Task<(byte[] Bytes, bool CanMatch)> ReadJellyfinCoverAsync(CoverRequest request, WebDavSource source, RemoteTrack track, CancellationToken token, int generation)
     {
-        string key = JellyfinCoverKey(music, track);
+        string key = JellyfinCoverKey(request, track);
         string root = AppSettings.MusicCoverCache;
         string raw = WebDavCachePaths.Cover(root, key);
-        var original = new FileInfo(raw);
-        if (original.Exists && original.Length is > 0 and <= CatalogCoverLimit)
-            return (await File.ReadAllBytesAsync(raw, token).ConfigureAwait(false), false);
+        if (await CoverEncodedData.ReadFileAsync(raw, token).ConfigureAwait(false) is { Length: <= CatalogCoverLimit } cached)
+            return (cached, false);
 
         string missing = WebDavCachePaths.MissingCover(root, key);
         if (string.IsNullOrEmpty(track.CoverId) || File.Exists(missing))
@@ -33,11 +33,11 @@ public sealed partial class WebDavLibraryService
         if (notFound)
         {
             // Older versions used an empty raw file for multiple outcomes. This marker represents a confirmed miss only.
-            await StoreJellyfinCoverCacheAsync(root, missing, [], token).ConfigureAwait(false);
+            await StoreJellyfinCoverCacheAsync(missing, [], token, generation).ConfigureAwait(false);
             return await ReadJellyfinMatchedCoverAsync(root, key, source.Id, track.Missing, token).ConfigureAwait(false);
         }
         if (bytes.Length > 0)
-            await StoreJellyfinCoverCacheAsync(root, raw, bytes, token).ConfigureAwait(false);
+            await StoreJellyfinCoverCacheAsync(raw, bytes, token, generation).ConfigureAwait(false);
         return (bytes, false);
     }
 
@@ -45,46 +45,50 @@ public sealed partial class WebDavLibraryService
         CancellationToken token)
     {
         string matched = WebDavCachePaths.MatchedCover(root, key);
-        var file = new FileInfo(matched);
-        if (file.Exists && file.Length is > 0 and <= CatalogCoverLimit)
-            return (await File.ReadAllBytesAsync(matched, token).ConfigureAwait(false), false);
+        if (await CoverEncodedData.ReadFileAsync(matched, token).ConfigureAwait(false) is { Length: <= CatalogCoverLimit } cached)
+            return (cached, false);
         token.ThrowIfCancellationRequested();
         return ([], !trackMissing && !IsSourceOffline(sourceId));
     }
 
     /// <summary>Stores a matched image beside the confirmed server miss while the music and cover revision still agree.</summary>
-    public async Task CacheMatchedCoverAsync(Music music, string expectedImageHash, byte[] picture, CancellationToken token)
+    public Task CacheMatchedCoverAsync(Music music, string expectedImageHash, byte[] picture, CancellationToken token)
     {
-        if (picture.Length is 0 or > CatalogCoverLimit) return;
+        var request = CoverRequest.Capture(music);
+        return request.ImageHash == expectedImageHash
+            ? CacheMatchedCoverAsync(request, picture, token, PlaybackCoverCache.Generation) : Task.CompletedTask;
+    }
+
+    internal async Task<bool> CacheMatchedCoverAsync(CoverRequest request, byte[] picture, CancellationToken token, int generation)
+    {
+        if (picture.Length is 0 or > CatalogCoverLimit) return false;
         using var linked = CancellationTokenSource.CreateLinkedTokenSource(_stop.Token, token);
         await _coverSlot.WaitAsync(linked.Token).ConfigureAwait(false);
         try
         {
-            var (source, track) = await ResolveAsync(music).ConfigureAwait(false);
-            if (source.Kind != RemoteSourceKind.Jellyfin || track.Missing || IsSourceOffline(source.Id) ||
-                (music.ImageHash ?? "") != expectedImageHash || !string.IsNullOrEmpty(music.CoverOverridePath)) return;
+            if (!request.IsCurrent() || request.CoverOverridePath.Length > 0) return false;
+            var (source, track) = await ResolveCoverAsync(request).ConfigureAwait(false);
+            if (source is not { Kind: RemoteSourceKind.Jellyfin } || track is null || track.Missing || IsSourceOffline(source.Id)) return false;
             string root = AppSettings.MusicCoverCache;
-            string key = JellyfinCoverKey(music, track);
-            var original = new FileInfo(WebDavCachePaths.Cover(root, key));
-            if (original.Exists && original.Length > 0) return;
-            if (!string.IsNullOrEmpty(track.CoverId) && !File.Exists(WebDavCachePaths.MissingCover(root, key))) return;
-            await StoreJellyfinCoverCacheAsync(root, WebDavCachePaths.MatchedCover(root, key), picture, linked.Token).ConfigureAwait(false);
+            string key = JellyfinCoverKey(request, track);
+            string rawPath = WebDavCachePaths.Cover(root, key);
+            if (File.Exists(rawPath) && new FileInfo(rawPath).Length > 0) return false;
+            if (!string.IsNullOrEmpty(track.CoverId) && !File.Exists(WebDavCachePaths.MissingCover(root, key))) return false;
+            if (!request.IsCurrent() || !await CoverEncodedData.IsDecodableAsync(picture, linked.Token).ConfigureAwait(false)) return false;
+            await StoreJellyfinCoverCacheAsync(WebDavCachePaths.MatchedCover(root, key), picture, linked.Token, generation).ConfigureAwait(false);
+            return request.IsCurrent();
         }
-        catch (IOException) { /* The caller can still use the newly matched bytes for the current view. */ }
+        catch (IOException) { return false; }
         finally { _coverSlot.Release(); }
     }
 
-    private static string JellyfinCoverKey(Music music, RemoteTrack track) => !string.IsNullOrEmpty(music.ImageHash)
-        ? music.ImageHash
-        : WebDavCachePaths.GetJellyfinImageHash(track.SourceId, track.Href, "", music.Title, music.Author, music.Album);
+    private static string JellyfinCoverKey(CoverRequest request, RemoteTrack track) => request.ImageHash.Length > 0
+        ? request.ImageHash
+        : WebDavCachePaths.GetJellyfinImageHash(track.SourceId, track.Href, "", request.Title, request.Author, request.Album);
 
-    private async Task StoreJellyfinCoverCacheAsync(string root, string path, byte[] bytes, CancellationToken token)
+    private async Task StoreJellyfinCoverCacheAsync(string path, byte[] bytes, CancellationToken token, int generation)
     {
-        try
-        {
-            await PlaybackCoverCache.StoreAsync(path, bytes, token).ConfigureAwait(false);
-            if (bytes.Length > 0) TrimCovers(WebDavCachePaths.Covers(root), path);
-        }
+        try { await PlaybackCoverCache.StoreAsync(path, bytes, token, generation).ConfigureAwait(false); }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
             logger.LogWarning("Jellyfin cover cache write failed: {ErrorType}", ex.GetType().Name);

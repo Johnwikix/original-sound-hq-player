@@ -3598,4 +3598,23 @@ SHA-256: {5}
   <data name="FavoriteM3u8ImportFailed" xml:space="preserve"><value>Не удалось импортировать избранное. Убедитесь, что файл M3U8 доступен для чтения и имеет верный формат.</value></data>
   <data name="FavoriteM3u8ExportFailed" xml:space="preserve"><value>Не удалось экспортировать избранное. Проверьте папку назначения и повторите попытку.</value></data>
   <data name="FavoriteM3u8DetailsFailed" xml:space="preserve"><value>Не удалось открыть подробности. Повторите попытку.</value></data>
+  <data name="RemoteSyncMode" xml:space="preserve"><value>Режим синхронизации</value></data>
+  <data name="RemoteSyncModePullOnly" xml:space="preserve"><value>Только автозагрузка</value></data>
+  <data name="RemoteSyncModeBidirectional" xml:space="preserve"><value>Двусторонняя</value></data>
+  <data name="RemoteSyncModePullOnlyHelp" xml:space="preserve"><value>Избранное и плейлисты только автоматически загружаются с сервера. Локальные изменения остаются на этом устройстве до ручной отправки. Отправка истории прослушивания продолжается.</value></data>
+  <data name="RemoteSyncModeBidirectionalHelp" xml:space="preserve"><value>Автоматически загружать и отправлять изменения избранного и плейлистов. Редактирование на нескольких устройствах может перезаписывать друг друга.</value></data>
+  <data name="RemoteSyncPullNow" xml:space="preserve"><value>Загрузить сейчас</value></data>
+  <data name="RemoteSyncPushHeading" xml:space="preserve"><value>Ручная отправка</value></data>
+  <data name="RemoteSyncPushNow" xml:space="preserve"><value>Отправить на сервер</value></data>
+  <data name="RemoteSyncPushHelp" xml:space="preserve"><value>Вручную отправить на сервер локальное избранное, изменения связанных плейлистов и неопубликованные локальные плейлисты.</value></data>
+  <data name="RemoteSyncPushBidirectionalHelp" xml:space="preserve"><value>Двусторонняя синхронизация включена и отправляет локальные изменения автоматически. Вы также можете отправить их вручную сейчас.</value></data>
+  <data name="RemoteSyncPushConfirm" xml:space="preserve"><value>Отправить локальные изменения избранного и плейлистов на «{0}»?&#10;&#10;Будут загружены добавленное и удалённое избранное, изменения связанных плейлистов и неопубликованные локальные плейлисты. При использовании на нескольких устройствах это может перезаписать изменения с других устройств.</value></data>
+  <data name="RemoteSyncSameNamePullHelp" xml:space="preserve"><value>Связать плейлисты с уникальным совпадающим названием на обеих сторонах и только загрузить треки с сервера. Для отправки локальных треков используйте ручную отправку.</value></data>
+  <data name="RemoteSyncPublishPendingPush" xml:space="preserve"><value>Поставлено в очередь на публикацию. Закройте это окно и нажмите «Отправить на сервер».</value></data>
+  <data name="RemoteSyncDeletePendingPush" xml:space="preserve"><value>Удаление обоих плейлистов поставлено в очередь. Нажмите «Отправить на сервер» для выполнения.</value></data>
+  <data name="RemoteSyncPushCompleted" xml:space="preserve"><value>Отправка завершена.</value></data>
+  <data name="RemoteSyncManualCompleted" xml:space="preserve"><value>Синхронизация завершена.</value></data>
+  <data name="RemoteSyncManualNoChanges" xml:space="preserve"><value>Нет изменений для синхронизации.</value></data>
+  <data name="RemoteSyncManualPartial" xml:space="preserve"><value>Некоторые изменения ожидают выполнения или подтверждения.</value></data>
+  <data name="RemoteSyncManualCancelled" xml:space="preserve"><value>Синхронизация отменена.</value></data>
 </root>

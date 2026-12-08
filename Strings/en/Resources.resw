@@ -3598,4 +3598,23 @@ Server: {1}</value>
   <data name="FavoriteM3u8ImportFailed" xml:space="preserve"><value>Could not import favorites. Check that the M3U8 file is readable and valid.</value></data>
   <data name="FavoriteM3u8ExportFailed" xml:space="preserve"><value>Could not export favorites. Check the save location and try again.</value></data>
   <data name="FavoriteM3u8DetailsFailed" xml:space="preserve"><value>Could not open details. Try again.</value></data>
+  <data name="RemoteSyncMode" xml:space="preserve"><value>Sync mode</value></data>
+  <data name="RemoteSyncModePullOnly" xml:space="preserve"><value>Auto-pull only</value></data>
+  <data name="RemoteSyncModeBidirectional" xml:space="preserve"><value>Bidirectional</value></data>
+  <data name="RemoteSyncModePullOnlyHelp" xml:space="preserve"><value>Only pull favorites and playlists from the server automatically. Local changes stay on this device until you push them manually. Play reporting continues as enabled.</value></data>
+  <data name="RemoteSyncModeBidirectionalHelp" xml:space="preserve"><value>Automatically pull and push favorite and playlist changes. Editing on multiple devices may overwrite each other.</value></data>
+  <data name="RemoteSyncPullNow" xml:space="preserve"><value>Pull now</value></data>
+  <data name="RemoteSyncPushHeading" xml:space="preserve"><value>Manual push</value></data>
+  <data name="RemoteSyncPushNow" xml:space="preserve"><value>Push to server</value></data>
+  <data name="RemoteSyncPushHelp" xml:space="preserve"><value>Manually push local favorites, paired playlist changes, and unpublished local playlists to the server.</value></data>
+  <data name="RemoteSyncPushBidirectionalHelp" xml:space="preserve"><value>Bidirectional sync is on and uploads local changes automatically. You can also push now manually.</value></data>
+  <data name="RemoteSyncPushConfirm" xml:space="preserve"><value>Push local favorite and playlist changes to “{0}”?&#10;&#10;This uploads added or removed favorites, changes to paired playlists, and unpublished local playlists. On multi-device setups, it may overwrite changes made on other devices.</value></data>
+  <data name="RemoteSyncSameNamePullHelp" xml:space="preserve"><value>Pair playlists whose exact name occurs once on each side and pull tracks from the server only. Use manual push to upload local tracks.</value></data>
+  <data name="RemoteSyncPublishPendingPush" xml:space="preserve"><value>Queued for publishing. Close this window and select “Push to server” to upload.</value></data>
+  <data name="RemoteSyncDeletePendingPush" xml:space="preserve"><value>Queued deletion of both playlists. Select “Push to server” to complete it.</value></data>
+  <data name="RemoteSyncPushCompleted" xml:space="preserve"><value>Push completed.</value></data>
+  <data name="RemoteSyncManualCompleted" xml:space="preserve"><value>Sync completed.</value></data>
+  <data name="RemoteSyncManualNoChanges" xml:space="preserve"><value>No changes to sync.</value></data>
+  <data name="RemoteSyncManualPartial" xml:space="preserve"><value>Some changes are still pending or need confirmation.</value></data>
+  <data name="RemoteSyncManualCancelled" xml:space="preserve"><value>Sync cancelled.</value></data>
 </root>

@@ -38,6 +38,7 @@ namespace WinUIMusicPlayer.Utils
 {
     internal static partial class ToolUtils
     {
+        internal static string GetDisplayCoverCachePath(string path) => PlaybackCoverImage.GetCachePath(path);
         internal static int RawCoverLookups { get; private set; }
         internal static string FindRawCachePath(string hash)
         {

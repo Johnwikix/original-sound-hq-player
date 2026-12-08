@@ -25,7 +25,8 @@ public sealed partial class RemoteSyncService
         try
         {
             Publish(worker, status => status with { IsBusy = true });
-            run = (await OpenSyncRunAsync(worker, token).ConfigureAwait(false)) with { IsManual = true };
+            var opened = await OpenSyncRunAsync(worker, token).ConfigureAwait(false);
+            run = opened with { IsManual = true, AllowPush = opened.Settings.AutoPushEnabled };
             var accountGate = GetAccountGate(run.Settings.AccountKey);
             await accountGate.WaitAsync(token).ConfigureAwait(false);
             acquiredAccountGate = accountGate;

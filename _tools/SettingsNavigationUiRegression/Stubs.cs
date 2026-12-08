@@ -6,10 +6,6 @@ namespace WinUIMusicPlayer
 {
     internal static class App { public static IServiceProvider Services { get; set; } = null!; }
 }
-namespace WinUIMusicPlayer.Services
-{
-    internal static class UiLayoutDiagnostics { public static void Track(FrameworkElement element) { } }
-}
 namespace WinUIMusicPlayer.ViewModel
 {
     public sealed class SettingsViewModel

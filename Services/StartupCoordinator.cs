@@ -43,6 +43,10 @@ namespace WinUIMusicPlayer.Services
             // 音频进程与解码库预热先于用户协议启动，IPC 在解码依赖就绪后完成握手。
             // 连接等待与数据库初始化、协议阅读并行；进度由标题栏指示。
             var shutdown = App.Services.GetRequiredService<ShutdownCoordinator>();
+            shutdown.RegisterStop(CoverLoadQueue.ShutdownAsync);
+            var coverMaintenance = new CoverDiskMaintenance.BackgroundMaintenance(static () => AppSettings.MusicCoverCache,
+                error => logger.LogWarning(error, "清理封面缓存失败"));
+            shutdown.RegisterStop(coverMaintenance.StopAsync);
             shutdown.RegisterStop(UiLayoutDiagnostics.StopAsync);
             // 先停止 USB 发现/扫描，再等待导出任务排空，避免台账提交被长扫描阻塞。
             var usb = AppViewModel.UsbDeviceService;
@@ -230,7 +234,6 @@ namespace WinUIMusicPlayer.Services
             shutdown.RegisterSave(MusicDatabaseService.FlushSettingsAsync);
             shutdown.RegisterSave(statistics.FlushSessionAsync);
             shutdown.RegisterSave(() => { player.MusicEnd(); App.MainWindow.Hide(); return Task.CompletedTask; });
-            shutdown.RegisterCleanup(() => CoverLoadQueue.Shutdown(TimeSpan.FromSeconds(3)));
             var licenseInitialization = App.Services.GetRequiredService<LicenseService>().InitializeAsync();
             AppViewModel.Progress.Begin(ProgressCenter.Keys.LibraryLoading, ToolUtils.GetString("ProgressLoadingLibrary"));
             var playbackRestoration = Task.Run(
@@ -240,7 +243,7 @@ namespace WinUIMusicPlayer.Services
                 await playbackRestoration.ConfigureAwait(false);
                 cancellationToken.ThrowIfCancellationRequested();
                 // Keep disk enumeration off the UI thread and before cover restoration.
-                ToolUtils.CleanupStaleCacheFiles();
+                ToolUtils.CleanupStaleCacheFiles(cancellationToken);
             }, cancellationToken);
             shutdown.RegisterCleanup(() => libraryInitialization);
             // 输出准备与许可和播放状态恢复并行，首曲和设置仍使用恢复后的状态。

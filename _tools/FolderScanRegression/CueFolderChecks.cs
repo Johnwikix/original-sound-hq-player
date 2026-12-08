@@ -75,14 +75,40 @@ internal static class CueFolderChecks
         Check(originalAudio.AsSpan().SequenceEqual(afterBlockedWrites), "blocked metadata writes leave the entire physical image intact");
 
         await database.Connection.ExecuteAsync("UPDATE Music SET ImageHash='old' WHERE Id=?", first[0].Id);
+        var beforeDirectoryChange = await database.Connection.GetAsync<Music>(first[0].Id);
         await database.Connection.ExecuteAsync("UPDATE Music SET ImageHash='custom',CoverOverridePath='version.bin' WHERE Id=?", first[1].Id);
         await File.WriteAllTextAsync(Path.Combine(directory, "cover.jpg"), "new revision");
         Check(await database.ReconcileLocalCoversAsync(directory, default) &&
             (await database.Connection.GetAsync<Music>(first[0].Id)).ImageHash == "" &&
             (await database.Connection.GetAsync<Music>(first[1].Id)).ImageHash == "custom",
             "directory replacement invalidates inherited images while keeping a sibling's manual cover");
-        Check(!await database.UpdateCoverSourceAsync(first[0], "", "", "", "late", 0, 1),
+        long audioTicks = File.GetLastWriteTimeUtc(source).Ticks;
+        Check(!await SaveResolvedCoverAsync(database, beforeDirectoryChange, "0000000000000001", audioTicks),
             "a late old-cover read cannot overwrite the new directory revision");
+        var unresolved = await database.Connection.GetAsync<Music>(first[0].Id);
+        const string firstHash = "1122334455667788";
+        Check(await SaveResolvedCoverAsync(database, unresolved, firstHash, audioTicks) &&
+            (await database.Connection.GetAsync<Music>(unresolved.Id)) is { ImageHash: firstHash } generated &&
+            generated.CoverAudioWriteTicks == audioTicks && generated.CoverSourceStamp == unresolved.CoverSourceStamp,
+            "the first resolved image publishes from an empty hash and retains the captured directory revision");
+
+        var queued = await database.Connection.GetAsync<Music>(unresolved.Id);
+        const string newerHash = "8877665544332211";
+        await database.Connection.ExecuteAsync("UPDATE Music SET ImageHash=? WHERE Id=?", newerHash, queued.Id);
+        Check(!await SaveResolvedCoverAsync(database, queued, "0000000000000002", audioTicks) &&
+            (await database.Connection.GetAsync<Music>(queued.Id)).ImageHash == newerHash,
+            "a read captured before an image revision cannot overwrite the replacement hash");
+
+        queued = await database.Connection.GetAsync<Music>(unresolved.Id);
+        string movedPath = queued.Path + ".moved";
+        await database.Connection.ExecuteAsync("UPDATE Music SET Path=? WHERE Id=?", movedPath, queued.Id);
+        try
+        {
+            Check(!await SaveResolvedCoverAsync(database, queued, "0000000000000003", audioTicks) &&
+                (await database.Connection.GetAsync<Music>(queued.Id)) is { ImageHash: newerHash } moved && moved.Path == movedPath,
+                "a read captured before a path change cannot overwrite artwork for the moved version");
+        }
+        finally { await database.Connection.ExecuteAsync("UPDATE Music SET Path=? WHERE Id=?", queued.Path, queued.Id); }
 
         before = ToolUtils.Reads;
         Check(await database.ScanChangedFolderAsync(directory) == 0 && ToolUtils.Reads == before, "unchanged CUE does not reopen the audio source");
@@ -177,6 +203,11 @@ internal static class CueFolderChecks
         Check(afterRemoval.Count == 3 && afterRemoval.Count(track => !track.IsMissing && !track.IsCueTrack) == 1 &&
             afterRemoval.Where(track => track.IsCueTrack).All(track => track.IsMissing), "retirement creates the replacement whole in one commit and keeps child history");
     }
+
+    private static Task<bool> SaveResolvedCoverAsync(MusicDatabaseService database, Music captured, string imageHash, long audioTicks) =>
+        database.UpdateCoverSourceAsync(captured.Id, captured.Path, captured.CoverSourceStamp ?? "", captured.CoverOverridePath ?? "",
+            captured.ImageHash ?? "", captured.CoverSourceStamp ?? "", imageHash, captured.CoverAudioWriteTicks, audioTicks,
+            captured.Title ?? "", captured.Author ?? "", captured.Album ?? "");
 
     internal static async Task PendingSourceWritesCheckAsync(string fixture)
     {

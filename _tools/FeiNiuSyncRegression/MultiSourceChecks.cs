@@ -36,8 +36,9 @@ internal static class MultiSourceChecks
                 Check(original.ExecuteScalar<int>("PRAGMA user_version") == 10, "v10 backup opens independently");
             var rows = await RemoteSyncStore.ReadSourcesAsync(database);
             Check(rows.Select(row => row.SourceId).SequenceEqual([1, 2, 3, 5]), "only FeiNiu sources get rows");
-            Check(rows.Take(3).All(row => row.FavoritesEnabled && row.PlaylistsEnabled && row.PlaybackEnabled),
-                "previously unconfigured sources opt in to all capabilities");
+            Check(rows.Take(3).All(row => row.FavoritesEnabled && row.PlaylistsEnabled && row.PlaybackEnabled &&
+                row.SyncMode == RemoteSyncMode.PullOnly),
+                "previously unconfigured sources opt in to pull-only sync with all capabilities");
             Check(rows[^1].ToSettings() == new RemoteSyncSettings(5, new RemoteAccountIdentity(RemoteSourceKind.FeiNiu, "legacy", "same").AccountKey, false, true, false, 7, DataScopeId: 5, PlaybackRevision: 7),
                 "explicit existing choices, identity and revision survive migration");
 
@@ -97,6 +98,11 @@ internal static class MultiSourceChecks
 
                 await EditAsync(database, loved: true);
                 await Task.WhenAll(worker.SyncNowAsync(1), worker.SyncNowAsync(2));
+                Check(!api.A.Favorites.Contains("a") && !api.B.Favorites.Contains("b"),
+                    "pull-only sources do not auto-push an explicit local click");
+                await worker.ConfigureAsync(1, true, true, true, RemoteSyncMode.Bidirectional);
+                await worker.ConfigureAsync(2, true, true, true, RemoteSyncMode.Bidirectional);
+                await Task.WhenAll(worker.SyncNowAsync(1), worker.SyncNowAsync(2));
                 Check(api.A.Favorites.Contains("a") && api.B.Favorites.Contains("b"), "explicit local click reaches both eligible connections");
                 await worker.ConfigureAsync(2, false, false, false);
                 int writesB = api.B.FavoriteWrites;
@@ -120,8 +126,8 @@ internal static class MultiSourceChecks
                 library.PublishSourcesChanged();
                 await WaitUntilAsync(() => restarted.GetStatus(newSource.Id).LastSuccessUtc is not null);
                 var seeded = restarted.GetSettings(newSource.Id);
-                Check(seeded is { FavoritesEnabled: true, PlaylistsEnabled: true, PlaybackEnabled: true },
-                    "new connection starts enabled without user action");
+                Check(seeded is { FavoritesEnabled: true, PlaylistsEnabled: true, PlaybackEnabled: true, SyncMode: RemoteSyncMode.PullOnly },
+                    "new connection starts pull-only with switches enabled without user action");
                 Check(seeded.AccountKey == restarted.GetSettings(1).AccountKey && seeded.DataScopeId == restarted.GetSettings(1).DataScopeId,
                     "two connections to the same account share the persisted reconciliation scope");
                 await database.ExecuteAsync("INSERT INTO Music(Id,SongId,SourceId,Title) VALUES(16,1,?,'alias')", newSource.Id);
@@ -132,6 +138,7 @@ internal static class MultiSourceChecks
                     db.Insert(duplicatedRoute);
                     RemoteSyncStore.RecordPlaylistInsert(db, duplicatedRoute);
                 });
+                await restarted.ConfigureAsync(newSource.Id, true, true, true, RemoteSyncMode.Bidirectional);
                 int createCalls = api.A.CreateCalls;
                 await Task.WhenAll(restarted.SyncNowAsync(1), restarted.SyncNowAsync(newSource.Id));
                 Check(api.A.CreateCalls == createCalls + 1 &&
@@ -304,8 +311,8 @@ internal static class MultiSourceChecks
             For(source.Id).RenamePlaylistAsync(source, account, guid, name, token, proof);
         public Task SetPlaylistTrackAsync(WebDavSource source, string account, string playlist, RemotePlaylistTrackMutation mutation, CancellationToken token) =>
             For(source.Id).SetPlaylistTrackAsync(source, account, playlist, mutation, token);
-        public Task DeletePlaylistAsync(WebDavSource source, string account, string guid, CancellationToken token, bool proof = false) =>
-            For(source.Id).DeletePlaylistAsync(source, account, guid, token, proof);
+        public Task DeletePlaylistAsync(WebDavSource source, string account, string guid, string expectedFingerprint, CancellationToken token, bool proof = false) =>
+            For(source.Id).DeletePlaylistAsync(source, account, guid, expectedFingerprint, token, proof);
         public Task<IReadOnlyList<RemotePlayHistoryEntry>> GetPlayHistoryAsync(WebDavSource source, CancellationToken token, string? account = null) =>
             For(source.Id).GetPlayHistoryAsync(source, token, account);
         public Task ReportPlaybackAsync(WebDavSource source, string account, RemotePlaybackReport report, CancellationToken token) =>

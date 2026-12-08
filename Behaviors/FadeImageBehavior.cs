@@ -1,17 +1,13 @@
+using AnimatedWin2dControls.Impressionist;
 ﻿using Microsoft.Extensions.Logging;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Media;
-using Microsoft.UI.Xaml.Media.Imaging;
 using Microsoft.Xaml.Interactivity;
 using System;
-using System.Buffers;
-using System.Buffers.Binary;
 using System.IO;
-using System.Runtime.InteropServices.WindowsRuntime;
 using System.Threading;
 using System.Threading.Tasks;
-using Windows.Graphics.Imaging;
 using WinUIMusicPlayer.Helper;
 using WinUIMusicPlayer.Utils;
 
@@ -21,6 +17,7 @@ namespace WinUIMusicPlayer.Behaviors
     {
         private static readonly ILogger<FadeImageBehavior> _logger = WinUIMusicPlayer.App.GetLogger<FadeImageBehavior>();
 
+        private const int PreviewEdge = 150;
         private FadingCoverPresenter? _presenter;
         private CancellationTokenSource? _cts;
         private readonly CoverLoadState _loadState = new();
@@ -112,19 +109,21 @@ namespace WinUIMusicPlayer.Behaviors
                 {
                     if (hash is { Length: > 0 })
                     {
-                        string thumbPath = CoverLoadQueue.GetThumbCachePath(hash, CoverLoadQueue.CoverSize);
-                        if (File.Exists(thumbPath))
-                        {
-                            source = await LoadThumbFromCacheAsync(thumbPath, token);
-                        }
+                        var dispatcher = image.DispatcherQueue;
+                        string thumbPath = CoverLoadQueue.GetThumbCachePath(hash, PreviewEdge);
+                        var thumb = await CoverThumbnail.TryReadAsync(thumbPath, PreviewEdge, token);
+                        if (thumb is not null)
+                            source = await ImageHelper.CreateImageSourceAsync(thumb, dispatcher, token);
 
                         if (source is null)
                         {
                             string rawPath = ToolUtils.FindRawCachePath(hash);
-                            if (File.Exists(rawPath))
+                            if (rawPath.Length > 0)
                             {
-                                byte[] rawBytes = await File.ReadAllBytesAsync(rawPath, token);
-                                source = await ImageHelper.DecodeToBitmapAsync(rawBytes, 150, token);
+                                string path = File.Exists(rawPath) ? rawPath : ToolUtils.GetDisplayCoverCachePath(rawPath);
+                                if (File.Exists(path))
+                                    source = await ImageHelper.DecodeFileToBitmapAsync(path, token, PreviewEdge,
+                                        dispatcher: dispatcher);
                             }
                         }
                     }
@@ -136,7 +135,8 @@ namespace WinUIMusicPlayer.Behaviors
                 bool usesDefault = source is null;
                 token.ThrowIfCancellationRequested();
                 if (usesDefault && UseDefaultCover)
-                    source = await LoadDefaultCoverAsync(isDark, token);
+                    source = await ImageHelper.DecodeApplicationAssetAsync(
+                        isDark ? "default_cover_black.png" : "default_cover_white.png", token, image.DispatcherQueue, PreviewEdge);
                 if (token.IsCancellationRequested || !_loadState.IsCurrent(version) ||
                     !Enable || !ReferenceEquals(AssociatedObject, image) || !image.IsLoaded) return;
 
@@ -147,77 +147,12 @@ namespace WinUIMusicPlayer.Behaviors
                 ImageVisibility = source is null ? Visibility.Visible : Visibility.Collapsed;
                 if (source is null) _loadState.Reset();
                 else _loadState.Commit(version, hash, usesDefault, isDark);
-                source = null;
             }
             catch (OperationCanceledException) when (token.IsCancellationRequested) { }
             catch (Exception ex) { _logger.LogError(ex, "封面切换失败"); }
             finally
             {
                 if (ReferenceEquals(_cts, request)) _cts = null;
-                if (!ReferenceEquals(source, image.Source)) (source as IDisposable)?.Dispose();
-            }
-        }
-
-        private async Task<ImageSource?> LoadDefaultCoverAsync(bool isDark, CancellationToken token)
-        {
-            string assetName = isDark ? "default_cover_black.png" : "default_cover_white.png";
-            return await ImageHelper.DecodeApplicationAssetAsync(assetName, token);
-        }
-
-        private static async Task<ImageSource?> LoadThumbFromCacheAsync(string cachePath, CancellationToken token)
-        {
-            byte[]? pixelRented = null;
-            SoftwareBitmapSource? source = null;
-            var header = ArrayPool<byte>.Shared.Rent(54);
-            try
-            {
-                int w, h, pixelBytes;
-
-                try
-                {
-                    await using (var fs = new FileStream(
-                        cachePath, FileMode.Open, FileAccess.Read, FileShare.Read,
-                        bufferSize: 4096, useAsync: true))
-                    {
-                        if (fs.Length < 58) return null;
-
-                        await fs.ReadExactlyAsync(header.AsMemory(0, 54), token);
-
-                        var h0 = header.AsSpan(0, 54);
-                        if (h0[0] != (byte)'B' || h0[1] != (byte)'M') return null;
-
-                        w = BinaryPrimitives.ReadInt32LittleEndian(h0[18..]);
-                        h = Math.Abs(BinaryPrimitives.ReadInt32LittleEndian(h0[22..]));
-                        if (w <= 0 || h <= 0 || w > 4096 || h > 4096) return null;
-
-                        pixelBytes = w * h * 4;
-                        if (fs.Length < 54 + pixelBytes) return null;
-
-                        pixelRented = ArrayPool<byte>.Shared.Rent(pixelBytes);
-                        await fs.ReadExactlyAsync(pixelRented.AsMemory(0, pixelBytes), token);
-                    }
-                }
-                finally
-                {
-                    ArrayPool<byte>.Shared.Return(header, clearArray: false);
-                }
-
-                using var softwareBitmap = new SoftwareBitmap(
-                    BitmapPixelFormat.Bgra8, w, h, BitmapAlphaMode.Premultiplied);
-                softwareBitmap.CopyFromBuffer(pixelRented.AsBuffer(0, pixelBytes));
-                source = new SoftwareBitmapSource();
-                await source.SetBitmapAsync(softwareBitmap);
-                var result = source;
-                source = null;
-                return result;
-            }
-            catch (OperationCanceledException) { throw; }
-            catch { return null; }
-            finally
-            {
-                source?.Dispose();
-                if (pixelRented is not null)
-                    ArrayPool<byte>.Shared.Return(pixelRented, clearArray: false);
             }
         }
 

@@ -1,3 +1,19 @@
+## 2026-12-08 修复封面加载、媒体同步和标签页切换
+
+- `CoverLoadQueue`、`AlbumCoverBehavior`、`MusicCoverControl` 按当前封面版本和可见范围加载，给前台留出队列容量，独立取消等待并在退出时异步收尾。缩略图按屏幕像素解码，小图在内存中按字节限额复用，控件各自拥有位图。
+- `VisibleCoverLoader` 按窗口边界加载固定页头封面，并在控件进入滚动容器后按滚动视口判定可见性。
+- `ToolUtils`、`ImageHelper`、`CoverPresentationService` 校验封面文件、版本和尺寸，隔离新旧缩略图缓存。
+- `CoverDiskMaintenance` 后台合并整理请求。本地缓存按 512 MiB、远程缓存按 256 MiB 整理，远程优先淘汰可重建的展示副本。曲库中的覆盖原件保留。
+- `LibraryDatabaseMigration` 升级曲库至 v22。歌单双端删除沿用审批时的同步模式，仅自动拉取模式须在原来源手动推送。发送删除请求前重新核对本地和远端快照，删除冲突按原来源显示。同步服务逐项确认未验证歌单的添加，设置页反馈完成、无变更、部分完成、失败或取消。
+- `RemotePlaybackStore` 在领取待发送的播放事件时按事务内的时间判断有效性，避免 SQLite 等待期间新写入的有效事件被误判为不可发送。
+- `MusicBrowsePage` 合并同一调度轮内的标签选择，只预热最终标签。`SettingsPage` 等已缓存页面加载后恢复标签高亮。`UiLayoutDiagnostics` 记录标签和布局状态，提供可选的 UI 卡顿诊断。
+
+## 2026-12-08 媒体服务同步默认改为仅自动拉取
+
+- `RemoteSyncService`、`RemoteSyncStore` 默认同步模式改为「仅自动拉取（`PullOnly`）」：自动与「立即拉取」只从服务器拉取收藏、歌单和解决 `UseRemote` 冲突，不自动推送本地改动；`PushNowAsync` 显式推送本地收藏、已配对歌单改动及待发布歌单。升级至曲库 v21 后，新增连接及存量连接默认均为「仅自动拉取」，保留原有功能开关与修订号，用户可在设置页切换回双向同步或手动推送。
+- `RemoteSyncSettingsControl`、`RemoteSyncViewModel` 与七语资源新增「同步模式」（仅自动拉取 / 双向同步）和带确认弹窗的「手动推送（推送到服务器）」，仅自动拉取模式下队列发布与删单提示等待手动推送。
+- `LibraryDatabaseMigration` 升级曲库版本至 v21，为 `RemoteSyncSource` 幂等补齐 `SyncMode` 列，并为 `RemoteSyncPlaylistBinding` 补齐 `DeleteSnapshot` 列；待删歌单改用单歌单快照校验，避免无关拉取阻断手动推送删除。
+
 ## 2026-12-08 统一输出设备枚举节流
 
 - `IpcService` 统一处理播放菜单、设置、任务栏、DSP 设备校正和启动恢复的输出设备查询。每种设备类型合并在途请求，枚举结束后 10 秒内复用结果；失败也按同一间隔重试。

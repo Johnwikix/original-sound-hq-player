@@ -16,6 +16,7 @@ namespace WinUIMusicPlayer.Model
     public enum RemoteSourceKind { WebDav, Jellyfin, Navidrome, FeiNiu }
     public enum PlaylistCreationOrigin { Local, FeiNiu, Jellyfin, Navidrome, M3u8 }
     public sealed record WebDavSource(int Id, string Name, bool Enabled = true, RemoteSourceKind Kind = RemoteSourceKind.FeiNiu);
+    public sealed class Music;
 }
 
 namespace WinUIMusicPlayer.Utils
@@ -54,11 +55,18 @@ namespace WinUIMusicPlayer.Services.RemoteSources
 
 namespace WinUIMusicPlayer.Services
 {
+    public enum RemoteSyncMode { PullOnly = 0, Bidirectional = 1 }
+
     public sealed record RemoteSyncSettings(int SourceId = 0, bool FavoritesEnabled = true,
-        bool PlaylistsEnabled = true, bool PlaybackEnabled = true, string AccountKey = "")
+        bool PlaylistsEnabled = true, bool PlaybackEnabled = true, string AccountKey = "",
+        RemoteSyncMode SyncMode = RemoteSyncMode.PullOnly)
     {
         internal bool Enabled => FavoritesEnabled || PlaylistsEnabled || PlaybackEnabled;
+        internal bool AutoPushEnabled => SyncMode == RemoteSyncMode.Bidirectional;
     }
+    public enum RemoteSyncOutcome { Succeeded, NoChanges, Partial, Failed, Cancelled }
+    public readonly record struct RemoteSyncOperationResult(RemoteSyncOutcome Outcome, string? Problem = null);
+
     public sealed record RemoteSyncStatus(bool IsBusy = false, DateTime? LastSuccessUtc = null,
         int Pending = 0, int Conflicts = 0, string? Problem = null, int PlaybackPending = 0,
         int PlaybackUncertain = 0, int PlaybackUnsent = 0, int SourceId = 0);
@@ -128,6 +136,8 @@ namespace WinUIMusicPlayer.Services
         internal int Writes { get; private set; }
         internal int ChosenTracks { get; private set; }
         internal int SettingsWrites { get; private set; }
+        internal int PushCalls { get; private set; }
+        internal int LastPushSourceId { get; private set; }
 
         public event Action<RemoteSyncStatus>? Changed;
         internal void NotifyStatus(int sourceId) => Changed?.Invoke(GetStatus(sourceId));
@@ -138,11 +148,26 @@ namespace WinUIMusicPlayer.Services
             Task.FromResult<IReadOnlyList<RemoteSyncSettings>>([]);
         public Task<RemoteSameNameSyncResult> SyncSameNamePlaylistsAsync(int id, CancellationToken token) =>
             Task.FromResult(new RemoteSameNameSyncResult());
-        public Task SyncNowAsync(int id, CancellationToken token) => Task.CompletedTask;
+        internal RemoteSyncOperationResult ManualSyncResult { get; set; } = new(RemoteSyncOutcome.Succeeded);
+        public Task<RemoteSyncOperationResult> SyncNowAsync(int id, CancellationToken token) => Task.FromResult(ManualSyncResult);
+        public Task<RemoteSyncOperationResult> PushNowAsync(int id, CancellationToken token)
+        {
+            PushCalls++;
+            LastPushSourceId = id;
+            return Task.FromResult(ManualSyncResult);
+        }
         public async Task ConfigureAsync(int id, bool favorites, bool playlists, bool playback)
         {
             await Task.Yield();
-            Settings[id] = new(id, favorites, playlists, playback, AccountKey);
+            var previous = GetSettings(id);
+            Settings[id] = new(id, favorites, playlists, playback, AccountKey, previous.SyncMode);
+            SettingsWrites++;
+            NotifyStatus(id);
+        }
+        public async Task ConfigureAsync(int id, bool favorites, bool playlists, bool playback, RemoteSyncMode syncMode)
+        {
+            await Task.Yield();
+            Settings[id] = new(id, favorites, playlists, playback, AccountKey, syncMode);
             SettingsWrites++;
             NotifyStatus(id);
         }

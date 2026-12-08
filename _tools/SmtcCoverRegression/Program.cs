@@ -1,3 +1,4 @@
+using AnimatedWin2dControls.Impressionist;
 using System.Buffers.Binary;
 using System.Diagnostics;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -5,13 +6,14 @@ using Windows.Graphics.Imaging;
 using Windows.Foundation;
 using WinUIMusicPlayer.Helper;
 using WinUIMusicPlayer.Services;
+using WinUIMusicPlayer.Services.WebDav;
 
 string fixtures = Path.Combine(AppContext.BaseDirectory, "fixtures");
 Directory.CreateDirectory(fixtures);
 string large = Path.Combine(fixtures, "large_raw.bin");
 string portrait = Path.Combine(fixtures, "portrait_raw.bin");
 string small = Path.Combine(fixtures, "small_raw.bin");
-await WriteBmp(large, 3072, 3072);
+await WritePng(large, 3072, 3072);
 await WriteBmp(portrait, 800, 2400);
 await WriteBmp(small, 320, 200);
 
@@ -131,6 +133,9 @@ File.SetLastWriteTimeUtc(replacedCache, DateTime.UtcNow.AddMinutes(-1));
 await ExpectSize(await PlaybackCoverImage.GetOrCreateAsync(replaced, default), 512, 1536);
 Console.WriteLine("PASS: 损坏输入及源文件更新");
 
+await CheckBoundedCacheAsync(fixtures);
+if (args.Contains("--cache-only")) return;
+
 using var media = new SystemMediaControlsService(NullLogger<SystemMediaControlsService>.Instance);
 media.Initialize(new PlaybackCommands());
 Check(media.SystemMediaControls is not null, "真实 SMTC 初始化失败");
@@ -243,6 +248,134 @@ static async Task ExpectSize(string path, uint width, uint height)
     var decoder = await BitmapDecoder.CreateAsync(stream);
     Check(decoder.OrientedPixelWidth == width && decoder.OrientedPixelHeight == height,
         $"图片尺寸 {decoder.OrientedPixelWidth}×{decoder.OrientedPixelHeight}，期望 {width}×{height}");
+}
+
+static async Task WritePng(string path, int width, int height)
+{
+    using var file = File.Create(path);
+    using var output = file.AsRandomAccessStream();
+    var encoder = await BitmapEncoder.CreateAsync(BitmapEncoder.PngEncoderId, output);
+    var pixels = new byte[width * height * 4];
+    for (int index = 0; index < pixels.Length; index += 4)
+    {
+        pixels[index] = (byte)(index / 128);
+        pixels[index + 1] = (byte)(index / (width * 4));
+        pixels[index + 3] = 255;
+    }
+    encoder.SetPixelData(BitmapPixelFormat.Bgra8, BitmapAlphaMode.Straight, (uint)width, (uint)height, 96, 96, pixels);
+    await encoder.FlushAsync();
+}
+
+static async Task CheckBoundedCacheAsync(string fixtures)
+{
+    var (width, height) = CoverImageLimits.LimitSize(80, 25000, 150, 1536);
+    Check(width == 5 && height == 1536, "The requested width left the portrait output unbounded.");
+    Check(!CoverImageLimits.IsSourceSizeSupported(100_000, 100_000), "The decoder accepted excessive source pixels.");
+    using (var input = new MemoryStream([0, 1, 2, 3, 4]))
+    {
+        try
+        {
+            await CoverEncodedData.ReadStreamAsync(input, 2, 4, default);
+            throw new Exception("An inaccurate declared length bypassed the actual stream limit.");
+        }
+        catch (InvalidDataException) { }
+    }
+
+    string root = Path.Combine(fixtures, "clear-" + Guid.NewGuid().ToString("N"));
+    string thumbnails = Path.Combine(root, "Cache", "Thumbnails");
+    Directory.CreateDirectory(thumbnails);
+    string valid = Path.Combine(thumbnails, "fixture_777.bmp");
+    var thumb = new CoverThumbnail.Pixels(2, 2, new byte[16]);
+    await CoverThumbnail.WriteAsync(valid, thumb, static (temporary, destination) => File.Move(temporary, destination, true), default);
+    Check(await CoverThumbnail.TryReadAsync(valid, 150, default) is { Width: 2, Height: 2 },
+        "The shared BMP reader rejected a valid cache commit.");
+
+    var bmp = await File.ReadAllBytesAsync(valid);
+    foreach (int offset in new[] { 2, 10, 14, 22, 26, 28, 30, 34 })
+    {
+        byte[] malformed = (byte[])bmp.Clone();
+        malformed[offset] ^= 0x10;
+        if (offset == 22) BinaryPrimitives.WriteInt32LittleEndian(malformed.AsSpan(22), int.MinValue);
+        string path = Path.Combine(thumbnails, $"malformed_{offset}.bmp");
+        await File.WriteAllBytesAsync(path, malformed);
+        Check(await CoverThumbnail.TryReadAsync(path, 150, default) is null && File.Exists(path),
+            $"Invalid BMP field at {offset} was accepted or the reader removed the file.");
+        File.Delete(path);
+    }
+
+    string raw = Path.Combine(root, "Cache", "fixture_raw.bin");
+    int stale = PlaybackCoverCache.Generation;
+    using (PlaybackCoverCache.BeginClear())
+    {
+        await PlaybackCoverCache.StoreAsync(raw, bmp, default, stale);
+        Check(!File.Exists(raw), "An in-flight writer restored the cache while it was clearing.");
+    }
+    await PlaybackCoverCache.StoreAsync(raw, bmp, default, stale);
+    Check(!File.Exists(raw), "An old generation published after clear.");
+    await PlaybackCoverCache.StoreAsync(raw, bmp, default);
+    await PlaybackCoverCache.StoreAsync(raw, new byte[bmp.Length], default);
+    Check((await File.ReadAllBytesAsync(raw)).All(static value => value == 0),
+        "A same-length replacement left the previous image cached.");
+
+    string protectedDirectory = Path.Combine(root, "VersionCovers");
+    Directory.CreateDirectory(protectedDirectory);
+    string version = Path.Combine(protectedDirectory, "1-original.bin");
+    await File.WriteAllBytesAsync(version, bmp);
+    CoverDiskMaintenance.Trim(root, retainedBytes: 1024);
+    Check(File.Exists(valid), "Automatic maintenance removed a usable user-selected thumbnail size.");
+    CoverDiskMaintenance.Trim(root, retainedBytes: 0);
+    Check(!File.Exists(valid) && !File.Exists(raw) && File.Exists(version), "Budget cleanup touched a persistent original or missed cache entries.");
+
+    string remote = WebDavCachePaths.Covers(root);
+    Directory.CreateDirectory(remote);
+    string oldRemote = WebDavCachePaths.Cover(root, "old-remote");
+    string oldDisplay = PlaybackCoverImage.GetCachePath(oldRemote);
+    string recentRemote = WebDavCachePaths.Cover(root, "recent-remote");
+    string matched = WebDavCachePaths.MatchedCover(root, "jf-matched");
+    string marker = Path.Combine(remote, "fixture_user.txt");
+    const long MiB = 1024L * 1024;
+    WriteSizedFile(raw, 512 * MiB);
+    WriteSizedFile(oldRemote, 256 * MiB - bmp.Length);
+    WriteSizedFile(oldDisplay, bmp.Length);
+    File.SetLastWriteTimeUtc(oldRemote, DateTime.UtcNow.AddDays(-2));
+    File.SetLastWriteTimeUtc(oldDisplay, DateTime.UtcNow.AddDays(-1));
+    File.WriteAllText(marker, "leave this file alone");
+    string recentRaw = Path.Combine(root, "Cache", "recent_raw.bin");
+    using var oldReader = new FileStream(raw, FileMode.Open, FileAccess.Read, FileShare.Read | FileShare.Delete);
+    var maintenance = new CoverDiskMaintenance.BackgroundMaintenance(() => root,
+        error => throw new InvalidOperationException("Automatic cover maintenance failed.", error));
+    try
+    {
+        await PlaybackCoverCache.StoreAsync(recentRaw, bmp, default);
+        await PlaybackCoverCache.StoreAsync(recentRemote, bmp, default);
+        await WaitForEviction(raw);
+        await WaitForEviction(oldDisplay);
+        Check(File.Exists(oldRemote), "Derived remote art did not yield to the offline original under pressure.");
+        Check(oldReader.ReadByte() == 0, "Budget eviction invalidated an in-flight reader.");
+        await PlaybackCoverCache.StoreAsync(matched, bmp, default);
+        await WaitForEviction(oldRemote);
+        Check(File.Exists(recentRaw) && File.Exists(recentRemote) && File.Exists(matched) &&
+            File.Exists(marker) && File.Exists(version), "Background eviction removed a current or user-owned file.");
+    }
+    finally
+    {
+        await maintenance.StopAsync();
+    }
+    Console.WriteLine("PASS: encoded sizes, source dimensions, BMP format, stale cache writes, budget and original preservation");
+    Console.WriteLine("PASS: production cache publication enforces local and remote budgets and preserves old open readers");
+}
+
+static void WriteSizedFile(string path, long length)
+{
+    using var file = File.Create(path);
+    file.SetLength(length);
+}
+
+static async Task WaitForEviction(string path)
+{
+    for (int i = 0; i < 100 && File.Exists(path); ++i)
+        await Task.Delay(50);
+    Check(!File.Exists(path), $"Automatic cache maintenance did not evict {Path.GetFileName(path)}.");
 }
 
 static async Task WriteBmp(string path, int width, int height)

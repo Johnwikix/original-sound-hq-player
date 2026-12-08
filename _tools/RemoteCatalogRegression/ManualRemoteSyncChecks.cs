@@ -91,9 +91,10 @@ internal static class ManualRemoteSyncChecks
             }
         }
         finally { await background.StopAsync(); }
-        Check(listener.Favorites.SetEquals([LocalFavorite]) && peer.Favorites.SetEquals([PeerFavorite]) &&
+        Check(!listener.Favorites.Contains(LocalFavorite) && listener.Writes == 0 &&
+            peer.Favorites.SetEquals([PeerFavorite]) &&
             await db.ExecuteScalarAsync<bool>("SELECT IsFavorite FROM Song WHERE Id=?", fromPeer.SongId),
-            "initial sync pushes historical local favorites and imports the other account's favorite without replicating it");
+            "initial pull-only sync imports the other account's favorite without pushing local favorites");
         Check(listener.Created.Count == 0 && listener.Playlists[SameId].Tracks.SequenceEqual([RemoteMember]) && peer.Writes == 0,
             "background sync leaves historical local playlists and existing same-name cloud playlists alone");
 
@@ -101,16 +102,25 @@ internal static class ManualRemoteSyncChecks
         try
         {
             var result = await engine.SyncSameNamePlaylistsAsync(listener.SourceId, token);
-            Check(result is { Paired: 1, NeedsChoice: 1, Skipped: 1 } && listener.Created.Count == 0 &&
-                listener.Playlists[SameId].Tracks.SequenceEqual([RemoteMember, LocalFavorite]) &&
-                listener.Playlists[ReadOnlyId].Tracks.Count == 0 && await LocalMemberCountAsync(db, sameName.Id) == 3,
-                "one same-name click merges both sides and preserves ambiguous, read-only and unrelated playlists");
+            Check(result is { Paired: 1, NeedsChoice: 1, Skipped: 1 } && listener.Writes == 0 &&
+                listener.Created.Count == 0 && listener.Playlists[SameId].Tracks.SequenceEqual([RemoteMember]) &&
+                await LocalMemberCountAsync(db, sameName.Id) == 3,
+                "pull-only same-name click pairs and pulls remote tracks without writing to the server");
 
             await SyncNowAsync();
+            Check(listener.Writes == 0 && listener.Created.Count == 0 && listener.Favorites.Count == 0,
+                "pull-only immediate sync performs no writes to the server");
+
+            await engine.PushNowAsync(listener.SourceId, token);
+            await SyncNowAsync();
             Check(listener.Created.Count == 2 && listener.Created.Contains(LocalOnly) && listener.Created.Contains(EmptyName) &&
+                listener.Playlists[SameId].Tracks.SequenceEqual([RemoteMember, LocalFavorite]) &&
+                listener.Playlists[ReadOnlyId].Tracks.Count == 0 &&
                 listener.TracksNamed(LocalOnly).SequenceEqual([LocalFavorite]) && listener.TracksNamed(EmptyName).Count == 0 &&
                 await LocalMemberCountAsync(db, historical.Id) == 2 && listener.Favorites.SetEquals([LocalFavorite]) && peer.Writes == 0,
-                "one immediate sync publishes the old playlist with its matching member and leaves unrelated accounts alone");
+                "one manual push publishes favorites, same-name local additions and old playlists while leaving unrelated accounts alone");
+
+            await engine.ConfigureAsync(listener.SourceId, true, true, false, RemoteSyncMode.Bidirectional, token);
 
             int retained = listener.Writes;
             await SyncNowAsync();
@@ -156,7 +166,19 @@ internal static class ManualRemoteSyncChecks
                 "one immediate action writes every eligible favorite and playlist member past the periodic pass limits");
 
             if (kind == RemoteSourceKind.FeiNiu)
+            {
                 await VerifyFeiNiuMirrorsAsync(engine, listener, db, favorite, token);
+                await engine.ConfigureAsync(listener.SourceId, false, true, false, RemoteSyncMode.PullOnly, token);
+                string verificationGuid = Id(900);
+                const string verificationName = "Approve adding missing tracks";
+                var verification = await AddPlaylistAsync(verificationName, [favorite, fromPeer, remoteMember]);
+                listener.AddPlaylist(verificationGuid, verificationName, []);
+                listener.UnverifiedPlaylists.Add(verificationGuid);
+                await engine.BindPlaylistAsync(listener.SourceId, verification.Id, verificationGuid, null, token);
+                await engine.PushNowAsync(listener.SourceId, token);
+                Check(listener.Playlists[verificationGuid].Tracks.ToHashSet().SetEquals([LocalFavorite, PeerVersion, RemoteMember]),
+                    "one PullOnly push adds and verifies all three eligible members of an unverified playlist");
+            }
             await VerifyPullAsync(engine, listener, peer, db, sameName.Id, token);
 
             retained = listener.Writes;

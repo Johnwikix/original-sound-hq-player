@@ -113,8 +113,11 @@ internal static class RemotePlaybackStore
         return added != 0;
     }
 
+    internal static Task<RemotePlaybackEvent?> ClaimAsync(SQLiteAsyncConnection db, RemoteSyncSettings settings,
+        string runId, long now, CancellationToken token) => ClaimAsync(db, settings, runId, token, fixedTime: now);
+
     internal static async Task<RemotePlaybackEvent?> ClaimAsync(SQLiteAsyncConnection db, RemoteSyncSettings settings,
-        string runId, long now, CancellationToken token)
+        string runId, CancellationToken token, long? fixedTime = null)
     {
         token.ThrowIfCancellationRequested();
         RemotePlaybackEvent? sending = null;
@@ -122,6 +125,8 @@ internal static class RemotePlaybackStore
         {
             token.ThrowIfCancellationRequested();
             if (!IsCurrent(connection, settings)) return;
+            // An enqueue can commit while this claim is waiting for the database lock.
+            long now = fixedTime ?? DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
             connection.Execute("""
                 UPDATE RemoteSyncPlaybackOutbox SET Delivery=?
                 WHERE SourceId=? AND AccountKey=? AND Delivery=? AND RunId<>?

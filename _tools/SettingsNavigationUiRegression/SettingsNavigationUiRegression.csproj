@@ -1,5 +1,6 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
+    <ApplicationManifest>../../app.manifest</ApplicationManifest>
     <OutputType>WinExe</OutputType>
     <TargetFramework>net11.0-windows10.0.26100.0</TargetFramework>
     <TargetPlatformMinVersion>10.0.19041.0</TargetPlatformMinVersion>
@@ -14,6 +15,7 @@
     <DefineConstants>$(DefineConstants);DISABLE_XAML_GENERATED_MAIN</DefineConstants>
   </PropertyGroup>
   <ItemGroup>
+    <Compile Include="../../Services/UiLayoutDiagnostics.cs" />
     <Page Include="../../View/SettingsPage.xaml" Link="View/SettingsPage.xaml" />
     <Compile Include="../../View/SettingsPage.xaml.cs" />
     <PackageReference Include="Microsoft.WindowsAppSDK" Version="2.7.0" />

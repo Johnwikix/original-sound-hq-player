@@ -27,6 +27,7 @@ public sealed partial class MainPage : Page
     private FixtureShellViewModel? _viewModel;
     public FixtureShellViewModel ViewModel => _viewModel ??= new(App.Services.GetRequiredService<AppViewModel>());
     public Frame ShellFrame => MainFrame;
+    public NavigationView ShellNavigation => NavigationViewControl;
     public MusicBrowsePage? CurrentLibraryPage => MainFrame.Content as MusicBrowsePage;
     public ContentDialog EqualizerDialog { get; } = new();
     public bool HasMusicDetails => _detailsPresenter.IsOpen;

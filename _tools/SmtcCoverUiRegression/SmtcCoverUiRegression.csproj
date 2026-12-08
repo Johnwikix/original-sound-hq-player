@@ -43,7 +43,7 @@
     <Page Include="../../Controls/ShadowImage.xaml" Link="Controls/ShadowImage.xaml" />
     <Content Include="../../Assets/default_cover_*.png" Link="Assets/%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
-  <ItemGroup><Compile Include="../../Utils/LocalCoverSource.cs" /></ItemGroup>
+  <ItemGroup><Compile Include="../../Utils/LocalCoverSource.cs;../../Utils/CoverRequest.cs;../../Helper/CoverEncodedData.cs" /></ItemGroup>
   <Target Name="PublishFixtureXaml" AfterTargets="Publish">
     <ItemGroup>
       <FixtureXaml Include="$(OutputPath)**/*.xbf" />

@@ -2,25 +2,29 @@ using System.Collections.ObjectModel;
 using SQLite;
 using WinUIMusicPlayer.Model;
 using WinUIMusicPlayer.Services.WebDav;
+using WinUIMusicPlayer.Utils;
+using CommunityToolkit.Mvvm.ComponentModel;
 
 // Only the shell/library publication boundary, playback commands and raw artwork I/O are substituted.
 // The page, statistics queries, observable rows, view model, behavior, WIC decode and WinRT source are production code.
 namespace WinUIMusicPlayer.Model
 {
-    public sealed class Music
+    public sealed class Music : ObservableObject
     {
         [PrimaryKey] public int Id { get; set; }
         public int SongId { get; set; }
         public string Title { get; set; } = "Song";
         public string Author { get; set; } = "Artist";
         public string Album { get; set; } = "Album";
-        public string Path { get; set; } = "";
+        public string Path { get; set => SetProperty(ref field, value); } = "";
         public long CoverAudioWriteTicks { get; set; }
-        public string CoverSourceStamp { get; set; } = "";
-        public string CoverOverridePath { get; set; } = "";
+        public string CoverSourceStamp { get; set => SetProperty(ref field, value); } = "";
+        public string CoverOverridePath { get; set => SetProperty(ref field, value); } = "";
+        public string Extension { get; set; } = "";
         public string LocalTrackKey => Path;
-        public string ImageHash { get; set; } = "";
-        public bool IsRemote { get; set; }
+        public string ImageHash { get; set => SetProperty(ref field, value); } = "";
+        public int SourceId { get; set; }
+        [Ignore] public bool IsRemote { get => SourceId != 0; set => SourceId = value ? 1 : 0; }
         public int PlayCount { get; set; }
         public TimeSpan Duration { get; set; } = TimeSpan.FromMinutes(3);
     }
@@ -69,7 +73,7 @@ namespace WinUIMusicPlayer.Services
     {
         public readonly System.Collections.Concurrent.ConcurrentDictionary<int, (byte[] Bytes, bool CanMatch)> Covers = new();
 
-        public async Task<(byte[] Bytes, bool CanMatch)> ReadCoverResultAsync(Music music, CancellationToken token)
+        internal async Task<(byte[] Bytes, bool CanMatch)> ReadCoverResultAsync(CoverRequest music, CancellationToken token)
         {
             token.ThrowIfCancellationRequested();
             if (!Covers.TryGetValue(music.Id, out var result)) return ([], false);
@@ -79,14 +83,15 @@ namespace WinUIMusicPlayer.Services
                 : result;
         }
 
-        public Task CacheMatchedCoverAsync(Music music, string imageHash, byte[] picture, CancellationToken token)
+        internal async Task<bool> CacheMatchedCoverAsync(CoverRequest music, byte[] picture, CancellationToken token, int generation)
         {
+            if (!music.IsCurrent()) return false;
             string path = MatchedPath(music);
-            Directory.CreateDirectory(Path.GetDirectoryName(path)!);
-            return File.WriteAllBytesAsync(path, picture, token);
+            await WinUIMusicPlayer.Helper.PlaybackCoverCache.StoreAsync(path, picture, token, generation);
+            return music.IsCurrent();
         }
 
-        private static string MatchedPath(Music music)
+        private static string MatchedPath(CoverRequest music)
             => WebDavCachePaths.MatchedCover(Utils.AppSettings.MusicCoverCache, music.ImageHash.Length > 0 ? music.ImageHash : $"legacy-{music.Id}");
     }
 }
@@ -97,10 +102,10 @@ namespace WinUIMusicPlayer.WebService
         public int MatchCount;
         public Func<Music, CancellationToken, Task<byte[]?>> MatchAsync { get; set; } = (_, _) => Task.FromResult<byte[]?>(null);
 
-        public Task<byte[]?> GetMixedCoverImageAsync(Music music, CancellationToken token)
+        public Task<byte[]?> GetMixedCoverImageAsync(string title, string author, string album, CancellationToken token)
         {
             Interlocked.Increment(ref MatchCount);
-            return MatchAsync(music, token);
+            return MatchAsync(new Music { Title = title, Author = author, Album = album }, token);
         }
     }
 }
@@ -119,17 +124,26 @@ namespace WinUIMusicPlayer.Utils
     {
         public static string GetString(string key) => new Microsoft.Windows.ApplicationModel.Resources.ResourceLoader().GetString(key);
         internal static string FindRawCachePath(string hash) => WebDavCachePaths.FindCover(AppSettings.MusicCoverCache, hash);
+        internal static string GetDisplayCoverCachePath(string rawPath) =>
+            Path.Combine(Path.GetDirectoryName(rawPath)!, Path.GetFileNameWithoutExtension(rawPath) + "_display1536_v1.png");
         public static int Reads;
         public static TaskCompletionSource? ReadGate;
         public static Action<Music>? ReadStarted;
-        public static async Task<byte[]> GetRawImage(Music music, bool manual, CancellationToken token)
+        internal static Func<CoverRequest, CancellationToken, Task<CoverData?>>? TestRead;
+        internal static async Task<CoverData?> ReadCoverAsync(CoverRequest request, CancellationToken token)
         {
-            if (music.IsRemote && music.Path.StartsWith("remote://", StringComparison.Ordinal))
-                return await GetRemoteRawImageAsync(music, manual, token);
-            Interlocked.Increment(ref Reads);
-            ReadStarted?.Invoke(music);
-            if (ReadGate is { } gate) await gate.Task.WaitAsync(token);
-            return await File.ReadAllBytesAsync(music.Path, token);
+            byte[] bytes;
+            if (TestRead is { } reader) return await reader(request, token);
+            if (request.IsRemote && request.Path.StartsWith("remote://", StringComparison.Ordinal))
+                bytes = await GetRemoteRawImageAsync(request, false, token);
+            else
+            {
+                Interlocked.Increment(ref Reads);
+                ReadStarted?.Invoke(request.Music);
+                if (ReadGate is { } gate) await gate.Task.WaitAsync(token);
+                bytes = await File.ReadAllBytesAsync(request.Path, token);
+            }
+            return request.IsCurrent() ? new CoverData(bytes, request) : null;
         }
     }
 }

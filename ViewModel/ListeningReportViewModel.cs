@@ -6,12 +6,12 @@ using CommunityToolkit.Mvvm.Input;
 using Microsoft.Extensions.Logging;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Media;
-using Microsoft.UI.Xaml.Media.Imaging;
 using System;
 using System.Globalization;
 using System.Threading;
 using System.Threading.Tasks;
 using Windows.Graphics.Imaging;
+using WinUIMusicPlayer.Helper;
 using WinUIMusicPlayer.Model.Stats;
 using WinUIMusicPlayer.Services;
 using static WinUIMusicPlayer.Utils.ToolUtils;
@@ -166,8 +166,7 @@ public sealed partial class ListeningReportViewModel : ObservableObject
         get => _cover;
         private set
         {
-            var previous = _cover;
-            if (SetProperty(ref _cover, value)) (previous as IDisposable)?.Dispose();
+            SetProperty(ref _cover, value);
         }
     }
 
@@ -176,8 +175,7 @@ public sealed partial class ListeningReportViewModel : ObservableObject
         get => _background;
         private set
         {
-            var previous = _background;
-            if (SetProperty(ref _background, value)) (previous as IDisposable)?.Dispose();
+            SetProperty(ref _background, value);
         }
     }
 
@@ -440,16 +438,11 @@ public sealed partial class ListeningReportViewModel : ObservableObject
 
     private async Task LoadPreviewCoverAsync(PreviewSession session)
     {
-        SoftwareBitmapSource? source = null;
         try
         {
             session.Cover = await ListeningReportImages.DecodeCoverAsync(session.CoverHash, session.Lifetime.Token);
-            if (session.Cover is not { } cover || session.Lifetime.IsCancellationRequested) return;
-            source = new();
-            await source.SetBitmapAsync(cover).AsTask();
-            if (session.Lifetime.IsCancellationRequested) return;
-            PreviewCover = source;
-            source = null;
+            if (session.Cover is { } cover && !session.Lifetime.IsCancellationRequested)
+                PreviewCover = ImageHelper.CopyToImageSource(cover);
         }
         catch (OperationCanceledException) when (session.Lifetime.IsCancellationRequested) { }
         catch (Exception ex) when (ex is not OutOfMemoryException)
@@ -460,14 +453,13 @@ public sealed partial class ListeningReportViewModel : ObservableObject
         }
         finally
         {
-            (source as IDisposable)?.Dispose();
             session.CoverLoaded = true;
         }
     }
 
     private async Task RenderBackgroundAsync(PreviewSession session, int revision, BackgroundShaderMode mode, CancellationToken token)
     {
-        SoftwareBitmapSource? source = null;
+        ImageSource? source = null;
         SoftwareBitmap? bitmap = null;
         try
         {
@@ -475,14 +467,12 @@ public sealed partial class ListeningReportViewModel : ObservableObject
             {
                 bitmap = await Task.Run(() => BackgroundShaderRenderer.RenderCoverStillAsync(cover, mode, session.Palette, token), token);
                 token.ThrowIfCancellationRequested();
-                source = new();
-                await source.SetBitmapAsync(bitmap).AsTask();
+                source = ImageHelper.CopyToImageSource(bitmap);
             }
         }
         catch (OperationCanceledException) when (token.IsCancellationRequested) { }
         catch (Exception ex) when (ex is not OutOfMemoryException)
         {
-            (source as IDisposable)?.Dispose();
             source = null;
             bitmap?.Dispose();
             bitmap = null;
@@ -496,9 +486,7 @@ public sealed partial class ListeningReportViewModel : ObservableObject
                 session.Background = bitmap;
                 bitmap = null;
                 PreviewBackground = source;
-                source = null;
             }
-            (source as IDisposable)?.Dispose();
             bitmap?.Dispose();
         }
     }

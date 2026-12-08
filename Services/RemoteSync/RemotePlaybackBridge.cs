@@ -236,8 +236,7 @@ internal sealed class RemotePlaybackBridge(AppState state, PlaybackCoordinator c
         var db = database.GetDbConnection();
         while (!token.IsCancellationRequested && sync.IsPlaybackRouteCurrent(settings))
         {
-            var next = await RemotePlaybackStore.ClaimAsync(db, settings, _runId,
-                DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(), token).ConfigureAwait(false);
+            var next = await RemotePlaybackStore.ClaimAsync(db, settings, _runId, token).ConfigureAwait(false);
             if (next is null) return;
             RemotePlaybackDelivery result = RemotePlaybackDelivery.Unsent;
             try

@@ -6,6 +6,7 @@ using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Markup;
 using Microsoft.UI.Xaml.Media;
 using Microsoft.UI.Xaml.Media.Animation;
+using WinUIMusicPlayer.Services;
 using WinUIMusicPlayer.View;
 using WinUIMusicPlayer.View.SubView.Settings;
 using WinUIMusicPlayer.ViewModel;
@@ -55,7 +56,17 @@ internal sealed partial class RegressionApp : Application, IXamlMetadataProvider
             using var provider = new ServiceCollection().AddSingleton<SettingsViewModel>().BuildServiceProvider();
             WinUIMusicPlayer.App.Services = provider;
             var frame = new Frame { CacheSize = 4 };
-            window = new Window { Content = frame };
+            var navigation = new NavigationView { PaneDisplayMode = NavigationViewPaneDisplayMode.LeftCompact,
+                CompactPaneLength = 48, IsPaneOpen = false, Content = frame };
+            navigation.MenuItems.Add(new NavigationViewItem { Content = "Settings" });
+            window = new Window { Content = navigation };
+            UiLayoutDiagnostics.Initialize(AppContext.BaseDirectory, () => navigation, _ => { });
+            UiLayoutDiagnostics.TrackShell(navigation);
+            UnhandledException += (_, failure) =>
+            {
+                UiLayoutDiagnostics.Capture(failure.Exception);
+                File.WriteAllText(Path.Combine(AppContext.BaseDirectory, "unhandled.txt"), failure.Exception.ToString());
+            };
             window.AppWindow.Resize(new Windows.Graphics.SizeInt32(1280, 900));
             window.AppWindow.Move(new Windows.Graphics.PointInt32(-30000, -30000));
             window.AppWindow.Show(false);
@@ -73,6 +84,21 @@ internal sealed partial class RegressionApp : Application, IXamlMetadataProvider
             var page = (SettingsPage)frame.Content;
             var selector = (SelectorBar)page.FindName("SectionSelector");
             CheckSelection(selector, 0, "First entry selects and highlights General");
+            if (Environment.GetEnvironmentVariable("SELECTOR_REGRESSION_STALL") == "1")
+            {
+                UiLayoutDiagnostics.RecordTab(page, "InjectedFixtureStall", "General", "About");
+                Thread.Sleep(TimeSpan.FromSeconds(10));
+                File.WriteAllText(Path.Combine(AppContext.BaseDirectory, "result.txt"), "Finished simulated UI stall.");
+                return;
+            }
+            var presenter = FindAncestor<CommunityToolkit.WinUI.Controls.SwitchPresenter>(general);
+            var beforeSelectorReset = presenter.Content;
+            // The cache re-entry workaround reselects through a transient null item to refresh the highlight.
+            var rememberedItem = selector.SelectedItem;
+            selector.SelectedItem = null;
+            Check(Equals(presenter.Value, "General") && ReferenceEquals(beforeSelectorReset, presenter.Content),
+                "SelectorBar highlight reset keeps the committed section attached");
+            selector.SelectedItem = rememberedItem;
             int sectionCount = selector.Items.Count;
             int aboutIndex = selector.Items.IndexOf(selector.Items.Single(item => item.Tag is "About"));
             var syncItem = selector.Items.Single(item => item.Tag is "Sync");
@@ -131,8 +157,17 @@ internal sealed partial class RegressionApp : Application, IXamlMetadataProvider
             Check(currentSelector.Items[4].Focus(FocusState.Keyboard), "Lyrics can receive keyboard focus before navigating away");
             frame.Navigate(typeof(Page));
             await Settle(frame);
+            bool resetDuringLoad = false;
+            void ResetHighlightOnLoad(object sender, RoutedEventArgs args)
+            {
+                currentSelector.Loaded -= ResetHighlightOnLoad;
+                currentSelector.Items[4].IsSelected = false;
+                resetDuringLoad = true;
+            }
+            currentSelector.Loaded += ResetHighlightOnLoad;
             frame.GoBack();
             await Settle(frame);
+            Check(resetDuringLoad, "simulated a SelectorBar highlight reset during cache reentry");
             var historyPage = (SettingsPage)frame.Content;
             var historySelector = (SelectorBar)historyPage.FindName("SectionSelector");
             Check(ReferenceEquals(currentPage, historyPage), "History reentry keeps the cached settings page");
@@ -172,7 +207,7 @@ internal sealed partial class RegressionApp : Application, IXamlMetadataProvider
             frame.Navigate(typeof(Page));
             frame.BackStack.Clear();
             frame.CacheSize = 0;
-            window.AppWindow.Resize(new Windows.Graphics.SizeInt32(720, 720));
+            SelectorStress.Resize(window, frame, 720, 720);
             await Settle(frame);
             frame.CacheSize = 4;
             frame.Navigate(typeof(SettingsPage));
@@ -191,6 +226,8 @@ internal sealed partial class RegressionApp : Application, IXamlMetadataProvider
             Check(selectedLeft >= -1 && selectedLeft + selected.ActualWidth <= navigationScroll.ViewportWidth + 1,
                 $"Rebuilt narrow Settings scrolls the selected Sync tab into view ({selectedLeft:F1}, width {selected.ActualWidth:F1}, viewport {navigationScroll.ViewportWidth:F1})");
 
+            await VerifyMinimumWindowAsync(window, navigation, frame, rebuiltSelector, syncIndex);
+            await StressSettingsAsync(window, navigation, frame, rebuiltSelector);
             File.WriteAllText(Path.Combine(AppContext.BaseDirectory, "result.txt"), string.Join("\r\n", _results) + "\r\n");
         }
         catch (Exception error)
@@ -198,8 +235,85 @@ internal sealed partial class RegressionApp : Application, IXamlMetadataProvider
             File.WriteAllText(Path.Combine(AppContext.BaseDirectory, "result.txt"), string.Join("\r\n", _results) + "\r\nFAIL: " + error);
             Environment.ExitCode = 1;
         }
-        finally { window?.Close(); Exit(); }
+        finally
+        {
+            await UiLayoutDiagnostics.StopAsync();
+            window?.Close();
+            Exit();
+        }
     }
+    private async Task VerifyMinimumWindowAsync(Window window, NavigationView navigation, Frame frame,
+        SelectorBar selector, int syncIndex)
+    {
+        // MainWindow.xaml uses WindowEx.MinWidth=960 and MinHeight=720 in DIPs.
+        SelectorStress.Resize(window, frame, 960, 720);
+        navigation.PaneDisplayMode = NavigationViewPaneDisplayMode.Left;
+        navigation.OpenPaneLength = 320;
+        navigation.IsPaneOpen = true;
+        frame.Navigate(typeof(Page));
+        await Settle(frame);
+        frame.GoBack();
+        await Settle(frame);
+
+        var scroll = FindAncestor<ScrollViewer>(selector);
+        var size = frame.XamlRoot.Size;
+        var item = selector.Items[syncIndex];
+        double left = item.TransformToVisual(scroll).TransformPoint(default).X;
+        Check(Math.Abs(size.Width - 960) <= 1 && Math.Abs(size.Height - 720) <= 1 &&
+            navigation.IsPaneOpen && frame.ActualWidth < size.Width - 250,
+            $"minimum production window {size.Width:F1}x{size.Height:F1} DIP reserves the expanded pane");
+        Check(scroll.ExtentWidth > scroll.ViewportWidth && scroll.HorizontalOffset > 0 && item.ActualWidth > 0 &&
+            left >= -1 && left + item.ActualWidth <= scroll.ViewportWidth + 1,
+            $"minimum window scrolls Sync fully into view with the pane open (offset {scroll.HorizontalOffset:F1}, " +
+            $"item {left:F1}–{left + item.ActualWidth:F1}, viewport {scroll.ViewportWidth:F1} DIP)");
+        navigation.IsPaneOpen = false;
+        await Settle(frame);
+        Check(SelectionIsVisible(), "minimum window keeps the selected tab visible after closing the pane");
+
+        bool SelectionIsVisible()
+        {
+            double position = item.TransformToVisual(scroll).TransformPoint(default).X;
+            return item.IsSelected && item.ActualWidth > 0 && position >= -1 &&
+                position + item.ActualWidth <= scroll.ViewportWidth + 1;
+        }
+    }
+
+    private async Task StressSettingsAsync(Window window, NavigationView navigation, Frame frame, SelectorBar selector)
+    {
+        double scale = await SelectorStress.PreferFractionalDisplayAsync(window, frame);
+        navigation.PaneDisplayMode = NavigationViewPaneDisplayMode.Left;
+        var sizes = new List<Windows.Foundation.Size>();
+        for (int batch = 0; batch < 16; batch++)
+        {
+            int index = batch;
+            await SelectorStress.ObserveFrameAsync(frame, () =>
+            {
+                navigation.IsPaneOpen = index % 2 != 0;
+                if (index % 2 == 0) SelectorStress.Resize(window, frame, 1170.4, 912);
+                else SelectorStress.Resize(window, frame, 1152, 1998.4);
+                for (int step = 0; step < 15; step++)
+                    selector.SelectedItem = selector.Items[(index + step) % selector.Items.Count];
+                selector.SelectedItem = selector.Items[0];
+                frame.UpdateLayout();
+                var section = ProbeSection.Created.OfType<GeneralSettingsControl>().Last();
+                section.Expander.IsExpanded = !section.Expander.IsExpanded;
+            });
+            sizes.Add(frame.XamlRoot.Size);
+            Check(frame.XamlRoot.RasterizationScale == scale, "settings stress keeps the selected monitor DPI");
+            if (batch % 4 == 3)
+            {
+                frame.Navigate(typeof(Page));
+                frame.GoBack();
+                await Settle(frame);
+                Check(ReferenceEquals(selector, ((SettingsPage)frame.Content).FindName("SectionSelector")),
+                    "settings stress keeps the cached SelectorBar after history reentry");
+            }
+        }
+        Check(selector.SelectedItem == selector.Items[0] && selector.Items[0].IsSelected && sizes.Distinct().Count() >= 2,
+            $"240 Settings selector transitions with expanded content, pane changes and live UI/render probes at {scale:F2}x DPI; " +
+            $"observed window sizes {string.Join(", ", sizes.Distinct().Select(size => $"{size.Width:F1}x{size.Height:F1} DIP"))}");
+    }
+
     private static T FindAncestor<T>(DependencyObject element) where T : DependencyObject
     {
         for (DependencyObject? ancestor = VisualTreeHelper.GetParent(element); ancestor is not null; ancestor = VisualTreeHelper.GetParent(ancestor))

@@ -4,6 +4,7 @@ using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Navigation;
 using System.ComponentModel;
 using WinUIMusicPlayer.Model;
+using WinUIMusicPlayer.Services;
 using WinUIMusicPlayer.ViewModel;
 
 namespace WinUIMusicPlayer.View
@@ -20,6 +21,8 @@ namespace WinUIMusicPlayer.View
         private bool _active;
         private bool _navigatedAway;
         private bool _applyingSelectorSelection;
+        private bool _selectorCommitQueued;
+        private string? _pendingSelectorTag;
 
         public MusicBrowseViewModel ViewModel { get; }
 
@@ -36,6 +39,7 @@ namespace WinUIMusicPlayer.View
         {
             ViewModel = App.Services.GetRequiredService<MusicBrowseViewModel>();
             InitializeComponent();
+            UiLayoutDiagnostics.Track(this);
             selectPage.Loaded += OnSelectorLoaded;
             Loaded += OnPageLoaded;
             Unloaded += OnPageUnloaded;
@@ -81,6 +85,7 @@ namespace WinUIMusicPlayer.View
         {
             if (!_active) return;
             if (ActiveTabPage is ILibraryTab tab) tab.Deactivate();
+            _pendingSelectorTag = null;
             _active = false;
             ViewModel.PropertyChanged -= OnBrowsePropertyChanged;
             Bindings.StopTracking();
@@ -94,6 +99,8 @@ namespace WinUIMusicPlayer.View
         private void ShowSelectedTab()
         {
             var tag = ViewModel.SelectedPageTag;
+            string? previousTag = TabPresenter.Value as string;
+            UiLayoutDiagnostics.RecordTab(this, "Showing", previousTag, tag);
             var selected = tag switch
             {
                 "album" => AlbumTab,
@@ -120,13 +127,28 @@ namespace WinUIMusicPlayer.View
             ((ILibraryTab)page).Activate();
             TabPresenter.Value = tag;
             ViewModel.AppViewModel.RefreshDataSource();
+            UiLayoutDiagnostics.RecordTab(this, "Shown", previousTag, tag);
         }
 
         private void SelectPage_SelectionChanged(SelectorBar sender, SelectorBarSelectionChangedEventArgs args)
         {
-            if (_active && !_navigatedAway && !_applyingSelectorSelection && sender.IsLoaded
-                && sender.SelectedItem?.Tag is string tag)
-                ViewModel.SelectedPageTag = tag;
+            if (!_active || _navigatedAway || _applyingSelectorSelection || !sender.IsLoaded) return;
+            _pendingSelectorTag = sender.SelectedItem?.Tag as string;
+            UiLayoutDiagnostics.RecordTab(this, "SelectionChanged", TabPresenter.Value as string, _pendingSelectorTag);
+            if (_pendingSelectorTag is null || _pendingSelectorTag == ViewModel.SelectedPageTag || _selectorCommitQueued) return;
+
+            // WinUI can raise several selections in one dispatch. Intermediate tabs do not need a visual tree or a library refresh.
+            _selectorCommitQueued = DispatcherQueue.TryEnqueue(CommitSelectorSelection);
+        }
+
+        private void CommitSelectorSelection()
+        {
+            _selectorCommitQueued = false;
+            var pending = _pendingSelectorTag;
+            _pendingSelectorTag = null;
+            if (_active && !_navigatedAway && selectPage.IsLoaded && pending is not null &&
+                Equals(selectPage.SelectedItem?.Tag, pending))
+                ViewModel.SelectedPageTag = pending;
         }
 
         private void OnSelectorLoaded(object sender, RoutedEventArgs e) => RestoreSelectorSelection();
@@ -158,6 +180,7 @@ namespace WinUIMusicPlayer.View
         public void SelectBarItem(string name)
         {
             if (!MusicBrowseViewModel.IsLibraryTab(name)) return;
+            _pendingSelectorTag = null;
             ViewModel.SelectedPageTag = name;
             RestoreSelectorSelection();
         }

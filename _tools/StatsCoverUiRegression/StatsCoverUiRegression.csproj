@@ -26,11 +26,12 @@
     <PackageReference Include="sqlite-net-pcl" Version="1.11.285" />
     <Compile Include="$(StatsViewModelSource)" Link="StatsViewModel.cs" />
     <Compile Include="../../Model/Stats/*.cs;../../Services/PlaybackStatsService.cs;../../Services/ShutdownCoordinator.cs;../../Services/AppLifecycle.cs" />
-    <Compile Include="../../Behaviors/AlbumCoverBehavior.cs;../../Utils/CoverLoadQueue.cs;../../View/StatsPage.xaml.cs;../../Controls/Charts/HourlyBarChartControl.xaml.cs" />
+    <Compile Include="../../Behaviors/AlbumCoverBehavior.cs;../../Utils/CoverLoadQueue.cs;../../Utils/CoverRequest.cs;../../Utils/VisibleCoverLoader.cs;../../Helper/PlaybackCoverCache.cs;../../View/StatsPage.xaml.cs;../../Controls/Charts/HourlyBarChartControl.xaml.cs" />
     <Compile Include="../../View/Controls/NavigationSettingsCard.cs" />
     <Page Include="../../View/StatsPage.xaml" Link="View/StatsPage.xaml" />
     <ProjectReference Include="../../External/AnimatedWin2dControls/AnimatedWin2dControls/AnimatedWin2dControls.csproj" />
     <Compile Include="../../Helper/ContentDialogLayout.cs;../../Services/ListeningReport*.cs;../../ViewModel/ListeningReport*.cs;../../View/ListeningReportPage.xaml.cs;../../View/ListeningReportPreviewDialog.xaml.cs" />
+    <Compile Include="../../Helper/ImageHelper.cs" />
     <Page Include="../../View/ListeningReportPage.xaml" Link="View/ListeningReportPage.xaml" />
     <Page Include="../../View/ListeningReportPreviewDialog.xaml" Link="View/ListeningReportPreviewDialog.xaml" />
     <Page Include="../../Controls/Charts/HourlyBarChartControl.xaml" Link="Controls/Charts/HourlyBarChartControl.xaml" />

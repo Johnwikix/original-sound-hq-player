@@ -8,6 +8,9 @@
   <ItemGroup>
     <FrameworkReference Include="Microsoft.AspNetCore.App" />
     <Compile Include="../../Utils/LocalCoverSource.cs" />
+    <Compile Include="../../Helper/PlaybackCoverCache.cs;../../Helper/CoverEncodedData.cs;../../Helper/CoverDiskMaintenance.cs" />
+    <Compile Include="../../Services/WebDav/WebDavCachePaths.cs" />
+    <Compile Include="../../External/AnimatedWin2dControls/AnimatedWin2dControls/Impressionist/CoverImageLimits.cs;../../External/AnimatedWin2dControls/AnimatedWin2dControls/Impressionist/CoverThumbnail.cs" />
     <Compile Include="../../Helper/PlaybackCoverImage.cs" Link="PlaybackCoverImage.cs" />
     <Compile Include="../../Helper/ReadOnlyMappedStream.cs" Link="ReadOnlyMappedStream.cs" />
     <Compile Include="../../Services/SystemMediaControlsService.cs" Link="SystemMediaControlsService.cs" />

@@ -42,12 +42,13 @@
     <Compile Include="../../Model/Recommendations/*.cs;../../Services/Recommendations/*.cs;../../Services/MusicDatabaseService.Recommendations.cs;../../Services/SettingsSaveQueue.cs" />
     <Compile Include="../../ViewModel/Pages/HomeViewModel.cs;../../Services/AppLifecycle.cs;../../Model/Music.cs;../../Model/LocalMusicLocator.cs;../../Model/BulkObservableCollection.cs;../../State/LibraryState.cs;../../Utils/ArtistHelper.cs" />
     <Compile Include="../../View/HomePage.xaml.cs;../../View/Controls/FeaturedCarousel.xaml.cs;../../View/Controls/HomeHeroCard.xaml.cs;../../View/Controls/MusicCoverControl.xaml.cs" />
-    <Compile Include="../../Utils/CoverLoadQueue.cs" />
+    <Compile Include="../../Utils/CoverLoadQueue.cs;../../Utils/CoverRequest.cs;../../Utils/VisibleCoverLoader.cs;../../Helper/PlaybackCoverCache.cs" />
+    <Compile Include="../../External/AnimatedWin2dControls/AnimatedWin2dControls/Impressionist/CoverThumbnail.cs;../../External/AnimatedWin2dControls/AnimatedWin2dControls/Impressionist/CoverImageLimits.cs" />
     <PackageReference Include="Microsoft.Graphics.Win2D" Version="1.4.0" />
     <Compile Include="../../View/Controls/CarouselArtworkShadow.cs;../../View/Controls/HomeCarouselTile.xaml.cs;../../View/Controls/RecommendationShelf.xaml.cs;../../View/Controls/HomeSongPreview.xaml.cs" />
     <Page Include="../../View/Controls/HomeCarouselTile.xaml" Link="View/Controls/HomeCarouselTile.xaml" />
     <Page Include="../../View/Controls/RecommendationShelf.xaml" Link="View/Controls/RecommendationShelf.xaml" />
-    <Compile Include="../../View/Controls/HomeSongItem.cs;../../View/Controls/MusicDetailControl.xaml.cs" />
+    <Compile Include="../../View/Controls/HomeSongItem.cs;../../View/Controls/MusicDetailControl.xaml.cs;../../View/Controls/MusicVersionHeadingPanel.cs;../../Services/TextScaleService.cs" />
     <Compile Include="../../View/Controls/AlbumDetailControl.xaml.cs" />
     <Compile Include="../../View/Controls/SpectrogramControl.xaml.cs;../../ViewModel/Controls/SpectrogramViewModel.cs;../../Services/ISpectrogramService.cs;../../Services/AudioAnalysis/Core/SpectrogramData.cs" />
     <Compile Include="../../Services/SpectrogramService.cs;../../Services/AudioAnalysis/SpectrogramWorkerClient.cs;../../Services/WebDav/RemoteAudioCache.cs;../../Services/WebDav/WebDavCachePaths.cs" />

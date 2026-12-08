@@ -78,6 +78,7 @@ public sealed partial class RemoteSyncService
                 explicitChange ? localLoved : remoteChanged ? remoteLoved : baseLoved;
             if (desired != remoteLoved)
             {
+                if (!run.AllowPush) continue;
                 if (!run.IsManual && attempts == 32) { RequestSync(run.Source.Id); break; }
                 string expected = remoteLoved ? "1" : "0";
                 string value = desired ? "1" : "0";
@@ -88,10 +89,12 @@ public sealed partial class RemoteSyncService
                 {
                     await _api.SetFavoriteAsync(run.Source, run.Settings.AccountKey, track.TrackGuid, desired, run.Token).ConfigureAwait(false);
                     wrote = true;
+                    run.RemoteChanges = true;
                 }
                 catch (RemoteSyncException error) when (error.Failure is RemoteSyncFailure.Forbidden or
                     RemoteSyncFailure.Rejected or RemoteSyncFailure.NotFound)
                 {
+                    run.RecordProblem(error.Failure);
                     await SaveIssueAsync(run, "Favorite", songId, track.TrackGuid, local.Title).ConfigureAwait(false);
                 }
                 continue;
