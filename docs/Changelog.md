@@ -1,3 +1,10 @@
+## 2026-12-09 优化播放页频谱显示、平滑算法与视差行为
+
+- `PlaybackSpectrumSignal`：改用基于 60 Hz 的非对称起落阻尼（主曲线与余韵拖尾独立响应）、RMS 与峰值混合的频段聚合、按频率递进的感知高频增益及 `Tanh` 软上限压缩，并对曲线与柱状分别施加多轮空间二项滤波，消除剧烈跳变与低频闷满。
+- `PlaybackSpectrumRenderer`：重做环绕封面波形的顺时针细分采样（统一从底边中点出发、每圆角 14 段精细插值并向封面内缩 0.75 DIP 消除暗缝）、三次 B 样条插值与向心 Catmull-Rom 曲线拟合，避免拐角折线与过冲；曲线与柱状改用分层透明度、渐变淡出、主波形边缘高亮线与圆角柱顶，顶部/底部波形两端平滑收束到窗口边缘。
+- `NowPlayingCanvas.Spectrum`：保持 `AroundArtwork` 频谱随封面参与前景 3D 视差投影，使 `Top` 与 `Bottom` 频谱锁定窗口边缘基线不再随视差倾斜悬浮。
+- `PlaybackSpatialForegroundChecks`：补充 `Top`/`Bottom` 视差豁免、环绕封面曲线（圆角/直角）视差跟踪，以及边界条数与关闭辉光资源释放的回归校验。
+
 ## 2026-12-09 恢复封面列表滚动流畅度并保留后台与折叠恢复
 
 - `CoverLoadQueue`、`AlbumCoverBehavior`：普通和前台封面请求恢复同步创建独立 `WriteableBitmap`，切换新图时直接替换 `Image.Source`，减少滚动期间 `SoftwareBitmap` 拷贝、`SetBitmapAsync` 续体及多余 DP 变更；听歌报告、播放栏与详情页等低频大图解码继续保留 `SoftwareBitmapSource` 与显式 `Dispose()`。

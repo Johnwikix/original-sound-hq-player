@@ -71,11 +71,14 @@ public sealed partial class NowPlayingCanvas
         if (_spectrum is not { HasEnergy: true } spectrum) return;
         Rect artwork = default;
         float radius = 0f;
-        if (_spectrumOptions.Placement == SpectrumPlacement.AroundArtwork)
+        bool aroundArtwork = _spectrumOptions.Placement == SpectrumPlacement.AroundArtwork;
+        if (aroundArtwork)
         {
             if (_sceneCover?.TryGetArtworkBounds(out artwork, out radius) != true) return;
         }
-        if (projection.IsIdentity)
+
+        // 顶部与底部频谱以窗口边缘为基线，不随前景 3D 视差倾斜，避免底边脱离屏幕边界悬浮。
+        if (!aroundArtwork || projection.IsIdentity)
         {
             spectrum.Draw(frame, destination, _spectrumOptions, artwork, radius, _lastPalette, _isDark);
             return;
