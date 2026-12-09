@@ -383,7 +383,9 @@ internal static class PolishNative
     {
         nint hwnd = WinRT.Interop.WindowNative.GetWindowHandle(window);
         SetWindowLongPtr(hwnd, -20, (nint)((GetWindowLongPtr(hwnd, -20).ToInt64() | 0x08000000L | 0x80L) & ~0x40000L));
-        window.AppWindow.IsShownInSwitchers = false;
+        // WS_EX_TOOLWINDOW already hides the fixture window from switchers when SetShownInSwitchers returns E_NOTIMPL.
+        try { window.AppWindow.IsShownInSwitchers = false; }
+        catch (Exception ex) when (ex is NotImplementedException or COMException) { }
         // Keep the established 1120x900 DIP fixture viewport after enabling the production PMV2 manifest.
         double scale = GetDpiForWindow(hwnd) / 96d;
         window.AppWindow.MoveAndResize(new RectInt32(-30000, -30000, (int)Math.Round(1120 * scale), (int)Math.Round(900 * scale)));

@@ -1,3 +1,4 @@
+using AnimatedWin2dControls.Impressionist;
 using CommunityToolkit.WinUI;
 using System.Collections.Concurrent;
 using System.Diagnostics;
@@ -66,6 +67,7 @@ public sealed partial class App
             await CheckTransientQueueFailureAsync(png);
             await CheckVisibleCoversAsync(frame, new ListView(), png, otherPng);
             await CheckVisibleCoversAsync(frame, new GridView(), png, otherPng);
+            await CheckNestedScrollViewItemsRepeaterAsync(frame, png);
             await CheckFixedArtworkAsync(frame, png);
             await CheckQueueAllocationAsync(png);
             await CheckQueueShutdownAsync(png);
@@ -83,11 +85,13 @@ public sealed partial class App
         var portrait = await MakeArtwork(120, 600, 128);
         ToolUtils.TestRead = (request, _) => Task.FromResult<CoverData?>(
             new CoverData(request.Id == 2050 ? tiny : portrait, request));
-        var small = await CoverLoadQueue.EnqueueAsync(QueuedCover(2050), default);
-        var tall = await CoverLoadQueue.EnqueueAsync(QueuedCover(2051), default);
-        Check(small is WriteableBitmap { PixelWidth: 2, PixelHeight: 1 } &&
-            tall is WriteableBitmap { PixelWidth: 30, PixelHeight: 150 },
+        var small = await CoverLoadQueue.EnqueueArtworkAsync(QueuedCover(2050), default, CoverLoadQueue.CoverSize);
+        var tall = await CoverLoadQueue.EnqueueArtworkAsync(QueuedCover(2051), default, CoverLoadQueue.CoverSize);
+        Check(small is { Source: SoftwareBitmapSource, PixelWidth: 2, PixelHeight: 1 } &&
+            tall is { Source: SoftwareBitmapSource, PixelWidth: 30, PixelHeight: 150 },
             "WIC preserves small originals and bounds portraits by their longest edge");
+        (small.Source as IDisposable)?.Dispose();
+        (tall.Source as IDisposable)?.Dispose();
         Check(CoverLoadQueue.GetPhysicalSize(158, 158, 2, 150) == 320 &&
             CoverLoadQueue.GetPhysicalSize(52, 52, 1.25, 24) == 80 &&
             CoverLoadQueue.GetPhysicalSize(52, 52, 1.5, 24) == 80 &&
@@ -126,8 +130,10 @@ public sealed partial class App
         await canceledWork.Task.WaitAsync(TimeSpan.FromSeconds(5));
         var rejoined = CoverLoadQueue.EnqueueAsync(music, default);
         release.SetResult();
-        Check(await rejoined.WaitAsync(TimeSpan.FromSeconds(5)) is WriteableBitmap && reads == 2,
+        var rejoinedSource = await rejoined.WaitAsync(TimeSpan.FromSeconds(5));
+        Check(rejoinedSource is SoftwareBitmapSource && reads == 2,
             "a waiter can rejoin while the retired request is still unwinding");
+        (rejoinedSource as IDisposable)?.Dispose();
 
         music.ImageHash = "stale-fixture";
         started = Signal();
@@ -146,8 +152,11 @@ public sealed partial class App
         Check(await obsolete is null && !File.Exists(CoverLoadQueue.GetThumbCachePath("stale-fixture", 150)) &&
             !File.Exists(CoverLoadQueue.GetThumbCachePath("current-fixture", 150)),
             "bytes from an obsolete cover cannot publish an image or a thumbnail");
-        var changed = (WriteableBitmap?)await CoverLoadQueue.EnqueueAsync(music, default);
-        Check(changed is not null && ReadGreen(changed) == 64, "the replacement hash publishes its own pixels");
+        var changed = (SoftwareBitmapSource?)await CoverLoadQueue.EnqueueAsync(music, default);
+        var changedThumb = await CoverThumbnail.TryReadAsync(CoverLoadQueue.GetThumbCachePath("current-fixture", 150), 150, default);
+        Check(changed is not null && changedThumb is { Bytes.Length: >= 4 } && changedThumb.Bytes[1] == 64,
+            "the replacement hash publishes its own pixels");
+        changed?.Dispose();
 
         var unidentified = QueuedCover(2001);
         ToolUtils.TestRead = async (request, _) =>
@@ -159,10 +168,12 @@ public sealed partial class App
             });
             return new CoverData(png, accepted);
         };
-        var discovered = (WriteableBitmap?)await CoverLoadQueue.EnqueueAsync(unidentified, default);
-        Check(discovered is not null && ReadGreen(discovered) == 128 &&
+        var discovered = (SoftwareBitmapSource?)await CoverLoadQueue.EnqueueAsync(unidentified, default);
+        var discoveredThumb = await CoverThumbnail.TryReadAsync(CoverLoadQueue.GetThumbCachePath("discovered-fixture", 150), 150, default);
+        Check(discovered is not null && discoveredThumb is { Bytes.Length: >= 4 } && discoveredThumb.Bytes[1] == 128 &&
             File.Exists(CoverLoadQueue.GetThumbCachePath("discovered-fixture", 150)),
             "the reader can explicitly resolve an empty hash to the current first version");
+        discovered?.Dispose();
     }
 
     private async Task CheckQueueFullAsync(byte[] png)
@@ -189,8 +200,10 @@ public sealed partial class App
         int[] startedOrder = order.ToArray();
         Check(startedOrder.Skip(1).Take(4).All(id => id >= 3300) && startedOrder[5] < 3300,
             "a full lane admits newly visible covers and services background work after a foreground burst");
-        Check(results.All(result => result is WriteableBitmap) && order.Count == results.Length,
+        Check(background.Append(blocker).All(task => task.Result is SoftwareBitmapSource) &&
+            visible.All(task => task.Result is WriteableBitmap) && order.Count == results.Length,
             "full-queue backpressure eventually serves every visible and background request exactly once");
+        foreach (var result in results) (result as IDisposable)?.Dispose();
     }
 
     private async Task CheckVisibleCoversAsync(Frame frame, ListViewBase list, byte[] png, byte[] replacement)
@@ -229,15 +242,16 @@ public sealed partial class App
         frame.Content = list;
         var last = tracks[^1];
         await Until(() => reads.ContainsKey(first.Id), $"{list.GetType().Name} first visible cover");
-        await Until(() => ArtworkFor(list, first)?.Source is WriteableBitmap,
+        await Until(() => ArtworkFor(list, first)?.Source is SoftwareBitmapSource,
             $"{list.GetType().Name} published first visible cover");
         var oldImage = ArtworkFor(list, first)!;
-        var oldBitmap = oldImage.Source;
+        var oldBitmap = (SoftwareBitmapSource)oldImage.Source!;
         Check(!reads.ContainsKey(last.Id), $"{list.GetType().Name} ignores rows before they enter the viewport");
         Check(reads[first.Id] == 1, $"{list.GetType().Name} displays the initial resolved version without another wait");
         list.ScrollIntoView(last, ScrollIntoViewAlignment.Leading);
         await Until(() => reads.ContainsKey(last.Id), $"{list.GetType().Name} scrolled cover");
         await Until(() => !ReferenceEquals(oldImage.Source, oldBitmap), $"{list.GetType().Name} releases scrolled-away artwork");
+        await AssertDisposedAsync(oldBitmap, $"{list.GetType().Name} scroll-out");
         int oldReads = reads[first.Id];
         await Task.Run(() =>
         {
@@ -249,8 +263,12 @@ public sealed partial class App
             $"{list.GetType().Name} stops watching cover changes outside its viewport");
         list.ScrollIntoView(first, ScrollIntoViewAlignment.Leading);
         await Until(() => reads[first.Id] > oldReads &&
-            ArtworkFor(list, first)?.Source is WriteableBitmap current && ReadGreen(current) == 64,
+            ArtworkFor(list, first)?.Source is SoftwareBitmapSource,
             $"{list.GetType().Name} reclaimed cover shows replacement pixels");
+        var reclaimedSource = (SoftwareBitmapSource)ArtworkFor(list, first)!.Source!;
+        var reclaimedThumb = await CoverThumbnail.TryReadAsync(CoverLoadQueue.GetThumbCachePath(first.ImageHash, 150), 150, default);
+        Check(reclaimedThumb is { Bytes.Length: >= 4 } && reclaimedThumb.Bytes[1] == 64,
+            $"{list.GetType().Name} reclaimed cover wrote replacement pixels");
         int previous = reads[first.Id];
         await Task.Run(() =>
         {
@@ -258,12 +276,121 @@ public sealed partial class App
             first.CoverSourceStamp = "edited again";
         });
         await Until(() => reads[first.Id] > previous &&
-            ArtworkFor(list, first)?.Source is WriteableBitmap current && ReadGreen(current) == 128,
+            ArtworkFor(list, first)?.Source is SoftwareBitmapSource current &&
+            !ReferenceEquals(current, reclaimedSource),
             $"{list.GetType().Name} in-place cover update shows current pixels");
+        await AssertDisposedAsync(reclaimedSource, $"{list.GetType().Name} in-place replacement");
+        var editedThumb = await CoverThumbnail.TryReadAsync(CoverLoadQueue.GetThumbCachePath(first.ImageHash, 150), 150, default);
+        Check(editedThumb is { Bytes.Length: >= 4 } && editedThumb.Bytes[1] == 128,
+            $"{list.GetType().Name} in-place update wrote current pixels");
         await Task.Delay(75);
         Check(reads[first.Id] == previous + 1, $"{list.GetType().Name} coalesces in-place updates in a reused container");
+
+        var beforeCollapse = (SoftwareBitmapSource)ArtworkFor(list, first)!.Source!;
+        list.Visibility = Visibility.Collapsed;
+        await Until(() => ArtworkFor(list, first)?.Source is null,
+            $"{list.GetType().Name} clears visible artwork when collapsed");
+        await AssertDisposedAsync(beforeCollapse, $"{list.GetType().Name} collapse");
+        list.Visibility = Visibility.Visible;
+        await Until(() => ArtworkFor(list, first)?.Source is SoftwareBitmapSource,
+            $"{list.GetType().Name} reloads artwork when restored without scrolling");
+
+        var beforeDetach = (SoftwareBitmapSource)ArtworkFor(list, first)!.Source!;
         frame.Content = null;
+        await Until(() => !list.IsLoaded, $"{list.GetType().Name} unloaded");
+        await AssertDisposedAsync(beforeDetach, $"{list.GetType().Name} detach");
         list.ContainerContentChanging -= PopulateArtwork;
+    }
+
+    private async Task CheckNestedScrollViewItemsRepeaterAsync(Frame frame, byte[] png)
+    {
+        var tracks = Enumerable.Range(5500, 12).Select(id => QueuedCover(id)).ToArray();
+        ToolUtils.TestRead = (request, _) => Task.FromResult<CoverData?>(new CoverData(png, request));
+        var repeater = new ItemsRepeater
+        {
+            ItemsSource = tracks,
+            Layout = new StackLayout { Orientation = Orientation.Horizontal },
+            ItemTemplate = (DataTemplate)XamlReader.Load("""
+                <DataTemplate xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+                              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+                  <Grid Width="100" Height="72">
+                    <Image x:Name="Artwork" HorizontalAlignment="Center" VerticalAlignment="Center" />
+                  </Grid>
+                </DataTemplate>
+                """)
+        };
+        Windows.Foundation.TypedEventHandler<ItemsRepeater, ItemsRepeaterElementPreparedEventArgs> onPrepared = (_, args) =>
+        {
+            if (args.Element is FrameworkElement root && root.FindName("Artwork") is Image image)
+            {
+                var behaviors = Interaction.GetBehaviors(image);
+                if (behaviors.Count == 0) behaviors.Add(new AlbumCoverBehavior());
+                ((AlbumCoverBehavior)behaviors[0]).Music = tracks[args.Index];
+            }
+        };
+        Windows.Foundation.TypedEventHandler<ItemsRepeater, ItemsRepeaterElementClearingEventArgs> onClearing = (_, args) =>
+        {
+            if (args.Element is FrameworkElement root && root.FindName("Artwork") is Image image &&
+                Interaction.GetBehaviors(image).OfType<AlbumCoverBehavior>().FirstOrDefault() is { } behavior)
+            {
+                behavior.Music = null;
+            }
+        };
+        repeater.ElementPrepared += onPrepared;
+        repeater.ElementClearing += onClearing;
+        try
+        {
+            var innerScroll = new ScrollView { Width = 240, Height = 90, Content = repeater };
+            var outerScroll = new ScrollViewer { Width = 300, Height = 160, Content = innerScroll };
+            frame.Content = outerScroll;
+            await Until(() => repeater.TryGetElement(0) is FrameworkElement item &&
+                item.FindName("Artwork") is Image { Source: SoftwareBitmapSource },
+                "nested ScrollView/ItemsRepeater loads visible artwork");
+            var firstImage = (Image)((FrameworkElement)repeater.TryGetElement(0)!).FindName("Artwork");
+            var loadedSource = (SoftwareBitmapSource)firstImage.Source!;
+            outerScroll.Visibility = Visibility.Collapsed;
+            await Until(() => firstImage.Source is null, "nested ScrollView/ItemsRepeater clears artwork on ancestor collapse");
+            await AssertDisposedAsync(loadedSource, "nested ScrollView/ItemsRepeater collapse");
+            outerScroll.Visibility = Visibility.Visible;
+            await Until(() => firstImage.Source is SoftwareBitmapSource,
+                "nested ScrollView/ItemsRepeater restores artwork without scrolling");
+            var restoredSource = (SoftwareBitmapSource)firstImage.Source!;
+            frame.Content = null;
+            await Until(() => !outerScroll.IsLoaded, "nested ScrollView/ItemsRepeater detached");
+            await AssertDisposedAsync(restoredSource, "nested ScrollView/ItemsRepeater detach");
+            Check(true, "nested ScrollView/ItemsRepeater clears, disposes, and restores artwork across ancestor visibility changes");
+        }
+        finally
+        {
+            repeater.ElementPrepared -= onPrepared;
+            repeater.ElementClearing -= onClearing;
+        }
+    }
+
+    private async Task AssertDisposedAsync(SoftwareBitmapSource source, string label)
+    {
+        using var probe = new SoftwareBitmap(BitmapPixelFormat.Bgra8, 1, 1, BitmapAlphaMode.Premultiplied);
+        var fresh = new SoftwareBitmapSource();
+        await fresh.SetBitmapAsync(probe);
+        string liveStatus = await ProbeSetBitmapAsync(fresh, probe);
+        fresh.Dispose();
+        string freshStatus = await ProbeSetBitmapAsync(fresh, probe);
+        string targetStatus = await ProbeSetBitmapAsync(source, probe);
+        Check(liveStatus == "OK" && freshStatus != "OK" && targetStatus == freshStatus,
+            $"{label} deterministically disposed retired SoftwareBitmapSource (target={targetStatus}, live={liveStatus}, freshDisposed={freshStatus})");
+
+        static async Task<string> ProbeSetBitmapAsync(SoftwareBitmapSource candidate, SoftwareBitmap bitmap)
+        {
+            try
+            {
+                await candidate.SetBitmapAsync(bitmap);
+                return "OK";
+            }
+            catch (Exception ex)
+            {
+                return $"{ex.GetType().Name}(0x{ex.HResult:X8})";
+            }
+        }
     }
 
     private static Image? ArtworkFor(ListViewBase list, Music music) =>
@@ -306,6 +433,10 @@ public sealed partial class App
         host.Children.Add(artwork);
         await Until(() => image.Source is WriteableBitmap bitmap && ReadGreen(bitmap) == 128,
             "visible fixed cover without a scroll presenter");
+        host.Visibility = Visibility.Collapsed;
+        await Until(() => image.Source is null, "fixed cover clears when ancestor collapses");
+        host.Visibility = Visibility.Visible;
+        await Until(() => image.Source is WriteableBitmap, "fixed cover restores when ancestor becomes visible");
         host.Children.Remove(artwork);
         await Until(() => !artwork.IsLoaded && image.Source is null, "fixed cover releases the source after unload");
         Check(true, "a displayed fixed priority cover starts and releases artwork outside a scrolling template");
@@ -356,11 +487,14 @@ public sealed partial class App
             Interlocked.Increment(ref reads);
             return Task.FromResult<CoverData?>(new CoverData(artwork, request));
         };
-        var first = (WriteableBitmap?)await CoverLoadQueue.EnqueueAsync(music, default);
-        var second = (WriteableBitmap?)await CoverLoadQueue.EnqueueAsync(music, default);
-        Check(first is { PixelWidth: 150, PixelHeight: 150 } && second is not null && first != second &&
-            ReadGreen(second) == 128 && ReadAlpha(second, 1) == 0 && reads == 1,
-            "warm requests preserve alpha and own separate WriteableBitmap storage with one encoded read");
+        var first = (SoftwareBitmapSource?)await CoverLoadQueue.EnqueueAsync(music, default);
+        var second = (SoftwareBitmapSource?)await CoverLoadQueue.EnqueueAsync(music, default);
+        var thumb = await CoverThumbnail.TryReadAsync(CoverLoadQueue.GetThumbCachePath(music.ImageHash, 150), 150, default);
+        Check(first is not null && second is not null && !ReferenceEquals(first, second) &&
+            thumb is { Width: 150, Height: 150 } && thumb.Bytes[1] == 128 && thumb.Bytes[1 * 4 + 3] == 0 && reads == 1,
+            "warm requests preserve alpha and own separate SoftwareBitmapSource storage with one encoded read");
+        first?.Dispose();
+        second?.Dispose();
         const int samples = 32;
         async Task<long> MeasureAsync(bool evict)
         {
@@ -368,7 +502,7 @@ public sealed partial class App
             for (int i = 0; i < samples; i++)
             {
                 if (evict) CoverLoadQueue.ClearMemoryCache();
-                await CoverLoadQueue.EnqueueAsync(music, default);
+                (await CoverLoadQueue.EnqueueAsync(music, default) as IDisposable)?.Dispose();
             }
             return GC.GetTotalAllocatedBytes(precise: true) - before;
         }
@@ -381,17 +515,21 @@ public sealed partial class App
             CoverLoadQueue.ClearMemoryCache();
             string path = CoverLoadQueue.GetThumbCachePath(music.ImageHash, 150);
             File.Delete(path);
-            Check(await CoverLoadQueue.EnqueueAsync(music, default) is WriteableBitmap && !File.Exists(path),
+            var clearingSource = await CoverLoadQueue.EnqueueAsync(music, default);
+            Check(clearingSource is SoftwareBitmapSource && !File.Exists(path),
                 "a visible cover can display during cache clear without republishing a thumbnail");
+            (clearingSource as IDisposable)?.Dispose();
         }
         CoverLoadQueue.ClearMemoryCache();
         string oldRoot = AppSettings.MusicCoverCache;
         try
         {
             AppSettings.MusicCoverCache = Path.Combine(oldRoot, "relocated");
-            Check(await CoverLoadQueue.EnqueueAsync(music, default) is WriteableBitmap && reads == 3 &&
+            var relocatedSource = await CoverLoadQueue.EnqueueAsync(music, default);
+            Check(relocatedSource is SoftwareBitmapSource && reads == 3 &&
                 File.Exists(CoverLoadQueue.GetThumbCachePath(music.ImageHash, 150)),
                 "cache root changes invalidate reusable pixels and publish into the new root");
+            (relocatedSource as IDisposable)?.Dispose();
         }
         finally { AppSettings.MusicCoverCache = oldRoot; }
     }
@@ -431,13 +569,6 @@ public sealed partial class App
     {
         using var stream = bitmap.PixelBuffer.AsStream();
         stream.Position = 1;
-        return (byte)stream.ReadByte();
-    }
-
-    private static byte ReadAlpha(WriteableBitmap bitmap, int pixel)
-    {
-        using var stream = bitmap.PixelBuffer.AsStream();
-        stream.Position = pixel * 4 + 3;
         return (byte)stream.ReadByte();
     }
 }

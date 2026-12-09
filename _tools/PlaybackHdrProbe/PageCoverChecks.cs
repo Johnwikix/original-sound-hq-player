@@ -4,6 +4,7 @@ using Microsoft.Graphics.Display;
 using Microsoft.UI.Windowing;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Media;
 using Microsoft.UI.Xaml.Media.Imaging;
 using Windows.Foundation;
 using Windows.Graphics;
@@ -303,7 +304,7 @@ public sealed partial class ProbeApp
         try
         {
             await File.WriteAllBytesAsync(path, jpeg);
-            var fromFile = await ImageHelper.DecodeFileToBitmapAsync(path, default, dispatcher: window.DispatcherQueue) as WriteableBitmap
+            using var fromFile = await ImageHelper.DecodeFileToBitmapAsync(path, default, dispatcher: window.DispatcherQueue) as SoftwareBitmapSource
                 ?? throw new InvalidOperationException("The JPEG file did not decode into a XAML source.");
             WriteableBitmap fromBytes;
             using (var file = new MemoryStream(jpeg, writable: false))
@@ -313,7 +314,7 @@ public sealed partial class ProbeApp
                 using var bitmap = await decoder.GetSoftwareBitmapAsync(BitmapPixelFormat.Bgra8, BitmapAlphaMode.Premultiplied);
                 fromBytes = ImageHelper.CopyToImageSource(bitmap);
             }
-            var placeholder = await ImageHelper.DecodeApplicationAssetAsync("default_cover_black.png", default, window.DispatcherQueue) as WriteableBitmap
+            using var placeholder = await ImageHelper.DecodeApplicationAssetAsync("default_cover_black.png", default, window.DispatcherQueue) as SoftwareBitmapSource
                 ?? throw new InvalidOperationException("The packaged placeholder did not decode into a XAML source.");
             var root = new Canvas { Background = new Microsoft.UI.Xaml.Media.SolidColorBrush(Microsoft.UI.Colors.Black) };
             Add(fromFile, 20, 20, 180, 60);
@@ -330,10 +331,10 @@ public sealed partial class ProbeApp
             if (!pixels.Take(9).Zip(pixels.Skip(9).Take(9)).All(pair => Math.Abs(pair.First - pair.Second) < .025f) ||
                 pixels[0] < .10f || pixels[6] < pixels[0] * 2 || pixels[3] <= pixels[4] * 1.32f ||
                 pixels[18] / pixels[6] is < .006f or > .020f || Math.Abs(pixels[18] - pixels[19]) > .01f)
-                throw new InvalidOperationException($"WriteableBitmap did not retain the JPEG and placeholder pixels: {string.Join(", ", pixels)}.");
+                throw new InvalidOperationException($"SoftwareBitmapSource/WriteableBitmap did not retain the JPEG and placeholder pixels: {string.Join(", ", pixels)}.");
             Console.WriteLine($"PASS XAML rendered file/byte JPEG and themed PNG after input bitmaps were disposed, JPEG white {pixels[6]:F3}, PNG background {pixels[18]:F3} scRGB");
 
-            void Add(WriteableBitmap source, int left, int top, int width, int height)
+            void Add(ImageSource source, int left, int top, int width, int height)
             {
                 var image = new Image { Source = source, Width = width, Height = height };
                 Canvas.SetLeft(image, left);

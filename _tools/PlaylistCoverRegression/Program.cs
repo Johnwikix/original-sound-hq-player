@@ -103,17 +103,23 @@ public sealed partial class App : Application
                 if (e.PropertyName == nameof(PlayList.CoverMusic)) coverChanges++;
             };
             PlaylistSummaryProjection.Refresh(playlists, mappings, queries);
-            await Until(() => HasCover(CoverImage(page.TestGrid, playlist), 3),
+            await Until(() => HasGridCover(CoverImage(page.TestGrid, playlist)),
                 "late mapping updates existing card without changing Id or persisted SongCount");
             Check(playlist.SongCount == 2 && empty.CoverMusic == null, "missing tracks and empty playlists are handled");
             Check(coverChanges == 1, "cover change is notified independently of song count");
 
+            var initialGridSource = CoverImage(page.TestGrid, playlist)!.Source!;
             mappings[0].Order = 4;
             PlaylistSummaryProjection.Refresh(playlists, mappings, queries);
-            await Until(() => HasCover(CoverImage(page.TestGrid, playlist), 2), "reorder updates cover with unchanged count");
+            await Until(() => HasGridCover(CoverImage(page.TestGrid, playlist)) &&
+                !ReferenceEquals(CoverImage(page.TestGrid, playlist)!.Source, initialGridSource),
+                "reorder updates cover with unchanged count");
+            var reorderedGridSource = CoverImage(page.TestGrid, playlist)!.Source!;
             library.Replace([second]);
             PlaylistSummaryProjection.Refresh(playlists, mappings, queries);
-            await Until(() => HasCover(CoverImage(page.TestGrid, playlist), 3), "library deletion selects remaining track");
+            await Until(() => HasGridCover(CoverImage(page.TestGrid, playlist)) &&
+                !ReferenceEquals(CoverImage(page.TestGrid, playlist)!.Source, reorderedGridSource),
+                "library deletion selects remaining track");
             Check(playlist.SongCount == 1, "deleted library track leaves count consistent");
             await CheckDetailCoverAsync(host, page, playlist, first, second);
 
@@ -121,7 +127,7 @@ public sealed partial class App : Application
             playlists.Add(newlyAdded);
             mappings.Add(new() { PlayListId = 3, MusicId = 2, Order = 1 });
             PlaylistSummaryProjection.Refresh(playlists, mappings, queries);
-            await Until(() => HasCover(CoverImage(page.TestGrid, newlyAdded), 3), "new playlist gets cover");
+            await Until(() => HasGridCover(CoverImage(page.TestGrid, newlyAdded)), "new playlist gets cover");
             var offline = new PlayListMusic { PlayListId = imported.Id, M3u8Path = "offline.wav", Order = 1 };
             mappings.Add(offline);
             PlaylistSummaryProjection.Refresh(playlists, mappings, queries);
@@ -256,6 +262,9 @@ public sealed partial class App : Application
         await encoder.FlushAsync();
         return path;
     }
+
+    private static bool HasGridCover(Image? image) =>
+        image is { ActualWidth: > 0, ActualHeight: > 0, Source: SoftwareBitmapSource };
 
     private static bool HasCover(Image? image, int size) =>
         image is { ActualWidth: > 0, ActualHeight: > 0, Source: WriteableBitmap bitmap } &&

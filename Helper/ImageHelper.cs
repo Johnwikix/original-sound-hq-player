@@ -25,14 +25,18 @@ public static class ImageHelper
         DispatcherQueue? dispatcher = null)
     {
         dispatcher ??= App.MainWindow.DispatcherQueue;
+        SoftwareBitmap? bitmap = null;
         try
         {
             using var file = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read | FileShare.Delete,
                 1, FileOptions.Asynchronous);
             if (!CoverImageLimits.IsEncodedSizeSupported(file.Length)) return null;
             using var stream = file.AsRandomAccessStream();
-            var pixels = await DecodePixelsAsync(stream, maxPixelSize, maxPixelSize, colorManagement, token).ConfigureAwait(false);
-            return pixels is null ? null : await CreateImageSourceAsync(pixels, dispatcher, token).ConfigureAwait(false);
+            bitmap = await DecodeSoftwareBitmapAsync(stream, maxPixelSize, maxPixelSize, colorManagement, token).ConfigureAwait(false);
+            if (bitmap is null) return null;
+            var ownedBitmap = bitmap;
+            bitmap = null;
+            return await CreateSoftwareBitmapSourceAsync(ownedBitmap, dispatcher, token, disposeInput: true).ConfigureAwait(false);
         }
         catch (OperationCanceledException) { throw; }
         catch (Exception ex) when (ex is not OutOfMemoryException)
@@ -40,12 +44,17 @@ public static class ImageHelper
             _logger.LogDebug(ex, "无法解码封面文件");
             return null;
         }
+        finally
+        {
+            bitmap?.Dispose();
+        }
     }
 
     internal static async Task<ImageSource?> DecodeApplicationAssetAsync(
         string assetName, CancellationToken token, DispatcherQueue? dispatcher = null, uint maxPixelSize = 0)
     {
         dispatcher ??= App.MainWindow.DispatcherQueue;
+        SoftwareBitmap? bitmap = null;
         try
         {
             token.ThrowIfCancellationRequested();
@@ -56,9 +65,12 @@ public static class ImageHelper
             var file = await StorageFile.GetFileFromApplicationUriAsync(new Uri($"ms-appx:///Assets/{assetName}"))
                 .AsTask(token).ConfigureAwait(false);
             using var stream = await file.OpenReadAsync().AsTask(token).ConfigureAwait(false);
-            var pixels = await DecodePixelsAsync(stream, maxPixelSize, maxPixelSize,
+            bitmap = await DecodeSoftwareBitmapAsync(stream, maxPixelSize, maxPixelSize,
                 ColorManagementMode.DoNotColorManage, token).ConfigureAwait(false);
-            return pixels is null ? null : await CreateImageSourceAsync(pixels, dispatcher, token).ConfigureAwait(false);
+            if (bitmap is null) return null;
+            var ownedBitmap = bitmap;
+            bitmap = null;
+            return await CreateSoftwareBitmapSourceAsync(ownedBitmap, dispatcher, token, disposeInput: true).ConfigureAwait(false);
         }
         catch (OperationCanceledException) { throw; }
         catch (Exception ex) when (ex is not OutOfMemoryException)
@@ -66,29 +78,36 @@ public static class ImageHelper
             _logger.LogDebug(ex, "无法解码默认封面");
             return null;
         }
+        finally
+        {
+            bitmap?.Dispose();
+        }
     }
 
-    private static async Task<CoverThumbnail.Pixels?> DecodePixelsAsync(IRandomAccessStream stream,
+    private static async Task<SoftwareBitmap?> DecodeSoftwareBitmapAsync(IRandomAccessStream stream,
         uint maxWidth, uint maxHeight, ColorManagementMode colorManagement, CancellationToken token)
     {
         token.ThrowIfCancellationRequested();
         if (stream.Size is 0 or > CoverImageLimits.MaxEncodedBytes) return null;
-        var decoder = await BitmapDecoder.CreateAsync(stream).AsTask().ConfigureAwait(false);
+        var decoder = await BitmapDecoder.CreateAsync(stream).AsTask(token).ConfigureAwait(false);
         token.ThrowIfCancellationRequested();
         uint rawWidth = decoder.PixelWidth, rawHeight = decoder.PixelHeight;
         if (!CoverImageLimits.IsSourceSizeSupported(rawWidth, rawHeight)) return null;
-        var (width, height) = CoverImageLimits.LimitSize(rawWidth, rawHeight, maxWidth, maxHeight);
         // WIC scales in the original coordinate system before applying EXIF orientation.
-        var transform = new BitmapTransform
+        var transform = CreateTransform(rawWidth, rawHeight, maxWidth, maxHeight);
+        var bitmap = await decoder.GetSoftwareBitmapAsync(BitmapPixelFormat.Bgra8, BitmapAlphaMode.Premultiplied,
+            transform, ExifOrientationMode.RespectExifOrientation, colorManagement).AsTask(token).ConfigureAwait(false);
+        if (bitmap.PixelWidth <= 0 || bitmap.PixelHeight <= 0)
         {
-            ScaledWidth = width, ScaledHeight = height, InterpolationMode = BitmapInterpolationMode.Fant
-        };
-        if (rawWidth != rawHeight && decoder.OrientedPixelWidth == rawHeight) (width, height) = (height, width);
-        var provider = await decoder.GetPixelDataAsync(BitmapPixelFormat.Bgra8, BitmapAlphaMode.Premultiplied,
-            transform, ExifOrientationMode.RespectExifOrientation, colorManagement).AsTask().ConfigureAwait(false);
-        token.ThrowIfCancellationRequested();
-        var bytes = provider.DetachPixelData();
-        return bytes.Length == width * height * 4 ? new((int)width, (int)height, bytes) : null;
+            bitmap.Dispose();
+            return null;
+        }
+        if (token.IsCancellationRequested)
+        {
+            bitmap.Dispose();
+            token.ThrowIfCancellationRequested();
+        }
+        return bitmap;
     }
 
     internal static BitmapTransform CreateLongestSideTransform(uint width, uint height, uint maxPixelSize) =>
@@ -131,19 +150,39 @@ public static class ImageHelper
     internal static Task<ImageSource?> CreateImageSourceAsync(CoverThumbnail.Pixels pixels,
         DispatcherQueue dispatcher, CancellationToken token)
     {
-        if (dispatcher.HasThreadAccess)
+        if (token.IsCancellationRequested) return Task.FromCanceled<ImageSource?>(token);
+        var bitmap = new SoftwareBitmap(BitmapPixelFormat.Bgra8, pixels.Width, pixels.Height, BitmapAlphaMode.Premultiplied);
+        try
         {
-            token.ThrowIfCancellationRequested();
-            return Task.FromResult<ImageSource?>(CopyToImageSource(pixels.Width, pixels.Height, pixels.Bytes));
+            bitmap.CopyFromBuffer(pixels.Bytes.AsBuffer());
+        }
+        catch
+        {
+            bitmap.Dispose();
+            throw;
+        }
+        return CreateSoftwareBitmapSourceAsync(bitmap, dispatcher, token, disposeInput: true);
+    }
+
+    internal static Task<ImageSource?> CreateSoftwareBitmapSourceAsync(
+        SoftwareBitmap bitmap, DispatcherQueue dispatcher, CancellationToken token, bool disposeInput = false)
+    {
+        if (token.IsCancellationRequested)
+        {
+            if (disposeInput) bitmap.Dispose();
+            return Task.FromCanceled<ImageSource?>(token);
         }
 
+        if (dispatcher.HasThreadAccess)
+            return AwaitWithOwnedCancellationAsync(
+                BuildSoftwareBitmapSourceAsync(bitmap, token, disposeInput), dispatcher, token);
+
         var completion = new TaskCompletionSource<ImageSource?>(TaskCreationOptions.RunContinuationsAsynchronously);
-        if (!dispatcher.TryEnqueue(() =>
+        if (!dispatcher.TryEnqueue(async () =>
         {
             try
             {
-                token.ThrowIfCancellationRequested();
-                completion.TrySetResult(CopyToImageSource(pixels.Width, pixels.Height, pixels.Bytes));
+                completion.TrySetResult(await BuildSoftwareBitmapSourceAsync(bitmap, token, disposeInput));
             }
             catch (OperationCanceledException) when (token.IsCancellationRequested)
             {
@@ -154,7 +193,75 @@ public static class ImageHelper
                 completion.TrySetException(ex);
             }
         }))
+        {
+            if (disposeInput) bitmap.Dispose();
             completion.TrySetResult(null);
-        return completion.Task.WaitAsync(token);
+        }
+        return AwaitWithOwnedCancellationAsync(completion.Task, dispatcher, token);
+    }
+
+    private static async Task<ImageSource?> BuildSoftwareBitmapSourceAsync(
+        SoftwareBitmap bitmap, CancellationToken token, bool disposeInput)
+    {
+        SoftwareBitmapSource? source = null;
+        try
+        {
+            if (token.IsCancellationRequested) return null;
+            source = new SoftwareBitmapSource();
+            // Keep the input bitmap alive until WinUI finishes transferring pixels.
+            await source.SetBitmapAsync(bitmap);
+            if (token.IsCancellationRequested) return null;
+            var completed = source;
+            source = null;
+            return completed;
+        }
+        finally
+        {
+            source?.Dispose();
+            if (disposeInput) bitmap.Dispose();
+        }
+    }
+
+    private static async Task<ImageSource?> AwaitWithOwnedCancellationAsync(
+        Task<ImageSource?> task, DispatcherQueue dispatcher, CancellationToken token)
+    {
+        try
+        {
+            return await task.WaitAsync(token).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException) when (token.IsCancellationRequested)
+        {
+            _ = task.ContinueWith(static (completed, state) =>
+            {
+                if (completed.IsFaulted)
+                {
+                    _ = completed.Exception;
+                    return;
+                }
+                if (completed.IsCompletedSuccessfully && completed.Result is { } orphan)
+                    DisposeOnDispatcher(orphan, (DispatcherQueue)state!);
+            }, dispatcher, CancellationToken.None, TaskContinuationOptions.ExecuteSynchronously, TaskScheduler.Default);
+            throw;
+        }
+    }
+
+    private static void DisposeOnDispatcher(ImageSource source, DispatcherQueue dispatcher)
+    {
+        if (source is not IDisposable disposable) return;
+        if (dispatcher.HasThreadAccess)
+        {
+            try { disposable.Dispose(); }
+            catch { }
+            return;
+        }
+        if (!dispatcher.TryEnqueue(() =>
+        {
+            try { disposable.Dispose(); }
+            catch { }
+        }))
+        {
+            try { disposable.Dispose(); }
+            catch { }
+        }
     }
 }

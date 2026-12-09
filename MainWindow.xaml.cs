@@ -92,6 +92,7 @@ namespace WinUIMusicPlayer
             InitializeApp();
             this.AppWindow.Closing += AppWindow_Closing;
             this.AppWindow.Changed += AppWindow_Changed;
+            this.Activated += MainWindow_Activated;
             uiSettings = new UISettings();
             uiSettings.ColorValuesChanged += UiSettings_ColorValuesChanged;
         }
@@ -142,7 +143,15 @@ namespace WinUIMusicPlayer
             {
                 App.Services.GetRequiredService<DesktopLyrics.DesktopLyricsViewModel>().IsMainWindowShown =
                     sender.IsVisible;
-                if (sender.IsVisible) QueueTaskbarProgressUpdate();
+                if (sender.IsVisible)
+                {
+                    QueueTaskbarProgressUpdate();
+                    VisibleCoverLoader.RefreshRoot(Content?.XamlRoot);
+                }
+                else
+                {
+                    CoverLoadQueue.ClearMemoryCache();
+                }
             }
 
             // 状态切换瞬间 DidPositionChange/DidSizeChange 会先于 DidPresenterChange 到达,
@@ -377,6 +386,12 @@ namespace WinUIMusicPlayer
             }
         }
 
+        private void MainWindow_Activated(object sender, WindowActivatedEventArgs args)
+        {
+            if (!_disposed && args.WindowActivationState != WindowActivationState.Deactivated)
+                VisibleCoverLoader.RefreshRoot(Content?.XamlRoot);
+        }
+
         private void OnPlaybackHdrPreferenceChanged(object? sender, PropertyChangedEventArgs args)
         {
             if (args.PropertyName == nameof(AppViewModel.PlaybackHdrEnabled))
@@ -394,6 +409,7 @@ namespace WinUIMusicPlayer
             if (dispose && !_disposed)
             {
                 _disposed = true;
+                this.Activated -= MainWindow_Activated;
                 _playbackState.PropertyChanged -= OnTaskbarPlaybackChanged;
                 _taskbarHelper?.Dispose();
                 ViewModel.PropertyChanged -= OnPlaybackHdrPreferenceChanged;

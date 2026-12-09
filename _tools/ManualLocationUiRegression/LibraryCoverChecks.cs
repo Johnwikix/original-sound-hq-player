@@ -120,7 +120,38 @@ internal sealed partial class TestWindow
             await VerifyFirstCoverRows(list, $"favorites after a stationary same-turn switch {round + 1}");
         }
 
+        await CheckAncestorCollapseRecovery(favoritesPage, list);
+        await CheckWindowHideRestoreRecovery(favoritesPage, list);
         await CheckCoverWindowClose(favoritesPage, list);
+    }
+
+    private async Task CheckAncestorCollapseRecovery(Page favoritesPage, ListView list)
+    {
+        var host = _shell.ShellFrame;
+        var scroller = Find<ScrollViewer>(list);
+        double offset = scroller.VerticalOffset;
+        host.Visibility = Visibility.Collapsed;
+        await Wait(() => CoverImage(list, 0)?.Source is null &&
+            CoverImage(list, 1)?.Source is null &&
+            CoverImage(list, 2)?.Source is null);
+        host.Visibility = Visibility.Visible;
+        await VerifyFirstCoverRows(list, "favorites after ancestor visibility restore without scrolling");
+        Check(favoritesPage.IsLoaded && Math.Abs(scroller.VerticalOffset - offset) < 1,
+            "restoring collapsed ancestor visibility reloads covers without scrolling");
+    }
+
+    private async Task CheckWindowHideRestoreRecovery(Page favoritesPage, ListView list)
+    {
+        var scroller = Find<ScrollViewer>(list);
+        double offset = scroller.VerticalOffset;
+        AppWindow.Hide();
+        await Wait(() => CoverImage(list, 0)?.Source is null &&
+            CoverImage(list, 1)?.Source is null &&
+            CoverImage(list, 2)?.Source is null);
+        AppWindow.Show(false);
+        await VerifyFirstCoverRows(list, "favorites after AppWindow hide and Show(false) without scrolling");
+        Check(favoritesPage.IsLoaded && Math.Abs(scroller.VerticalOffset - offset) < 1 && _foregroundViolations == 0,
+            "restoring hidden window reloads covers in background without scrolling");
     }
 
     private async Task CheckNestedFolderRows()
@@ -293,7 +324,11 @@ internal sealed partial class TestWindow
     {
         // Keep the UI dispatcher alive while WinUI sends the closing window's Unloaded events.
         var keeper = new Window();
-        keeper.AppWindow.IsShownInSwitchers = false;
+        nint keeperHwnd = WinRT.Interop.WindowNative.GetWindowHandle(keeper);
+        Native.SetWindowLongPtr(keeperHwnd, -20, (nint)((Native.GetWindowLongPtr(keeperHwnd, -20).ToInt64() | 0x08000000L | 0x80L) & ~0x40000L));
+        // WS_EX_TOOLWINDOW already hides the helper window from switchers when SetShownInSwitchers returns E_NOTIMPL.
+        try { keeper.AppWindow.IsShownInSwitchers = false; }
+        catch (Exception ex) when (ex is NotImplementedException or COMException) { }
         keeper.AppWindow.Move(new(-20000, -20000));
         keeper.AppWindow.Show(false);
         var dispatcher = DispatcherQueue;
@@ -385,6 +420,13 @@ internal sealed partial class TestWindow
         }
         await Wait(() => detail.Opacity == 1 && MatchesCover(image, realSong.Id));
         Check(true, $"{tag} detail displays the representative artwork in its fixed header on entry");
+
+        var host = _shell.ShellFrame;
+        host.Visibility = Visibility.Collapsed;
+        await Wait(() => image.Source is null);
+        host.Visibility = Visibility.Visible;
+        await Wait(() => detail.Opacity == 1 && MatchesCover(image, realSong.Id));
+        Check(true, $"{tag} detail restores its fixed header artwork after shell collapse without scrolling");
 
         var next = CoverTile(grid, firstVisible)!.Value.Card.Music!;
         var nextSong = next.ArtistTileSource ?? next;

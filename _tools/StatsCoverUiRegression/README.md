@@ -1,6 +1,6 @@
 # 统计页封面回归
 
-使用生产 `StatsPage.xaml(.cs)`、`StatsViewModel`、全部统计模型、`PlaybackStatsService`、`AlbumCoverBehavior`、`CoverLoadQueue`，以及真实 WinUI 调度队列、隔离 SQLite、WIC 解码与独立 `WriteableBitmap`。夹具还滚动 WinUI 列表和网格，验证可见订阅与回收后的封面，并记录磁盘缩略图与热像素缓存的托管分配。
+使用生产 `StatsPage.xaml(.cs)`、`StatsViewModel`、全部统计模型、`PlaybackStatsService`、`AlbumCoverBehavior`、`CoverLoadQueue`，以及真实 WinUI 调度队列、隔离 SQLite、WIC 解码与独立 `SoftwareBitmapSource`（优先请求保持直接写入 `WriteableBitmap`）。夹具还滚动 WinUI 列表和网格，验证可见订阅、祖先可见性恢复与回收后的封面及确定性释放，并记录磁盘缩略图与热像素缓存的托管分配。
 
 替身只提供曲库发布边界、无关播放入口和异步原始 PNG 读取；不会打开、迁移或改写用户曲库，也不访问在线封面服务。窗口在屏幕外以不激活方式显示，结果写入发布目录的 `result.txt`。测试数据库与图片位于该目录的 `artifacts`。
 

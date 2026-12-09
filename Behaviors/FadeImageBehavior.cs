@@ -147,12 +147,15 @@ namespace WinUIMusicPlayer.Behaviors
                 ImageVisibility = source is null ? Visibility.Visible : Visibility.Collapsed;
                 if (source is null) _loadState.Reset();
                 else _loadState.Commit(version, hash, usesDefault, isDark);
+                source = null;
             }
             catch (OperationCanceledException) when (token.IsCancellationRequested) { }
             catch (Exception ex) { _logger.LogError(ex, "封面切换失败"); }
             finally
             {
                 if (ReferenceEquals(_cts, request)) _cts = null;
+                if (AssociatedObject is not { } current || !ReferenceEquals(source, current.Source))
+                    (source as IDisposable)?.Dispose();
             }
         }
 

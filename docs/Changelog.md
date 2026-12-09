@@ -1,3 +1,8 @@
+## 2026-12-09 修复页面切换与后台恢复封面空白及释放回收
+
+- `VisibleCoverLoader`、`CoverScrollViewport`、`MainWindow`：监听祖先 `Visibility` 与窗口隐藏/恢复，支持 `ScrollView`/`ItemsRepeater` 多级实时视口裁剪并延长页面/转场布局收敛等待，修复切页（含播放页）和托盘恢复后封面需滚动才显示的问题；隐藏到后台时清空 `CoverLoadQueue` 内存像素缓存。
+- `CoverLoadQueue`、`ImageHelper`、`AlbumCoverBehavior`、`FadeImageBehavior`、`ImageSwitcher`、`ListeningReportViewModel`：普通封面恢复使用可确定性释放的 `SoftwareBitmapSource` 并在替换、隐藏与卸载时立即 `Dispose()`，去掉 `ImageHelper` 解码时的额外 LOH `byte[]` 拷贝。
+
 ## 2026-12-09 修复封面复用与媒体歌单删除重试
 
 - `VisibleCoverLoader` 按嵌套滚动视口的交集加载封面，文件夹切入和返回时无需滚动即可显示首屏图片。

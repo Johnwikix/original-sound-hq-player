@@ -100,7 +100,7 @@ public sealed partial class ProbeApp
         }
         if (retired.Any(reference => reference.IsAlive))
             throw new InvalidOperationException($"Retained {retired.Count(reference => reference.IsAlive)} retired software bitmap sources.");
-        Console.WriteLine("PASS all 24 retired WriteableBitmap weak references were collected.");
+        Console.WriteLine("PASS all 24 retired SoftwareBitmapSource weak references were collected.");
         root.Children.Remove(buttonLayer);
 
         async Task CheckPlaceholderAsync(ElementTheme theme)
@@ -267,7 +267,8 @@ public sealed partial class ProbeApp
         for (int index = 0; index < 24; index++)
         {
             using var bitmap = new SoftwareBitmap(BitmapPixelFormat.Bgra8, 16, 16, BitmapAlphaMode.Premultiplied);
-            var source = ImageHelper.CopyToImageSource(bitmap);
+            var source = new SoftwareBitmapSource();
+            await source.SetBitmapAsync(bitmap);
             sources.Add(new WeakReference(source));
             presenter.Show(source, TimeSpan.FromMilliseconds(250));
             if (index == 0 && animate && placeholder.Visibility != Visibility.Visible)

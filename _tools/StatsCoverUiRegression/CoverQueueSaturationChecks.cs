@@ -27,9 +27,15 @@ public sealed partial class App
         var remoteWarm = QueuedCover(9102, "remote-warm-stall-fixture");
         ToolUtils.TestRead = (request, _) => Task.FromResult<CoverData?>(new CoverData(png, request));
         foreach (var cover in new[] { localDisk, remoteDisk, remoteWarm })
-            Check(await CoverLoadQueue.EnqueueAsync(cover, default) is WriteableBitmap, $"primed {cover.ImageHash}");
+        {
+            var primed = await CoverLoadQueue.EnqueueAsync(cover, default);
+            Check(primed is SoftwareBitmapSource, $"primed {cover.ImageHash}");
+            (primed as IDisposable)?.Dispose();
+        }
         CoverLoadQueue.ClearMemoryCache();
-        Check(await CoverLoadQueue.EnqueueAsync(remoteWarm, default) is WriteableBitmap, "primed the warm pixel entry");
+        var warmPrimed = await CoverLoadQueue.EnqueueAsync(remoteWarm, default);
+        Check(warmPrimed is SoftwareBitmapSource, "primed the warm pixel entry");
+        (warmPrimed as IDisposable)?.Dispose();
 
         var started = Signal();
         var release = Signal();
@@ -75,8 +81,9 @@ public sealed partial class App
             _checks.Add($"CACHE DURING STALL: {beforeRelease}/3 hits before release; " +
                 string.Join(", ", hits.Select(hit => $"{hit.Name} {hit.Milliseconds:F1} ms")) +
                 $"; origin starts {reads.Count}, cache hits re-read from origin {reads.Count(id => id is >= 9100 and <= 9102)}");
-            Check(completedBeforeRelease && hits.All(hit => hit.Image is WriteableBitmap bitmap && ReadGreen(bitmap) == 128),
+            Check(completedBeforeRelease && hits.All(hit => hit.Image is SoftwareBitmapSource),
                 "local and remote disk thumbnails plus warm remote pixels complete while both origin lanes are full");
+            foreach (var hit in hits) (hit.Image as IDisposable)?.Dispose();
             Check(!reads.Any(id => id is >= 9100 and <= 9102),
                 "cache hits never invoke the encoded reader under saturated origin load");
             Check(reads.Count == 5, "canceling saturated producers prevents every abandoned queued read");
@@ -128,10 +135,11 @@ public sealed partial class App
             int firstRow = Array.IndexOf(starts, shared.Id);
             int unrelatedRow = Array.IndexOf(starts, 9510);
             _checks.Add($"FOREGROUND AFTER CANCEL: origin order {string.Join(",", starts)}; completed {elapsed.Elapsed.TotalMilliseconds:F1} ms");
-            Check(foreground.All(task => task.Result.Source is WriteableBitmap) &&
+            Check(foreground.All(task => task.Result.Source is SoftwareBitmapSource) &&
                 await priority is WriteableBitmap && starts.Count(id => id == shared.Id) == 1 &&
                 firstRow > 1 && starts[1] == 9800 && unrelatedRow > firstRow && unrelatedRow <= 5,
                 "new foreground rows advance after a detail cover and make progress with older ordinary work");
+            foreach (var item in foreground) (item.Result.Source as IDisposable)?.Dispose();
             Check(starts.Length == 16 && !starts.Any(id => id is >= 9601 and <= 9669) &&
                 (await Task.WhenAll(oldPage.Select(Canceled))).All(canceled => canceled) && await Canceled(inFlight),
                 "old tab work and backpressure are canceled while its shared artwork can rejoin immediately");
@@ -161,10 +169,13 @@ public sealed partial class App
         CoverLoadQueue.ClearMemoryCache();
 
         var legacy = await CoverLoadQueue.EnqueueArtworkAsync(music, default, cachedSize);
-        Check(original.Source is WriteableBitmap { PixelWidth: cachedSize } &&
-            legacy.Source is WriteableBitmap { PixelWidth: cachedSize } && reads == 1 &&
+        var legacyThumb = await CoverThumbnail.TryReadAsync(old, cachedSize, default);
+        Check(original is { Source: SoftwareBitmapSource, PixelWidth: cachedSize } &&
+            legacy is { Source: SoftwareBitmapSource, PixelWidth: cachedSize } && reads == 1 &&
             File.Exists(old) && !File.Exists(current),
             "legacy exact-size thumbnails display without rereading the original or rewriting the cache");
+        (original.Source as IDisposable)?.Dispose();
+        (legacy.Source as IDisposable)?.Dispose();
 
         int previousSize = CoverLoadQueue.CoverSize;
         CoverLoadQueue.CoverSize = cachedSize;
@@ -176,20 +187,23 @@ public sealed partial class App
             Check(report is { PixelWidth: cachedSize, PixelHeight: cachedSize },
                 "a listening report reuses the configured-size legacy thumbnail when no original is cached");
             var grid = await CoverLoadQueue.EnqueueArtworkAsync(music, default, 240);
+            int mid = (cachedSize / 2 * cachedSize + cachedSize / 2) * 4;
             Check(grid.IsFallback && grid.Version?.ImageHash == music.ImageHash &&
-                grid.Source is WriteableBitmap { PixelWidth: cachedSize } offline && legacy.Source is WriteableBitmap legacyBitmap &&
-                ReadGreen(offline) == ReadGreen(legacyBitmap) && ReadAlpha(offline, 0) == ReadAlpha(legacyBitmap, 0) &&
+                grid is { Source: SoftwareBitmapSource, PixelWidth: cachedSize } && legacyThumb is { Width: cachedSize, Height: cachedSize } &&
+                legacyThumb.Bytes[mid + 1] == 64 && legacyThumb.Bytes[mid + 3] == 255 &&
                 !File.Exists(CoverLoadQueue.GetThumbCachePath(music.ImageHash, 240)),
                 "an offline 240-pixel tile can show its 200-pixel legacy thumbnail without publishing an upscaled cache file");
+            (grid.Source as IDisposable)?.Dispose();
 
             CoverLoadQueue.CoverSize = 240;
             CoverLoadQueue.ClearMemoryCache();
             using var resizedReport = await ListeningReportImages.DecodeCoverAsync(music.ImageHash, default);
             var resizedGrid = await CoverLoadQueue.EnqueueArtworkAsync(music, default, CoverLoadQueue.CoverSize);
             Check(resizedReport is { PixelWidth: cachedSize } && resizedGrid is
-                { Source: WriteableBitmap { PixelWidth: cachedSize }, IsFallback: true } &&
+                { Source: SoftwareBitmapSource, PixelWidth: cachedSize, IsFallback: true } &&
                 !File.Exists(CoverLoadQueue.GetThumbCachePath(music.ImageHash, 240)),
                 "increasing the configured size preserves valid legacy artwork in tiles and the listening report");
+            (resizedGrid.Source as IDisposable)?.Dispose();
 
             // The common 200-pixel fallback also works after the prior selection is no longer in memory.
             CoverLoadQueue.CoverSize = 224;
@@ -198,8 +212,9 @@ public sealed partial class App
             Check(CoverLoadQueue.GetThumbnailFallbackSizes(240).SequenceEqual([300, 400, 224, 200, 150, 100]),
                 "cold fallback considers larger and smaller historical sizes in resolution order");
             var oldSize = await CoverLoadQueue.EnqueueArtworkAsync(music, default, CoverLoadQueue.CoverSize);
-            Check(oldSize is { Source: WriteableBitmap { PixelWidth: cachedSize }, IsFallback: true },
+            Check(oldSize is { Source: SoftwareBitmapSource, PixelWidth: cachedSize, IsFallback: true },
                 "the previous 200-pixel preference need not be retained in memory to reuse its thumbnail");
+            (oldSize.Source as IDisposable)?.Dispose();
         }
         finally { CoverLoadQueue.CoverSize = previousSize; }
 
@@ -209,8 +224,9 @@ public sealed partial class App
             return Task.FromResult<CoverData?>(new CoverData(png, request));
         };
         var larger = await CoverLoadQueue.EnqueueArtworkAsync(music, default, 240);
-        Check(!larger.IsFallback && larger.Source is WriteableBitmap { PixelWidth: 240 } && reads == 2,
+        Check(!larger.IsFallback && larger is { Source: SoftwareBitmapSource, PixelWidth: 240 } && reads == 2,
             "a larger cover gets the requested source resolution");
+        (larger.Source as IDisposable)?.Dispose();
     }
 
     private async Task CheckTransientQueueFailureAsync(byte[] png)
@@ -225,9 +241,10 @@ public sealed partial class App
         var failure = await CoverLoadQueue.EnqueueArtworkAsync(music, default, 150);
         var retry = await CoverLoadQueue.EnqueueArtworkAsync(music, default, 150);
         var missing = await CoverLoadQueue.EnqueueArtworkAsync(QueuedCover(9951), default, 150);
-        Check(failure.Version is null && retry.Source is WriteableBitmap &&
+        Check(failure.Version is null && retry.Source is SoftwareBitmapSource &&
             missing is { Version: not null, Source: null } && reads == 3,
             "transient source failures can be retried and differ from successful empty artwork");
+        (retry.Source as IDisposable)?.Dispose();
     }
 
     private async Task CheckArbitraryLegacyThumbnailAsync()
@@ -252,20 +269,24 @@ public sealed partial class App
             var report = ListeningReportImages.DecodeCoverAsync(old.ImageHash, default);
             using (var preview = await report)
             {
-                Check(preview is { PixelWidth: historical } && (await Task.WhenAll(first, second)).All(result => result is
-                    { Source: WriteableBitmap { PixelWidth: historical }, IsFallback: true }),
+                var results = await Task.WhenAll(first, second);
+                Check(preview is { PixelWidth: historical } && results.All(result => result is
+                    { Source: SoftwareBitmapSource, PixelWidth: historical, IsFallback: true }),
                     "concurrent tiles and the report restore an arbitrary historical 173-pixel legacy file for a 240-pixel preference");
+                foreach (var result in results) (result.Source as IDisposable)?.Dispose();
             }
 
             byte[] png = await MakeArtwork(260, 260, 128);
             ToolUtils.TestRead = (request, _) => Task.FromResult<CoverData?>(new CoverData(png, request));
             var created = await CoverLoadQueue.EnqueueArtworkAsync(fresh, default, published);
-            Check(created.Source is WriteableBitmap { PixelWidth: published }, "new indexed-size fixture is published by the real queue");
+            Check(created is { Source: SoftwareBitmapSource, PixelWidth: published }, "new indexed-size fixture is published by the real queue");
+            (created.Source as IDisposable)?.Dispose();
             CoverLoadQueue.ClearMemoryCache();
             ToolUtils.TestRead = (request, _) => Task.FromResult<CoverData?>(new CoverData([], request));
             var next = await CoverLoadQueue.EnqueueArtworkAsync(fresh, default, wanted);
-            Check(next is { Source: WriteableBitmap { PixelWidth: published }, IsFallback: true },
+            Check(next is { Source: SoftwareBitmapSource, PixelWidth: published, IsFallback: true },
                 "a thumbnail published after the initial disk inspection becomes an available fallback");
+            (next.Source as IDisposable)?.Dispose();
 
             using (PlaybackCoverCache.BeginClear())
             {
@@ -275,8 +296,9 @@ public sealed partial class App
             const int replaced = 175;
             await SeedThumbnailAsync(CoverLoadQueue.GetThumbCachePath(old.ImageHash, replaced), replaced);
             var afterClear = await CoverLoadQueue.EnqueueArtworkAsync(old, default, wanted);
-            Check(afterClear is { Source: WriteableBitmap { PixelWidth: replaced }, IsFallback: true },
+            Check(afterClear is { Source: SoftwareBitmapSource, PixelWidth: replaced, IsFallback: true },
                 "a cache clear invalidates the old size index and reads current files in the new generation");
+            (afterClear.Source as IDisposable)?.Dispose();
         }
         finally
         {

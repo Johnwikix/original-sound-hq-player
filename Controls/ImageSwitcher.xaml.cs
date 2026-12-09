@@ -205,7 +205,7 @@ namespace WinUIMusicPlayer.Controls
                     imageSource = await LoadDefaultCoverAsync(isDark, token);
 
                 token.ThrowIfCancellationRequested();
-                if (!_loadState.IsCurrent(version)) return;
+                if (!_loadState.IsCurrent(version) || !IsActive || !IsLoaded || _scenePreviewSuppressed) return;
 
                 bool animate = imageSource is not null && AlbumArtImage.Source is not null && _loadState.CanAnimateTo(usesDefault);
                 if (!animate)
@@ -220,6 +220,7 @@ namespace WinUIMusicPlayer.Controls
                 {
                     _loadState.Commit(version, newHash, usesDefault, isDark);
                     _presentedHash = usesDefault ? null : newHash;
+                    imageSource = null;
                 }
                 else _loadState.Reset();
             }
@@ -230,6 +231,8 @@ namespace WinUIMusicPlayer.Controls
             finally
             {
                 if (ReferenceEquals(_cts, cts)) _cts = null;
+                if (!IsSourceOwned(imageSource))
+                    DisposeImageSource(imageSource);
             }
         }
 
@@ -401,6 +404,20 @@ namespace WinUIMusicPlayer.Controls
             image.Source = null;
             image.Source = source;
 
+            // A source can be temporarily shared by the two transition images.
+            // Release it only after neither control owns it anymore.
+            if (previous is not null
+                && !ReferenceEquals(previous, AlbumArtImage.Source)
+                && !ReferenceEquals(previous, LastAlbumArtImage.Source))
+            {
+                DisposeImageSource(previous);
+            }
+        }
+
+        private static void DisposeImageSource(ImageSource? source)
+        {
+            try { (source as IDisposable)?.Dispose(); }
+            catch (Exception ex) { _logger.LogDebug(ex, "释放播放封面失败"); }
         }
 
         private bool IsSourceOwned(ImageSource? source) =>

@@ -103,8 +103,18 @@ public class AlbumCoverBehavior : Behavior<Image>, IBehavior
             return;
         }
 
-        if (AssociatedObject is not { } image) return;
-        image.Source = artwork.Source;
+        if (AssociatedObject is not { } image)
+        {
+            DisposeSource(artwork.Source);
+            return;
+        }
+        var previous = image.Source;
+        if (!ReferenceEquals(previous, artwork.Source))
+        {
+            image.Source = null;
+            image.Source = artwork.Source;
+            DisposeSource(previous);
+        }
         if (_fadeInStoryboard is null)
         {
             var animation = new DoubleAnimation
@@ -128,7 +138,15 @@ public class AlbumCoverBehavior : Behavior<Image>, IBehavior
     {
         _fadeInStoryboard?.Stop();
         if (AssociatedObject is not { } image) return;
+        var previous = image.Source;
         image.Source = null;
         image.Opacity = 0;
+        DisposeSource(previous);
+    }
+
+    private static void DisposeSource(ImageSource? source)
+    {
+        try { (source as IDisposable)?.Dispose(); }
+        catch { }
     }
 }

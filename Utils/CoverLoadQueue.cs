@@ -183,7 +183,8 @@ internal static class CoverLoadQueue
         }
     }
 
-    internal readonly record struct CoverArtwork(ImageSource? Source, Color EdgeColor, CoverRequest? Version, bool IsFallback = false);
+    internal readonly record struct CoverArtwork(ImageSource? Source, Color EdgeColor, CoverRequest? Version,
+        bool IsFallback = false, int PixelWidth = 0, int PixelHeight = 0);
 
     public static async Task<ImageSource?> EnqueueAsync(Music music, CancellationToken token, bool prioritize = false)
     {
@@ -237,10 +238,22 @@ internal static class CoverLoadQueue
         if (result.Pixels is not { } pixels) return new(null, default, result.Version);
 
         var color = readColor ? ReadEdgeColor(pixels) : default;
-        if (dispatcher.HasThreadAccess) return CreateArtwork(result.Version, pixels, color, isFallback, token);
-        return await dispatcher.EnqueueAsync(() => CreateArtwork(result.Version, pixels, color, isFallback, token),
-            prioritize ? DispatcherQueuePriority.High : DispatcherQueuePriority.Normal)
-            .WaitAsync(token).ConfigureAwait(false);
+        if (prioritize)
+        {
+            if (dispatcher.HasThreadAccess) return CreateArtwork(result.Version, pixels, color, isFallback, token);
+            return await dispatcher.EnqueueAsync(() => CreateArtwork(result.Version, pixels, color, isFallback, token),
+                DispatcherQueuePriority.High).WaitAsync(token).ConfigureAwait(false);
+        }
+
+        var source = await CreateSoftwareBitmapSourceAsync(result.Version, pixels, dispatcher, token).ConfigureAwait(false);
+        if (source is null) return default;
+        if (token.IsCancellationRequested || Volatile.Read(ref _stopped) || !result.Version.IsCurrent())
+        {
+            DisposeOnDispatcher(source, dispatcher);
+            token.ThrowIfCancellationRequested();
+            return default;
+        }
+        return new(source, color, result.Version, isFallback, pixels.Width, pixels.Height);
     }
 
     // A bitmap belongs to the dispatcher and consumer that requested it. Its native backing
@@ -253,7 +266,107 @@ internal static class CoverLoadQueue
         using (var stream = bitmap.PixelBuffer.AsStream())
             stream.Write(pixels.Bytes);
         bitmap.Invalidate();
-        return new(bitmap, color, version, isFallback);
+        return new(bitmap, color, version, isFallback, pixels.Width, pixels.Height);
+    }
+
+    private static Task<ImageSource?> CreateSoftwareBitmapSourceAsync(
+        CoverRequest version, CoverThumbnail.Pixels pixels, DispatcherQueue dispatcher, CancellationToken token)
+    {
+        if (token.IsCancellationRequested) return Task.FromCanceled<ImageSource?>(token);
+        if (Volatile.Read(ref _stopped) || !version.IsCurrent()) return Task.FromResult<ImageSource?>(null);
+        if (dispatcher.HasThreadAccess)
+            return AwaitWithOwnedCancellationAsync(BuildSoftwareBitmapSourceAsync(version, pixels, token), dispatcher, token);
+
+        var completion = new TaskCompletionSource<ImageSource?>(TaskCreationOptions.RunContinuationsAsynchronously);
+        if (!dispatcher.TryEnqueue(async () =>
+        {
+            try
+            {
+                completion.TrySetResult(await BuildSoftwareBitmapSourceAsync(version, pixels, token));
+            }
+            catch (OperationCanceledException) when (token.IsCancellationRequested)
+            {
+                completion.TrySetCanceled(token);
+            }
+            catch (Exception ex)
+            {
+                completion.TrySetException(ex);
+            }
+        }))
+        {
+            completion.TrySetResult(null);
+        }
+        return AwaitWithOwnedCancellationAsync(completion.Task, dispatcher, token);
+    }
+
+    private static async Task<ImageSource?> BuildSoftwareBitmapSourceAsync(
+        CoverRequest version, CoverThumbnail.Pixels pixels, CancellationToken token)
+    {
+        if (token.IsCancellationRequested || Volatile.Read(ref _stopped) || !version.IsCurrent()) return null;
+        SoftwareBitmapSource? source = null;
+        try
+        {
+            using var softwareBitmap = new SoftwareBitmap(
+                BitmapPixelFormat.Bgra8,
+                pixels.Width,
+                pixels.Height,
+                BitmapAlphaMode.Premultiplied);
+            softwareBitmap.CopyFromBuffer(pixels.Bytes.AsBuffer());
+            source = new SoftwareBitmapSource();
+            // Keep SoftwareBitmap alive and avoid canceling WinRT mid-transfer.
+            await source.SetBitmapAsync(softwareBitmap);
+            if (token.IsCancellationRequested || Volatile.Read(ref _stopped) || !version.IsCurrent()) return null;
+            var completed = source;
+            source = null;
+            return completed;
+        }
+        finally
+        {
+            source?.Dispose();
+        }
+    }
+
+    private static async Task<ImageSource?> AwaitWithOwnedCancellationAsync(
+        Task<ImageSource?> task, DispatcherQueue dispatcher, CancellationToken token)
+    {
+        try
+        {
+            return await task.WaitAsync(token).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException) when (token.IsCancellationRequested)
+        {
+            _ = task.ContinueWith(static (completed, state) =>
+            {
+                if (completed.IsFaulted)
+                {
+                    _ = completed.Exception;
+                    return;
+                }
+                if (completed.IsCompletedSuccessfully && completed.Result is { } orphan)
+                    DisposeOnDispatcher(orphan, (DispatcherQueue)state!);
+            }, dispatcher, CancellationToken.None, TaskContinuationOptions.ExecuteSynchronously, TaskScheduler.Default);
+            throw;
+        }
+    }
+
+    private static void DisposeOnDispatcher(ImageSource source, DispatcherQueue dispatcher)
+    {
+        if (source is not IDisposable disposable) return;
+        if (dispatcher.HasThreadAccess)
+        {
+            try { disposable.Dispose(); }
+            catch { }
+            return;
+        }
+        if (!dispatcher.TryEnqueue(() =>
+        {
+            try { disposable.Dispose(); }
+            catch { }
+        }))
+        {
+            try { disposable.Dispose(); }
+            catch { }
+        }
     }
 
     private static async Task<DecodedCover?> EnqueuePixelsAsync(CoverRequest version, int size, WorkPriority priority, CancellationToken token,

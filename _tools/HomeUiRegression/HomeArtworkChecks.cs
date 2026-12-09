@@ -35,8 +35,10 @@ internal sealed partial class HomePolishWindow
             string file = CoverLoadQueue.GetThumbCachePath(music.ImageHash, 150);
             long length = File.Exists(file) ? new FileInfo(file).Length : 0;
             Assert(cancelled && !File.Exists(file), $"cancelled decode remains cancelled and cannot publish a partial thumbnail (cancelled={cancelled}, bytes={length})");
-            Assert(await CoverLoadQueue.EnqueueAsync(music, CancellationToken.None) is WriteableBitmap,
+            var initialCover = await CoverLoadQueue.EnqueueAsync(music, CancellationToken.None);
+            Assert(initialCover is SoftwareBitmapSource,
                 "native decode created the initial thumbnail");
+            (initialCover as IDisposable)?.Dispose();
             byte[] original = await File.ReadAllBytesAsync(file);
             Assert(original.Length == 54 + 150 * 150 * 4, "native decode publishes a complete thumbnail");
             var pixels = await CoverThumbnail.TryReadAsync(file, 150, CancellationToken.None)

@@ -613,7 +613,9 @@ internal sealed partial class TestWindow : Window
     {
         nint hwnd = _hwnd = WinRT.Interop.WindowNative.GetWindowHandle(this);
         Native.SetWindowLongPtr(hwnd, -20, (nint)((Native.GetWindowLongPtr(hwnd, -20).ToInt64() | 0x08000000L | 0x80L) & ~0x40000L));
-        AppWindow.IsShownInSwitchers = false;
+        // WS_EX_TOOLWINDOW already hides the fixture window from switchers when SetShownInSwitchers returns E_NOTIMPL.
+        try { AppWindow.IsShownInSwitchers = false; }
+        catch (Exception ex) when (ex is NotImplementedException or COMException) { }
         AppWindow.MoveAndResize(new RectInt32(-20000, -20000, 1060, 780));
         AppWindow.Show(false);
     }
