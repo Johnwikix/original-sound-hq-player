@@ -69,6 +69,7 @@ public sealed partial class App
             await CheckVisibleCoversAsync(frame, new GridView(), png, otherPng);
             await CheckNestedScrollViewItemsRepeaterAsync(frame, png);
             await CheckFixedArtworkAsync(frame, png);
+            await CheckWindowResizeRetryAfterFailureAsync(frame, png);
             await CheckQueueAllocationAsync(png);
             await CheckQueueShutdownAsync(png);
         }
@@ -287,6 +288,7 @@ public sealed partial class App
         Check(reads[first.Id] == previous + 1, $"{list.GetType().Name} coalesces in-place updates in a reused container");
 
         var beforeCollapse = (SoftwareBitmapSource)ArtworkFor(list, first)!.Source!;
+        await Task.Delay(600);
         list.Visibility = Visibility.Collapsed;
         await Until(() => ArtworkFor(list, first)?.Source is null,
             $"{list.GetType().Name} clears visible artwork when collapsed");
@@ -348,6 +350,7 @@ public sealed partial class App
                 "nested ScrollView/ItemsRepeater loads visible artwork");
             var firstImage = (Image)((FrameworkElement)repeater.TryGetElement(0)!).FindName("Artwork");
             var loadedSource = (SoftwareBitmapSource)firstImage.Source!;
+            await Task.Delay(600);
             outerScroll.Visibility = Visibility.Collapsed;
             await Until(() => firstImage.Source is null, "nested ScrollView/ItemsRepeater clears artwork on ancestor collapse");
             await AssertDisposedAsync(loadedSource, "nested ScrollView/ItemsRepeater collapse");
@@ -433,6 +436,7 @@ public sealed partial class App
         host.Children.Add(artwork);
         await Until(() => image.Source is WriteableBitmap bitmap && ReadGreen(bitmap) == 128,
             "visible fixed cover without a scroll presenter");
+        await Task.Delay(600);
         host.Visibility = Visibility.Collapsed;
         await Until(() => image.Source is null, "fixed cover clears when ancestor collapses");
         host.Visibility = Visibility.Visible;
@@ -476,6 +480,83 @@ public sealed partial class App
         await Until(() => image.Source is WriteableBitmap, "same cover loads after returning to the fixed host");
         Check(true, "reparenting switches between the fixed and scrolling visibility rules");
         frame.Content = null;
+    }
+
+    private async Task CheckWindowResizeRetryAfterFailureAsync(Frame frame, byte[] png)
+    {
+        var originalSize = MainWindow.AppWindow.ClientSize;
+        var host = new Grid
+        {
+            Width = 96,
+            Height = 96,
+            HorizontalAlignment = HorizontalAlignment.Left,
+            VerticalAlignment = VerticalAlignment.Top
+        };
+        var image = new Image
+        {
+            Width = 96,
+            Height = 96,
+            HorizontalAlignment = HorizontalAlignment.Center,
+            VerticalAlignment = VerticalAlignment.Center
+        };
+        var behavior = new AlbumCoverBehavior();
+        Interaction.GetBehaviors(image).Add(behavior);
+        host.Children.Add(image);
+
+        int reads = 0;
+        ToolUtils.TestRead = (request, _) =>
+        {
+            if (Interlocked.Increment(ref reads) == 1)
+                throw new IOException("transient initial cover failure");
+            return Task.FromResult<CoverData?>(new CoverData(png, request));
+        };
+
+        try
+        {
+            frame.Content = host;
+            await Until(() => host.IsLoaded && host.ActualWidth > 0, "resize retry host loaded");
+            behavior.Music = QueuedCover(6250);
+            await Until(() => Volatile.Read(ref reads) == 1, "initial cover read attempted");
+            await Task.Delay(550);
+            Check(Volatile.Read(ref reads) == 1 && image.Source is null,
+                "failed initial cover stays blank past the 400 ms settle window");
+
+            MainWindow.AppWindow.ResizeClient(new(originalSize.Width + 60, originalSize.Height + 40));
+            await Until(() => Volatile.Read(ref reads) == 2 && image.Source is SoftwareBitmapSource,
+                "visible cover retries a transient initial failure when the window resizes");
+
+            MainWindow.AppWindow.ResizeClient(originalSize);
+            await Task.Delay(150);
+            Check(Volatile.Read(ref reads) == 2,
+                "already loaded visible cover does not reread on a subsequent window resize");
+
+            int permanentReads = 0;
+            ToolUtils.TestRead = (_, _) =>
+            {
+                Interlocked.Increment(ref permanentReads);
+                throw new IOException("persistent cover failure");
+            };
+            behavior.Music = QueuedCover(6251);
+            await Until(() => Volatile.Read(ref permanentReads) == 1, "persistent failure initial attempt");
+            await Task.Delay(550);
+            Check(Volatile.Read(ref permanentReads) == 1,
+                "persistent failure does not auto-retry during internal settle ticks");
+
+            MainWindow.AppWindow.ResizeClient(new(originalSize.Width + 60, originalSize.Height + 40));
+            await Until(() => Volatile.Read(ref permanentReads) >= 2,
+                "persistent failure retries once when the window resizes");
+            await Task.Delay(100);
+            int afterResize = Volatile.Read(ref permanentReads);
+            await Task.Delay(550);
+            Check(Volatile.Read(ref permanentReads) == afterResize,
+                "post-resize internal settle ticks do not trigger extra retries on a persistent failure");
+        }
+        finally
+        {
+            MainWindow.AppWindow.ResizeClient(originalSize);
+            frame.Content = null;
+            await Until(() => !host.IsLoaded, "resize retry host detached");
+        }
     }
 
     private async Task CheckQueueAllocationAsync(byte[] artwork)

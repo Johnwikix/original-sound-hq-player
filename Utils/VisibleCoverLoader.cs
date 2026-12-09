@@ -26,7 +26,7 @@ internal sealed class VisibleCoverLoader
     private readonly Action _scheduleRefresh;
     private readonly Action _refreshIntersection;
     private readonly Action _ancestorVisibilityChanged;
-    private readonly Action<bool, bool> _rootChanged;
+    private readonly Action<bool, bool, bool> _rootChanged;
     private readonly Action _scopeChanged;
     private readonly bool _readColor;
     private readonly bool _usesCoverSize;
@@ -36,7 +36,8 @@ internal sealed class VisibleCoverLoader
     private CoverScrollViewport? _scrollViewport;
     private List<CoverScrollViewport>? _outerViewports;
     private UIElement? _collapsedElement;
-    private CoverVisibilityObserver? _collapsedObserver;
+    private List<CoverVisibilityObserver>? _watchedObservers;
+    private bool _watchingVisibleAncestors;
     private LibraryCoverScope? _scope;
     private Music? _music;
     private Music? _observed;
@@ -77,6 +78,8 @@ internal sealed class VisibleCoverLoader
             _usesRootBounds == usesRootBounds &&
             CollectionsMarshal.AsSpan(_outerViewports).SequenceEqual(CollectionsMarshal.AsSpan(outerViewports)))
         {
+            if (_watchingVisibleAncestors)
+                WatchVisibleAncestors(frame, root?.Content);
             ObserveLayout();
             ScheduleRefresh();
             return;
@@ -110,7 +113,7 @@ internal sealed class VisibleCoverLoader
         _scrollViewport?.Forget(_refreshIntersection);
         if (_outerViewports is not null)
             foreach (var viewport in _outerViewports) viewport.Forget(_refreshIntersection);
-        SetCollapsedAncestor(null);
+        ClearWatchedAncestors();
         if (_scope is not null) _scope.Changed -= _scopeChanged;
         _frame = null;
         _root = null;
@@ -158,17 +161,24 @@ internal sealed class VisibleCoverLoader
         ScheduleRefresh();
     }
 
-    private void OnRootChanged(bool scaleChanged, bool observeSettle)
+    private void OnRootChanged(bool scaleChanged, bool observeSettle, bool isRootChange)
     {
         if (observeSettle) ObserveLayout();
-        if (scaleChanged) ScheduleRefresh();
-        else RefreshIntersection();
+        if (scaleChanged)
+        {
+            ScheduleRefresh();
+            return;
+        }
+        RefreshIntersection();
+        if (isRootChange && _intersects && _load is null && _attempted is null)
+            ScheduleRefresh();
     }
 
     private void OnAncestorVisibilityChanged()
     {
-        ObserveLayout();
         RefreshIntersection();
+        if (_collapsedElement is null && _frame is not null)
+            ObserveLayout();
     }
 
     private void OnScopeChanged()
@@ -193,19 +203,77 @@ internal sealed class VisibleCoverLoader
             _rootObserver?.ObserveSettle();
     }
 
-    private void SetCollapsedAncestor(UIElement? element)
+    private void WatchVisibleAncestors(FrameworkElement frame, UIElement? rootContent)
     {
-        if (ReferenceEquals(_collapsedElement, element)) return;
-        _collapsedObserver?.Forget(_ancestorVisibilityChanged);
+        ClearWatchedAncestors();
+        var observers = _watchedObservers ??= new List<CoverVisibilityObserver>(16);
+        for (DependencyObject? node = frame; node is UIElement element; node = VisualTreeHelper.GetParent(node))
+        {
+            var observer = CoverVisibilityObserver.Get(element);
+            observer.Observe(_ancestorVisibilityChanged);
+            observers.Add(observer);
+            if (ReferenceEquals(node, rootContent)) break;
+        }
+        _watchingVisibleAncestors = true;
+    }
+
+    private void WatchSingleAncestor(UIElement element)
+    {
+        if (!_watchingVisibleAncestors && ReferenceEquals(_collapsedElement, element)) return;
+        var target = CoverVisibilityObserver.Get(element);
+        bool alreadySubscribed = false;
+        if (_watchedObservers is { Count: > 0 } observers)
+        {
+            for (int i = 0; i < observers.Count; i++)
+            {
+                var observer = observers[i];
+                if (!alreadySubscribed && ReferenceEquals(observer, target))
+                {
+                    alreadySubscribed = true;
+                    continue;
+                }
+                observer.Forget(_ancestorVisibilityChanged);
+            }
+            observers.Clear();
+        }
+        else
+        {
+            observers = _watchedObservers = new List<CoverVisibilityObserver>(16);
+        }
+        if (!alreadySubscribed) target.Observe(_ancestorVisibilityChanged);
+        observers.Add(target);
         _collapsedElement = element;
-        _collapsedObserver = element is null ? null : CoverVisibilityObserver.Get(element);
-        _collapsedObserver?.Observe(_ancestorVisibilityChanged);
+        _watchingVisibleAncestors = false;
+    }
+
+    private void ClearWatchedAncestors()
+    {
+        if (_watchedObservers is { Count: > 0 } observers)
+        {
+            for (int i = 0; i < observers.Count; i++)
+                observers[i].Forget(_ancestorVisibilityChanged);
+            observers.Clear();
+        }
+        _collapsedElement = null;
+        _watchingVisibleAncestors = false;
     }
 
     private bool UpdateIntersection()
     {
         bool intersects = IntersectsViewport(out var collapsedAncestor);
-        SetCollapsedAncestor(intersects ? null : collapsedAncestor);
+        if (intersects)
+        {
+            if (!_watchingVisibleAncestors && _frame is { } frame)
+                WatchVisibleAncestors(frame, _root?.Content);
+        }
+        else if (collapsedAncestor is not null)
+        {
+            WatchSingleAncestor(collapsedAncestor);
+        }
+        else
+        {
+            ClearWatchedAncestors();
+        }
         if (intersects == _intersects) return false;
         _intersects = intersects;
         if (_usesCoverSize)

@@ -86,8 +86,8 @@ public sealed partial class App : Application
 
             // Prime the empty index, then deliver the library/mapping asynchronously like startup.
             queries.FindById(1);
-            var first = new Music { Id = 1, Path = await CreateCoverAsync(fixture, "first", 2) };
-            var second = new Music { Id = 2, Path = await CreateCoverAsync(fixture, "second", 3) };
+            var first = new Music { Id = 1, Path = await CreateCoverAsync(fixture, "first", 2, blue: 20, green: 210, red: 30) };
+            var second = new Music { Id = 2, Path = await CreateCoverAsync(fixture, "second", 3, blue: 220, green: 40, red: 30) };
             var mappings = await Task.Run(() => new List<PlayListMusic>
             {
                 new() { PlayListId = 1, MusicId = 1, Order = 1 },
@@ -103,7 +103,7 @@ public sealed partial class App : Application
                 if (e.PropertyName == nameof(PlayList.CoverMusic)) coverChanges++;
             };
             PlaylistSummaryProjection.Refresh(playlists, mappings, queries);
-            await Until(() => HasGridCover(CoverImage(page.TestGrid, playlist)),
+            await UntilGridCoverColorAsync(() => CoverImage(page.TestGrid, playlist), blue: 220, green: 40, red: 30,
                 "late mapping updates existing card without changing Id or persisted SongCount");
             Check(playlist.SongCount == 2 && empty.CoverMusic == null, "missing tracks and empty playlists are handled");
             Check(coverChanges == 1, "cover change is notified independently of song count");
@@ -111,15 +111,13 @@ public sealed partial class App : Application
             var initialGridSource = CoverImage(page.TestGrid, playlist)!.Source!;
             mappings[0].Order = 4;
             PlaylistSummaryProjection.Refresh(playlists, mappings, queries);
-            await Until(() => HasGridCover(CoverImage(page.TestGrid, playlist)) &&
-                !ReferenceEquals(CoverImage(page.TestGrid, playlist)!.Source, initialGridSource),
-                "reorder updates cover with unchanged count");
+            await UntilGridCoverColorAsync(() => CoverImage(page.TestGrid, playlist), blue: 20, green: 210, red: 30,
+                "reorder updates cover with unchanged count", previousSource: initialGridSource);
             var reorderedGridSource = CoverImage(page.TestGrid, playlist)!.Source!;
             library.Replace([second]);
             PlaylistSummaryProjection.Refresh(playlists, mappings, queries);
-            await Until(() => HasGridCover(CoverImage(page.TestGrid, playlist)) &&
-                !ReferenceEquals(CoverImage(page.TestGrid, playlist)!.Source, reorderedGridSource),
-                "library deletion selects remaining track");
+            await UntilGridCoverColorAsync(() => CoverImage(page.TestGrid, playlist), blue: 220, green: 40, red: 30,
+                "library deletion selects remaining track", previousSource: reorderedGridSource);
             Check(playlist.SongCount == 1, "deleted library track leaves count consistent");
             await CheckDetailCoverAsync(host, page, playlist, first, second);
 
@@ -127,7 +125,8 @@ public sealed partial class App : Application
             playlists.Add(newlyAdded);
             mappings.Add(new() { PlayListId = 3, MusicId = 2, Order = 1 });
             PlaylistSummaryProjection.Refresh(playlists, mappings, queries);
-            await Until(() => HasGridCover(CoverImage(page.TestGrid, newlyAdded)), "new playlist gets cover");
+            await UntilGridCoverColorAsync(() => CoverImage(page.TestGrid, newlyAdded), blue: 220, green: 40, red: 30,
+                "new playlist gets cover");
             var offline = new PlayListMusic { PlayListId = imported.Id, M3u8Path = "offline.wav", Order = 1 };
             mappings.Add(offline);
             PlaylistSummaryProjection.Refresh(playlists, mappings, queries);
@@ -246,7 +245,7 @@ public sealed partial class App : Application
         await Until(() => tracker.Card is null, "native container recycling clears the hovered item");
     }
 
-    private static async Task<string> CreateCoverAsync(string directory, string name, int size)
+    private static async Task<string> CreateCoverAsync(string directory, string name, int size, byte blue, byte green, byte red)
     {
         string path = Path.Combine(directory, name + ".png");
         using var stream = File.Create(path);
@@ -254,8 +253,9 @@ public sealed partial class App : Application
         var pixels = new byte[size * size * 4];
         for (int i = 0; i < pixels.Length; i += 4)
         {
-            pixels[i + 1] = 210;
-            pixels[i + 2] = 45;
+            pixels[i] = blue;
+            pixels[i + 1] = green;
+            pixels[i + 2] = red;
             pixels[i + 3] = 255;
         }
         encoder.SetPixelData(BitmapPixelFormat.Bgra8, BitmapAlphaMode.Premultiplied, (uint)size, (uint)size, 96, 96, pixels);
@@ -263,8 +263,56 @@ public sealed partial class App : Application
         return path;
     }
 
-    private static bool HasGridCover(Image? image) =>
-        image is { ActualWidth: > 0, ActualHeight: > 0, Source: SoftwareBitmapSource };
+    private static async Task UntilGridCoverColorAsync(
+        Func<Image?> getImage, byte blue, byte green, byte red, string message, ImageSource? previousSource = null)
+    {
+        string lastState = "no-image";
+        long end = Environment.TickCount64 + 10_000;
+        while (Environment.TickCount64 < end)
+        {
+            var image = getImage();
+            if (image is { IsLoaded: true, ActualWidth: > 0, ActualHeight: > 0, Opacity: >= 0.99, Source: SoftwareBitmapSource current } &&
+                (previousSource is null || !ReferenceEquals(current, previousSource)))
+            {
+                try
+                {
+                    var rendered = new RenderTargetBitmap();
+                    await rendered.RenderAsync(image);
+                    if (rendered.PixelWidth > 0 && rendered.PixelHeight > 0)
+                    {
+                        byte[] pixels = (await rendered.GetPixelsAsync()).ToArray();
+                        int center = (rendered.PixelHeight / 2 * rendered.PixelWidth + rendered.PixelWidth / 2) * 4;
+                        if (center + 3 < pixels.Length)
+                        {
+                            byte b = pixels[center];
+                            byte g = pixels[center + 1];
+                            byte r = pixels[center + 2];
+                            byte a = pixels[center + 3];
+                            lastState = $"{rendered.PixelWidth}x{rendered.PixelHeight} BGRA=({b},{g},{r},{a})";
+                            if (a >= 240 && Math.Abs(b - blue) <= 15 &&
+                                Math.Abs(g - green) <= 15 && Math.Abs(r - red) <= 15)
+                                return;
+                        }
+                    }
+                    else
+                    {
+                        lastState = $"rendered {rendered.PixelWidth}x{rendered.PixelHeight}";
+                    }
+                }
+                catch (Exception ex)
+                {
+                    lastState = ex.GetType().Name + ": " + ex.Message;
+                }
+            }
+            else
+            {
+                lastState = image is null ? "null-image"
+                    : $"loaded={image.IsLoaded}, size={image.ActualWidth:F0}x{image.ActualHeight:F0}, opacity={image.Opacity:F2}, src={image.Source?.GetType().Name ?? "null"}";
+            }
+            await Task.Delay(25);
+        }
+        throw new TimeoutException($"{message} (expected BGR=({blue},{green},{red}), last={lastState})");
+    }
 
     private static bool HasCover(Image? image, int size) =>
         image is { ActualWidth: > 0, ActualHeight: > 0, Source: WriteableBitmap bitmap } &&

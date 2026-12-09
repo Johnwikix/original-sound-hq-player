@@ -329,7 +329,7 @@ internal sealed class CoverRootObserver
     private readonly TypedEventHandler<DispatcherQueueTimer, object> _onSettleTick;
     private readonly TypedEventHandler<DispatcherQueueTimer, object> _onRetryTick;
     private AppWindow? _appWindow;
-    private Action<bool, bool>? _changed;
+    private Action<bool, bool, bool>? _changed;
     private double _lastScale;
     private bool _subscribed;
     private bool _windowSubscribed;
@@ -386,13 +386,13 @@ internal sealed class CoverRootObserver
         }
     }
 
-    internal void Observe(Action<bool, bool> changed)
+    internal void Observe(Action<bool, bool, bool> changed)
     {
         EnsureSubscribed();
         _changed += changed;
     }
 
-    internal void Forget(Action<bool, bool> changed)
+    internal void Forget(Action<bool, bool, bool> changed)
     {
         _changed -= changed;
         if (_changed is not null) return;
@@ -445,7 +445,7 @@ internal sealed class CoverRootObserver
         if (_changed is null) return;
         EnsureSubscribed();
         bool windowVisible = IsWindowVisible;
-        Notify(scaleChanged: false, observeSettle: _root.IsHostVisible || windowVisible);
+        Notify(scaleChanged: false, observeSettle: _root.IsHostVisible || windowVisible, isRootChange: true);
         if (windowVisible && !_root.IsHostVisible)
             StartHostVisibilityRetry();
     }
@@ -484,7 +484,8 @@ internal sealed class CoverRootObserver
     private DispatcherQueue? TryGetDispatcher() =>
         (_layoutTarget ?? _root.Content as FrameworkElement)?.DispatcherQueue ?? DispatcherQueue.GetForCurrentThread();
 
-    private void Notify(bool scaleChanged, bool observeSettle) => _changed?.Invoke(scaleChanged, observeSettle);
+    private void Notify(bool scaleChanged, bool observeSettle, bool isRootChange) =>
+        _changed?.Invoke(scaleChanged, observeSettle, isRootChange);
 
     private void OnRootChanged(XamlRoot sender, XamlRootChangedEventArgs args)
     {
@@ -493,7 +494,7 @@ internal sealed class CoverRootObserver
         _lastScale = scale;
         if (sender.IsHostVisible)
             StopHostVisibilityRetry();
-        Notify(scaleChanged, observeSettle: sender.IsHostVisible);
+        Notify(scaleChanged, observeSettle: sender.IsHostVisible, isRootChange: true);
     }
 
     private void OnAppWindowChanged(AppWindow sender, AppWindowChangedEventArgs args)
@@ -502,11 +503,11 @@ internal sealed class CoverRootObserver
         if (!IsWindowVisible)
         {
             StopHostVisibilityRetry();
-            Notify(scaleChanged: false, observeSettle: false);
+            Notify(scaleChanged: false, observeSettle: false, isRootChange: true);
             return;
         }
 
-        Notify(scaleChanged: false, observeSettle: true);
+        Notify(scaleChanged: false, observeSettle: true, isRootChange: true);
         if (!_root.IsHostVisible)
             StartHostVisibilityRetry();
     }
@@ -554,14 +555,14 @@ internal sealed class CoverRootObserver
         if (_root.IsHostVisible)
         {
             StopHostVisibilityRetry();
-            Notify(scaleChanged: false, observeSettle: true);
+            Notify(scaleChanged: false, observeSettle: true, isRootChange: true);
             return;
         }
         int nextIndex = _retryIndex + 1;
         if (nextIndex >= RetryDelaysMs.Length)
         {
             StopHostVisibilityRetry();
-            Notify(scaleChanged: false, observeSettle: false);
+            Notify(scaleChanged: false, observeSettle: false, isRootChange: true);
             return;
         }
         _retryIndex = nextIndex;
@@ -648,12 +649,12 @@ internal sealed class CoverRootObserver
     {
         sender.Stop();
         StopObservingLayout();
-        if (_changed is not null) Notify(scaleChanged: false, observeSettle: false);
+        if (_changed is not null) Notify(scaleChanged: false, observeSettle: false, isRootChange: false);
     }
 
     private void PublishSettle()
     {
         _settleNotifyQueued = false;
-        if (_changed is not null) Notify(scaleChanged: false, observeSettle: false);
+        if (_changed is not null) Notify(scaleChanged: false, observeSettle: false, isRootChange: false);
     }
 }

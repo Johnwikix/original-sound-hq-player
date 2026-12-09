@@ -1,3 +1,7 @@
+## 2026-12-09 修复窗口缩放重试与稳态祖先折叠释放
+
+- `CoverScrollViewport`、`VisibleCoverLoader`：区分真实根/窗口变更与内部布局收敛通知，让首次失败或回退缩略图的可见封面在调整窗口大小后恢复重试且不在收敛期内重复请求；封面可见/加载中持续通过共享 `CoverVisibilityObserver` 监听祖先 `Visibility`，越过 400 ms 布局观察期后折叠祖先也能立即取消加载并释放图片。
+
 ## 2026-12-09 修复页面切换与后台恢复封面空白及释放回收
 
 - `VisibleCoverLoader`、`CoverScrollViewport`、`MainWindow`：监听祖先 `Visibility` 与窗口隐藏/恢复，支持 `ScrollView`/`ItemsRepeater` 多级实时视口裁剪并延长页面/转场布局收敛等待，修复切页（含播放页）和托盘恢复后封面需滚动才显示的问题；隐藏到后台时清空 `CoverLoadQueue` 内存像素缓存。

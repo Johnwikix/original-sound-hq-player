@@ -130,6 +130,7 @@ internal sealed partial class TestWindow
         var host = _shell.ShellFrame;
         var scroller = Find<ScrollViewer>(list);
         double offset = scroller.VerticalOffset;
+        await Task.Delay(600);
         host.Visibility = Visibility.Collapsed;
         await Wait(() => CoverImage(list, 0)?.Source is null &&
             CoverImage(list, 1)?.Source is null &&
@@ -422,6 +423,7 @@ internal sealed partial class TestWindow
         Check(true, $"{tag} detail displays the representative artwork in its fixed header on entry");
 
         var host = _shell.ShellFrame;
+        await Task.Delay(600);
         host.Visibility = Visibility.Collapsed;
         await Wait(() => image.Source is null);
         host.Visibility = Visibility.Visible;
