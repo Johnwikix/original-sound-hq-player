@@ -111,7 +111,6 @@ public class AlbumCoverBehavior : Behavior<Image>, IBehavior
         var previous = image.Source;
         if (!ReferenceEquals(previous, artwork.Source))
         {
-            image.Source = null;
             image.Source = artwork.Source;
             DisposeSource(previous);
         }

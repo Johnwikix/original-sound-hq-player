@@ -271,7 +271,7 @@ public sealed partial class App : Application
         while (Environment.TickCount64 < end)
         {
             var image = getImage();
-            if (image is { IsLoaded: true, ActualWidth: > 0, ActualHeight: > 0, Opacity: >= 0.99, Source: SoftwareBitmapSource current } &&
+            if (image is { IsLoaded: true, ActualWidth: > 0, ActualHeight: > 0, Opacity: >= 0.99, Source: WriteableBitmap current } &&
                 (previousSource is null || !ReferenceEquals(current, previousSource)))
             {
                 try

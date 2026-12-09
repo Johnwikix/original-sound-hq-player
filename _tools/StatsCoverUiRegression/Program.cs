@@ -538,9 +538,9 @@ public sealed partial class App : Application
             Check(songs.Contains(binding.Music), $"{name} resolves a fixture song through its cover binding");
             double offset = artwork.TransformToVisual(scroll).TransformPoint(new(0, 0)).Y + scroll.VerticalOffset;
             scroll.ChangeView(null, Math.Max(0, offset - 80), null, true);
-            await Until(() => image is { ActualWidth: > 0, ActualHeight: > 0, Source: SoftwareBitmapSource },
+            await Until(() => image is { ActualWidth: > 0, ActualHeight: > 0, Source: WriteableBitmap { PixelWidth: 2, PixelHeight: 2 } },
                 $"{name} displays decoded artwork on entering the viewport");
-            Check(image.Source is SoftwareBitmapSource, $"{name} displays decoded artwork on entering the viewport");
+            Check(image.Source is WriteableBitmap, $"{name} displays decoded artwork on entering the viewport");
         }
     }
 

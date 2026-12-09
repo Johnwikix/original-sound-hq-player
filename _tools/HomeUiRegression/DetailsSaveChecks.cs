@@ -26,7 +26,7 @@ internal sealed partial class RegressionApplication
             var control = (MusicDetailControl)((FrameworkElement)window.Content).FindName("DetailView");
             var artwork = (MusicCoverControl)control.FindName("Artwork");
             var image = (Image)artwork.FindName("CoverImage");
-            await Wait(() => image is { ActualWidth: > 0, Source: SoftwareBitmapSource });
+            await Wait(() => image is { ActualWidth: > 0, Source: WriteableBitmap { PixelWidth: 64, PixelHeight: 64 } });
             Check(ReferenceEquals(artwork.Music, song) && image.ActualWidth > 0,
                 "the native standalone MusicDetailsWindow presents artwork after non-activating first show");
         }
@@ -111,7 +111,7 @@ internal sealed partial class RegressionApplication
             var model = panel.ViewModel!;
             var artwork = (MusicCoverControl)control.FindName("Artwork");
             var coverImage = (Image)artwork.FindName("CoverImage");
-            await Wait(() => coverImage is { ActualWidth: > 0, Source: SoftwareBitmapSource });
+            await Wait(() => coverImage is { ActualWidth: > 0, Source: WriteableBitmap { PixelWidth: 64, PixelHeight: 64 } });
             Check(ReferenceEquals(artwork.Music, songs[0]) && coverImage.ActualWidth > 0,
                 "the native MusicDetailsPanel presents the selected track's fixed header artwork without a scroll");
             await CheckDetachedSongArtworkAsync(songs[1]);

@@ -335,7 +335,7 @@ internal sealed partial class RegressionApplication : Application, IXamlMetadata
             {
                 var tile = (ContentPresenter)carousel.FindName(name);
                 var tileArtwork = (MusicCoverControl)Descendants<HomeCarouselTile>(tile).Single().FindName("Artwork");
-                await Wait(() => ((Image)tileArtwork.FindName("CoverImage")).Source is SoftwareBitmapSource);
+                await Wait(() => ((Image)tileArtwork.FindName("CoverImage")).Source is WriteableBitmap);
                 Check(tileArtwork.Music is not null, $"{name} displays its cover on first show");
             }
             var contentScroll = (ScrollViewer)page.FindName("ContentScroll");
@@ -383,7 +383,7 @@ internal sealed partial class RegressionApplication : Application, IXamlMetadata
             var cardSource = Descendants<ContentControl>(shelf).First(item => item.Tag is HomeSong);
             var selected = (HomeSong)cardSource.Tag;
             var shelfArtwork = Descendants<MusicCoverControl>(cardSource).Single();
-            await Wait(() => ((Image)shelfArtwork.FindName("CoverImage")).Source is SoftwareBitmapSource);
+            await Wait(() => ((Image)shelfArtwork.FindName("CoverImage")).Source is WriteableBitmap);
             Check(ReferenceEquals(shelfArtwork.Music, selected.Music), "the visible shelf loads the selected card artwork");
             Check(cardSource.Focus(FocusState.Keyboard), "song card remains keyboard focusable");
             await Task.Delay(230);
@@ -404,7 +404,7 @@ internal sealed partial class RegressionApplication : Application, IXamlMetadata
                 "forward transition successfully starts a native connected cover animation");
             await Wait(() => !Field<bool>(page, "_detailTransitioning"));
             var detailArtwork = (MusicCoverControl)details.FindName("Artwork");
-            await Wait(() => ((Image)detailArtwork.FindName("CoverImage")).Source is SoftwareBitmapSource);
+            await Wait(() => ((Image)detailArtwork.FindName("CoverImage")).Source is WriteableBitmap);
             Check(ReferenceEquals(detailArtwork.Music, selected.Music), "Home details display the selected track's fixed header artwork");
             Check(!((ContentControl)page.FindName("BrowseRoot")).IsEnabled && !carousel.AutoShuffle,
                 "property view disables hidden browse inputs and pauses autoplay while preserving the loaded shelves");
@@ -472,7 +472,7 @@ internal sealed partial class RegressionApplication : Application, IXamlMetadata
             typeof(HomePage).GetMethod("SchedulePreview", BindingFlags.NonPublic | BindingFlags.Instance)!.Invoke(page, [previewSource]);
             await Wait(() => home.PreviewSong is not null && preview.Visibility == Visibility.Visible);
             var previewArtwork = (MusicCoverControl)preview.FindName("Artwork");
-            await Wait(() => ((Image)previewArtwork.FindName("CoverImage")).Source is SoftwareBitmapSource);
+            await Wait(() => ((Image)previewArtwork.FindName("CoverImage")).Source is WriteableBitmap);
             Check(ReferenceEquals(previewArtwork.Music, selected.Music), "hover preview displays the selected card artwork");
             await Task.Delay(300);
             Check(ReferenceEquals(home.PreviewSong, selected) && ReferenceEquals(preview.Song, selected)
@@ -700,18 +700,15 @@ internal sealed partial class RegressionApplication : Application, IXamlMetadata
             await Task.Delay(120);
             var artwork = await WinUIMusicPlayer.Utils.CoverLoadQueue.EnqueueArtworkAsync(songs[0], default, 800);
             var regular = await WinUIMusicPlayer.Utils.CoverLoadQueue.EnqueueAsync(songs[0], default);
-            Check(artwork.Source is Microsoft.UI.Xaml.Media.Imaging.SoftwareBitmapSource && regular is Microsoft.UI.Xaml.Media.Imaging.SoftwareBitmapSource
+            Check(artwork.Source is Microsoft.UI.Xaml.Media.Imaging.WriteableBitmap && regular is Microsoft.UI.Xaml.Media.Imaging.WriteableBitmap
                 && !ReferenceEquals(artwork.Source, regular) && artwork.EdgeColor.A == 255,
                 "shipping cover queue performs real WIC decode and gives hero and shelf independently owned sources");
-            (artwork.Source as IDisposable)?.Dispose();
-            (regular as IDisposable)?.Dispose();
             var sharedArtwork = await Task.WhenAll(
                 WinUIMusicPlayer.Utils.CoverLoadQueue.EnqueueArtworkAsync(songs[0], default, 800),
                 WinUIMusicPlayer.Utils.CoverLoadQueue.EnqueueArtworkAsync(songs[0], default, 800));
             Check(sharedArtwork[0].Source is not null && sharedArtwork[1].Source is not null
                 && !ReferenceEquals(sharedArtwork[0].Source, sharedArtwork[1].Source),
                 "concurrent same-size consumers own separate native image sources");
-            foreach (var item in sharedArtwork) (item.Source as IDisposable)?.Dispose();
             Check(File.Exists(WinUIMusicPlayer.Utils.CoverLoadQueue.GetThumbCachePath(songs[0].ImageHash, 800))
                 && File.Exists(WinUIMusicPlayer.Utils.CoverLoadQueue.GetThumbCachePath(songs[0].ImageHash, 150)),
                 "hero and shelf sizes use separate entries in the existing pixel cache");

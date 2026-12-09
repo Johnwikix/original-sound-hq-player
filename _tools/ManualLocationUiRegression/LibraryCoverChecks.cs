@@ -122,6 +122,7 @@ internal sealed partial class TestWindow
 
         await CheckAncestorCollapseRecovery(favoritesPage, list);
         await CheckWindowHideRestoreRecovery(favoritesPage, list);
+        await CheckWindowMinimizeRestoreRecovery(favoritesPage, list);
         await CheckCoverWindowClose(favoritesPage, list);
     }
 
@@ -153,6 +154,23 @@ internal sealed partial class TestWindow
         await VerifyFirstCoverRows(list, "favorites after AppWindow hide and Show(false) without scrolling");
         Check(favoritesPage.IsLoaded && Math.Abs(scroller.VerticalOffset - offset) < 1 && _foregroundViolations == 0,
             "restoring hidden window reloads covers in background without scrolling");
+    }
+
+    private async Task CheckWindowMinimizeRestoreRecovery(Page favoritesPage, ListView list)
+    {
+        if (AppWindow.Presenter is not OverlappedPresenter presenter) return;
+        var scroller = Find<ScrollViewer>(list);
+        double offset = scroller.VerticalOffset;
+        presenter.Minimize();
+        await Wait(() => presenter.State == OverlappedPresenterState.Minimized);
+        await Wait(() => CoverImage(list, 0)?.Source is null &&
+            CoverImage(list, 1)?.Source is null &&
+            CoverImage(list, 2)?.Source is null);
+        presenter.Restore(false);
+        await Wait(() => presenter.State != OverlappedPresenterState.Minimized);
+        await VerifyFirstCoverRows(list, "favorites after OverlappedPresenter minimize and restore without scrolling");
+        Check(favoritesPage.IsLoaded && Math.Abs(scroller.VerticalOffset - offset) < 1 && _foregroundViolations == 0,
+            "restoring minimized window reloads covers in background without scrolling");
     }
 
     private async Task CheckNestedFolderRows()

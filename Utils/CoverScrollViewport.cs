@@ -3,18 +3,50 @@ using Microsoft.UI.Windowing;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Controls.Primitives;
+using Microsoft.UI.Xaml.Media;
 using System;
+using System.Collections.Generic;
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using Windows.Foundation;
 
 namespace WinUIMusicPlayer.Utils;
 
-// One scrolling notification per scroll container, including the rows in its virtualization cache.
+// Rebuilds an immutable array snapshot only when listeners change, keeping publish passes allocation-free
+// and safe if callbacks detach during iteration.
+internal sealed class CoverListenerList<T> where T : class
+{
+    private readonly List<T> _items = [];
+    private T[]? _snapshot;
+
+    internal bool IsEmpty => _items.Count == 0;
+
+    internal void Add(T item)
+    {
+        _items.Add(item);
+        _snapshot = null;
+    }
+
+    internal void Remove(T item)
+    {
+        int index = _items.LastIndexOf(item);
+        if (index < 0) return;
+        _items.RemoveAt(index);
+        _snapshot = null;
+    }
+
+    internal ReadOnlySpan<T> Snapshot() => _snapshot ??= _items.Count == 0 ? [] : _items.ToArray();
+}
+
+// One scrolling/visibility notification per scroll container, shared across realized rows and virtualization cache.
 internal sealed class CoverScrollViewport
 {
     private const int SettleTimeoutMs = 400;
     private static readonly ConditionalWeakTable<FrameworkElement, CoverScrollViewport> Ports = new();
+    private static long _nextSettleGeneration;
+    private static long _nextPublishId;
+    [ThreadStatic]
+    private static long _currentPublishId;
 
     private readonly record struct ViewportGeometry(
         double Width, double Height,
@@ -27,23 +59,51 @@ internal sealed class CoverScrollViewport
     private readonly ScrollView? _scrollView;
     private readonly ScrollPresenter? _scrollPresenter;
     private readonly DispatcherQueueHandler _publish;
+    private readonly RoutedEventHandler _onClipLoaded;
     private readonly SizeChangedEventHandler _onSizeChanged;
     private readonly EventHandler<object> _onLayoutUpdated;
     private readonly TypedEventHandler<DispatcherQueueTimer, object> _onSettleTick;
+    private readonly Action _onAncestorVisibilityChanged;
     private readonly EventHandler<ScrollViewerViewChangedEventArgs>? _onScrollViewerChanged;
     private readonly TypedEventHandler<ScrollView, object>? _onScrollViewChanged;
     private readonly TypedEventHandler<ScrollPresenter, object>? _onScrollPresenterChanged;
-    private Action? _changed;
+    private readonly CoverListenerList<Action> _scrollListeners = new();
+    private readonly CoverListenerList<Action> _hostListeners = new();
+    private readonly List<UIElement> _ancestorElements = new(16);
+    private readonly List<CoverVisibilityObserver> _ancestorObservers = new(16);
+    private UIElement? _ancestorRoot;
+    private bool _hostMonitoring;
+    private bool _scrollSubscribed;
     private bool _queued;
+    private bool _hostQueued;
     private bool _waitingForLayout;
+    private bool _settleMode;
+    private bool _pendingOneShotHostNotify;
+    private long _lastSettleGeneration;
     private long _settleDeadline;
     private int _stableLayouts;
     private bool _hasGeometry;
     private ViewportGeometry _lastGeometry;
     private DispatcherQueueTimer? _settleTimer;
     private bool _settleTimerSubscribed;
+    private long _cachedPublishId;
+    private bool _cachedClipValid;
+    private Rect _cachedClipBounds;
 
     internal FrameworkElement ClipElement { get; }
+    internal bool IsSettling => _waitingForLayout && _settleMode;
+
+    internal bool AreAncestorsVisible
+    {
+        get
+        {
+            for (int i = 0; i < _ancestorObservers.Count; i++)
+                if (!_ancestorObservers[i].IsVisible) return false;
+            return true;
+        }
+    }
+
+    private bool HasAnyListeners => !_scrollListeners.IsEmpty || !_hostListeners.IsEmpty;
 
     private CoverScrollViewport(FrameworkElement clipElement, ScrollViewer? scrollViewer, ScrollView? scrollView,
         ScrollPresenter? scrollPresenter)
@@ -53,13 +113,17 @@ internal sealed class CoverScrollViewport
         _scrollView = scrollView;
         _scrollPresenter = scrollPresenter;
         _publish = Publish;
+        _onClipLoaded = OnClipLoaded;
         _onSizeChanged = OnClipSizeChanged;
         _onLayoutUpdated = OnLayoutUpdated;
         _onSettleTick = OnSettleTimerTick;
+        _onAncestorVisibilityChanged = OnAncestorVisibilityChanged;
         if (scrollViewer is not null) _onScrollViewerChanged = OnScrollViewerChanged;
         else if (scrollView is not null) _onScrollViewChanged = OnScrollViewChanged;
         else if (scrollPresenter is not null) _onScrollPresenterChanged = OnScrollPresenterChanged;
     }
+
+    internal static long NextSettleGeneration() => ++_nextSettleGeneration;
 
     internal static CoverScrollViewport Get(ScrollContentPresenter presenter, ScrollViewer scroll)
     {
@@ -85,36 +149,103 @@ internal sealed class CoverScrollViewport
         return port;
     }
 
-    internal void Observe(Action changed)
+    internal void Observe(Action changed, UIElement? rootContent)
     {
-        if (_changed is null)
+        bool wasEmpty = !HasAnyListeners;
+        if (!_scrollSubscribed)
         {
             SubscribeScroll();
             ClipElement.SizeChanged += _onSizeChanged;
+            _scrollSubscribed = true;
         }
 
-        _changed += changed;
-        ObserveLayout();
+        _scrollListeners.Add(changed);
+        if (wasEmpty) StartHostMonitoring();
+        EnsureAncestors(rootContent);
+        ObserveNextLayout();
     }
 
     internal void Forget(Action changed)
     {
-        _changed -= changed;
-        if (_changed is not null) return;
-        UnsubscribeScroll();
-        ClipElement.SizeChanged -= _onSizeChanged;
-        StopObservingLayout();
-        StopSettleTimer();
+        _scrollListeners.Remove(changed);
+        if (_scrollListeners.IsEmpty && _scrollSubscribed)
+        {
+            _scrollSubscribed = false;
+            UnsubscribeScroll();
+            ClipElement.SizeChanged -= _onSizeChanged;
+        }
+        if (!HasAnyListeners) StopAllMonitoring();
     }
 
-    internal void Invalidate()
+    internal void ObserveHost(Action changed, UIElement? rootContent)
     {
-        if (!_queued) _queued = ClipElement.DispatcherQueue.TryEnqueue(_publish);
+        bool wasEmpty = !HasAnyListeners;
+        _hostListeners.Add(changed);
+        if (wasEmpty) StartHostMonitoring();
+        EnsureAncestors(rootContent);
+        ObserveNextLayout(includeHostListeners: true);
     }
 
-    internal void ObserveLayout()
+    internal void ForgetHost(Action changed)
     {
-        if (_changed is null) return;
+        _hostListeners.Remove(changed);
+        if (!HasAnyListeners) StopAllMonitoring();
+    }
+
+    internal void EnsureAncestors(UIElement? rootContent)
+    {
+        if (!HasAnyListeners) return;
+        int count = 0;
+        bool matches = ReferenceEquals(_ancestorRoot, rootContent);
+        for (DependencyObject? node = ClipElement; node is UIElement element; node = VisualTreeHelper.GetParent(node))
+        {
+            if (matches)
+            {
+                if (count < _ancestorElements.Count && ReferenceEquals(_ancestorElements[count], element))
+                    count++;
+                else
+                    matches = false;
+            }
+            if (ReferenceEquals(node, rootContent)) break;
+        }
+        if (matches && count == _ancestorElements.Count) return;
+
+        ClearAncestors();
+        _ancestorRoot = rootContent;
+        for (DependencyObject? node = ClipElement; node is UIElement element; node = VisualTreeHelper.GetParent(node))
+        {
+            var observer = CoverVisibilityObserver.Get(element);
+            observer.Observe(_onAncestorVisibilityChanged);
+            _ancestorElements.Add(element);
+            _ancestorObservers.Add(observer);
+            if (ReferenceEquals(node, rootContent)) break;
+        }
+    }
+
+    internal void Invalidate(bool includeHostListeners = false)
+    {
+        if (includeHostListeners) _hostQueued = true;
+        if (_queued) return;
+        _queued = ClipElement.DispatcherQueue.TryEnqueue(_publish);
+        if (!_queued) _hostQueued = false;
+    }
+
+    internal void ObserveNextLayout(bool includeHostListeners = false)
+    {
+        if (!HasAnyListeners) return;
+        if (includeHostListeners) _pendingOneShotHostNotify = true;
+        if (_waitingForLayout) return;
+        _waitingForLayout = true;
+        _settleMode = false;
+        ClipElement.LayoutUpdated += _onLayoutUpdated;
+    }
+
+    internal void ObserveSettle(long generation)
+    {
+        if (!HasAnyListeners) return;
+        if (generation != 0 && _lastSettleGeneration == generation) return;
+        _lastSettleGeneration = generation;
+        _settleMode = true;
         _settleDeadline = Environment.TickCount64 + SettleTimeoutMs;
         _stableLayouts = 0;
         _hasGeometry = false;
@@ -124,6 +255,87 @@ internal sealed class CoverScrollViewport
             ClipElement.LayoutUpdated += _onLayoutUpdated;
         }
         ArmSettleTimer();
+    }
+
+    internal bool TryGetClipBounds(XamlRoot root, out Rect clipBounds)
+    {
+        if (_currentPublishId != 0 && _cachedPublishId == _currentPublishId)
+        {
+            clipBounds = _cachedClipBounds;
+            return _cachedClipValid;
+        }
+
+        bool valid = ComputeClipBounds(root, out clipBounds);
+        if (_currentPublishId != 0)
+        {
+            _cachedPublishId = _currentPublishId;
+            _cachedClipValid = valid;
+            _cachedClipBounds = clipBounds;
+        }
+        return valid;
+    }
+
+    private bool ComputeClipBounds(XamlRoot root, out Rect clipBounds)
+    {
+        clipBounds = default;
+        if (!AreAncestorsVisible || !ClipElement.IsLoaded ||
+            ClipElement.ActualWidth <= 0 || ClipElement.ActualHeight <= 0 ||
+            !ReferenceEquals(ClipElement.XamlRoot, root))
+            return false;
+
+        var rootContent = root.Content;
+        bool inRoot = false;
+        for (DependencyObject? node = ClipElement; node is UIElement element; node = VisualTreeHelper.GetParent(node))
+        {
+            if (element.Visibility == Visibility.Collapsed) return false;
+            if (ReferenceEquals(node, rootContent))
+            {
+                inRoot = true;
+                break;
+            }
+        }
+        if (!inRoot) return false;
+
+        try
+        {
+            var viewport = new Rect(0, 0, ClipElement.ActualWidth, ClipElement.ActualHeight);
+            clipBounds = ClipElement.TransformToVisual(null).TransformBounds(viewport);
+            return clipBounds.Width > 0 && clipBounds.Height > 0;
+        }
+        catch (Exception ex) when (ex is ArgumentException or COMException)
+        {
+            clipBounds = default;
+            return false;
+        }
+    }
+
+    private void StartHostMonitoring()
+    {
+        if (_hostMonitoring) return;
+        _hostMonitoring = true;
+        ClipElement.Loaded += _onClipLoaded;
+    }
+
+    private void StopAllMonitoring()
+    {
+        if (_hostMonitoring)
+        {
+            _hostMonitoring = false;
+            ClipElement.Loaded -= _onClipLoaded;
+        }
+        ClearAncestors();
+        StopObservingLayout();
+        StopSettleTimer();
+        _lastSettleGeneration = 0;
+    }
+
+    private void ClearAncestors()
+    {
+        for (int i = 0; i < _ancestorObservers.Count; i++)
+            _ancestorObservers[i].Forget(_onAncestorVisibilityChanged);
+        _ancestorObservers.Clear();
+        _ancestorElements.Clear();
+        _ancestorRoot = null;
     }
 
     private void SubscribeScroll()
@@ -142,6 +354,8 @@ internal sealed class CoverScrollViewport
 
     private void StopObservingLayout()
     {
+        _settleMode = false;
+        _pendingOneShotHostNotify = false;
         if (!_waitingForLayout) return;
         _waitingForLayout = false;
         ClipElement.LayoutUpdated -= _onLayoutUpdated;
@@ -208,20 +422,58 @@ internal sealed class CoverScrollViewport
         return default;
     }
 
+    private void OnClipLoaded(object sender, RoutedEventArgs args)
+    {
+        EnsureAncestors(ClipElement.XamlRoot?.Content);
+        if (!HasAnyListeners) return;
+        bool includeHost = !_hostListeners.IsEmpty;
+        ObserveNextLayout(includeHost);
+        Invalidate(includeHost);
+    }
+
+    private void OnAncestorVisibilityChanged()
+    {
+        if (!HasAnyListeners) return;
+        if (AreAncestorsVisible)
+            ObserveSettle(NextSettleGeneration());
+        Invalidate(includeHostListeners: true);
+    }
+
     private void OnLayoutUpdated(object? sender, object args)
     {
-        if (_changed is null)
+        if (!HasAnyListeners)
         {
             StopObservingLayout();
+            StopSettleTimer();
             return;
         }
-        Invalidate();
+
+        if (!_settleMode)
+        {
+            bool includeHost = _pendingOneShotHostNotify;
+            StopObservingLayout();
+            Invalidate(includeHostListeners: includeHost);
+            return;
+        }
+
+        bool expired = Environment.TickCount64 >= _settleDeadline;
+        Invalidate(includeHostListeners: true);
+        if (expired)
+        {
+            StopObservingLayout();
+            StopSettleTimer();
+            return;
+        }
+
         if (TryReadGeometry(out var geometry))
         {
             if (_hasGeometry && geometry == _lastGeometry)
             {
                 if (++_stableLayouts >= 2)
+                {
                     StopObservingLayout();
+                    StopSettleTimer();
+                }
             }
             else
             {
@@ -233,8 +485,6 @@ internal sealed class CoverScrollViewport
         else
         {
             _stableLayouts = 0;
-            if (Environment.TickCount64 >= _settleDeadline)
-                StopObservingLayout();
         }
     }
 
@@ -242,7 +492,7 @@ internal sealed class CoverScrollViewport
     {
         sender.Stop();
         StopObservingLayout();
-        if (_changed is not null) Invalidate();
+        if (HasAnyListeners) Invalidate(includeHostListeners: true);
     }
 
     private void OnScrollViewerChanged(object? sender, ScrollViewerViewChangedEventArgs args) => Invalidate();
@@ -252,8 +502,25 @@ internal sealed class CoverScrollViewport
 
     private void Publish()
     {
+        bool includeHost = _hostQueued;
         _queued = false;
-        _changed?.Invoke();
+        _hostQueued = false;
+        long previousId = _currentPublishId;
+        _currentPublishId = ++_nextPublishId;
+        try
+        {
+            foreach (var listener in _scrollListeners.Snapshot())
+                listener();
+            if (includeHost)
+            {
+                foreach (var listener in _hostListeners.Snapshot())
+                    listener();
+            }
+        }
+        finally
+        {
+            _currentPublishId = previousId;
+        }
     }
 }
 
@@ -264,16 +531,19 @@ internal sealed class CoverVisibilityObserver
     private readonly UIElement _element;
     private readonly DispatcherQueueHandler _publish;
     private readonly DependencyPropertyChangedCallback _onVisibilityChanged;
-    private Action? _changed;
+    private readonly CoverListenerList<Action> _listeners = new();
     private long _token;
     private bool _subscribed;
     private bool _queued;
+
+    internal bool IsVisible { get; private set; }
 
     private CoverVisibilityObserver(UIElement element)
     {
         _element = element;
         _publish = Publish;
         _onVisibilityChanged = OnVisibilityChanged;
+        IsVisible = element.Visibility != Visibility.Collapsed;
     }
 
     internal static CoverVisibilityObserver Get(UIElement element)
@@ -288,16 +558,17 @@ internal sealed class CoverVisibilityObserver
     {
         if (!_subscribed)
         {
+            IsVisible = _element.Visibility != Visibility.Collapsed;
             _token = _element.RegisterPropertyChangedCallback(UIElement.VisibilityProperty, _onVisibilityChanged);
             _subscribed = true;
         }
-        _changed += changed;
+        _listeners.Add(changed);
     }
 
     internal void Forget(Action changed)
     {
-        _changed -= changed;
-        if (_changed is not null || !_subscribed) return;
+        _listeners.Remove(changed);
+        if (!_listeners.IsEmpty || !_subscribed) return;
         _subscribed = false;
         _element.UnregisterPropertyChangedCallback(UIElement.VisibilityProperty, _token);
         _token = 0;
@@ -305,13 +576,15 @@ internal sealed class CoverVisibilityObserver
 
     private void OnVisibilityChanged(DependencyObject sender, DependencyProperty dp)
     {
+        IsVisible = _element.Visibility != Visibility.Collapsed;
         if (!_queued) _queued = _element.DispatcherQueue.TryEnqueue(_publish);
     }
 
     private void Publish()
     {
         _queued = false;
-        _changed?.Invoke();
+        foreach (var listener in _listeners.Snapshot())
+            listener();
     }
 }
 
@@ -328,11 +601,14 @@ internal sealed class CoverRootObserver
     private readonly DispatcherQueueHandler _publishSettle;
     private readonly TypedEventHandler<DispatcherQueueTimer, object> _onSettleTick;
     private readonly TypedEventHandler<DispatcherQueueTimer, object> _onRetryTick;
+    private readonly CoverListenerList<Action<bool, long, bool>> _listeners = new();
     private AppWindow? _appWindow;
-    private Action<bool, bool, bool>? _changed;
     private double _lastScale;
     private bool _subscribed;
     private bool _windowSubscribed;
+    private bool _windowVisible = true;
+    private bool _isMinimized;
+    private long _lastSettleGeneration;
     private bool _waitingForLayout;
     private FrameworkElement? _layoutTarget;
     private long _settleDeadline;
@@ -370,32 +646,18 @@ internal sealed class CoverRootObserver
     internal static CoverRootObserver? TryGet(XamlRoot? root) =>
         root is not null && Observers.TryGetValue(root, out var observer) ? observer : null;
 
-    internal bool IsWindowVisible
-    {
-        get
-        {
-            if (_appWindow is not { } window) return true;
-            try
-            {
-                return window.IsVisible;
-            }
-            catch (Exception ex) when (ex is COMException or ObjectDisposedException or InvalidOperationException)
-            {
-                return _root.IsHostVisible;
-            }
-        }
-    }
+    internal bool IsVisible => _windowVisible && !_isMinimized;
 
-    internal void Observe(Action<bool, bool, bool> changed)
+    internal void Observe(Action<bool, long, bool> changed)
     {
         EnsureSubscribed();
-        _changed += changed;
+        _listeners.Add(changed);
     }
 
-    internal void Forget(Action<bool, bool, bool> changed)
+    internal void Forget(Action<bool, long, bool> changed)
     {
-        _changed -= changed;
-        if (_changed is not null) return;
+        _listeners.Remove(changed);
+        if (!_listeners.IsEmpty) return;
         if (_subscribed)
         {
             _subscribed = false;
@@ -412,15 +674,20 @@ internal sealed class CoverRootObserver
                 catch (Exception ex) when (ex is COMException or ObjectDisposedException or InvalidOperationException) { }
             }
         }
+        _windowVisible = true;
+        _isMinimized = false;
+        _lastSettleGeneration = 0;
         StopObservingLayout();
         StopSettleTimer();
         StopHostVisibilityRetry();
         _settleNotifyQueued = false;
     }
 
-    internal void ObserveSettle()
+    internal void ObserveSettle(long generation)
     {
-        if (_changed is null) return;
+        if (_listeners.IsEmpty) return;
+        if (generation != 0 && _lastSettleGeneration == generation) return;
+        _lastSettleGeneration = generation;
         _settleDeadline = Environment.TickCount64 + SettleTimeoutMs;
         _stableLayouts = 0;
         _hasLayoutSize = false;
@@ -442,11 +709,17 @@ internal sealed class CoverRootObserver
 
     internal void Refresh()
     {
-        if (_changed is null) return;
+        if (_listeners.IsEmpty) return;
         EnsureSubscribed();
-        bool windowVisible = IsWindowVisible;
-        Notify(scaleChanged: false, observeSettle: _root.IsHostVisible || windowVisible, isRootChange: true);
-        if (windowVisible && !_root.IsHostVisible)
+        bool wasVisible = IsVisible;
+        if (_appWindow is { } window)
+            SyncWindowState(window);
+        bool nowVisible = IsVisible;
+        bool needSettle = nowVisible && (!wasVisible || !_root.IsHostVisible);
+        Notify(scaleChanged: false,
+            settleGeneration: needSettle ? CoverScrollViewport.NextSettleGeneration() : 0,
+            isRootChange: true);
+        if (nowVisible && !_root.IsHostVisible)
             StartHostVisibilityRetry();
     }
 
@@ -462,30 +735,51 @@ internal sealed class CoverRootObserver
         {
             try
             {
-                if (_root.ContentIslandEnvironment is { } environment)
+                if (_root.ContentIslandEnvironment is { } environment &&
+                    AppWindow.GetFromWindowId(environment.AppWindowId) is { } window)
                 {
+                    window.Changed += _onAppWindowChanged;
+                    _appWindow = window;
                     _windowSubscribed = true;
-                    var window = AppWindow.GetFromWindowId(environment.AppWindowId);
-                    if (window is not null)
-                    {
-                        _appWindow = window;
-                        window.Changed += _onAppWindowChanged;
-                    }
+                    SyncWindowState(window);
                 }
             }
             catch (Exception ex) when (ex is COMException or ObjectDisposedException or InvalidOperationException)
             {
-                _windowSubscribed = true;
+                _windowSubscribed = false;
                 _appWindow = null;
+                _windowVisible = true;
+                _isMinimized = false;
             }
+        }
+    }
+
+    private void SyncWindowState(AppWindow window)
+    {
+        try
+        {
+            _windowVisible = window.IsVisible;
+            _isMinimized = window.Presenter is OverlappedPresenter { State: OverlappedPresenterState.Minimized };
+        }
+        catch (Exception ex) when (ex is COMException or ObjectDisposedException or InvalidOperationException)
+        {
+            try { window.Changed -= _onAppWindowChanged; }
+            catch (Exception unsubEx) when (unsubEx is COMException or ObjectDisposedException or InvalidOperationException) { }
+            _appWindow = null;
+            _windowSubscribed = false;
+            _windowVisible = true;
+            _isMinimized = false;
         }
     }
 
     private DispatcherQueue? TryGetDispatcher() =>
         (_layoutTarget ?? _root.Content as FrameworkElement)?.DispatcherQueue ?? DispatcherQueue.GetForCurrentThread();
 
-    private void Notify(bool scaleChanged, bool observeSettle, bool isRootChange) =>
-        _changed?.Invoke(scaleChanged, observeSettle, isRootChange);
+    private void Notify(bool scaleChanged, long settleGeneration, bool isRootChange)
+    {
+        foreach (var listener in _listeners.Snapshot())
+            listener(scaleChanged, settleGeneration, isRootChange);
+    }
 
     private void OnRootChanged(XamlRoot sender, XamlRootChangedEventArgs args)
     {
@@ -494,27 +788,31 @@ internal sealed class CoverRootObserver
         _lastScale = scale;
         if (sender.IsHostVisible)
             StopHostVisibilityRetry();
-        Notify(scaleChanged, observeSettle: sender.IsHostVisible, isRootChange: true);
+        long settleGeneration = sender.IsHostVisible && IsVisible
+            ? CoverScrollViewport.NextSettleGeneration()
+            : 0;
+        Notify(scaleChanged, settleGeneration, isRootChange: true);
     }
 
     private void OnAppWindowChanged(AppWindow sender, AppWindowChangedEventArgs args)
     {
         if (!args.DidVisibilityChange && !args.DidPresenterChange && !args.DidSizeChange) return;
-        if (!IsWindowVisible)
+        SyncWindowState(sender);
+        if (!IsVisible)
         {
             StopHostVisibilityRetry();
-            Notify(scaleChanged: false, observeSettle: false, isRootChange: true);
+            Notify(scaleChanged: false, settleGeneration: 0, isRootChange: true);
             return;
         }
 
-        Notify(scaleChanged: false, observeSettle: true, isRootChange: true);
+        Notify(scaleChanged: false, settleGeneration: CoverScrollViewport.NextSettleGeneration(), isRootChange: true);
         if (!_root.IsHostVisible)
             StartHostVisibilityRetry();
     }
 
     private void StartHostVisibilityRetry()
     {
-        if (_changed is null || !IsWindowVisible || _root.IsHostVisible) return;
+        if (_listeners.IsEmpty || !IsVisible || _root.IsHostVisible) return;
         if (TryGetDispatcher() is not { } dispatcher) return;
         if (_retryTimer is null)
         {
@@ -547,7 +845,7 @@ internal sealed class CoverRootObserver
     private void OnRetryTimerTick(DispatcherQueueTimer sender, object args)
     {
         sender.Stop();
-        if (_changed is null || !IsWindowVisible)
+        if (_listeners.IsEmpty || !IsVisible)
         {
             StopHostVisibilityRetry();
             return;
@@ -555,14 +853,14 @@ internal sealed class CoverRootObserver
         if (_root.IsHostVisible)
         {
             StopHostVisibilityRetry();
-            Notify(scaleChanged: false, observeSettle: true, isRootChange: true);
+            Notify(scaleChanged: false, settleGeneration: CoverScrollViewport.NextSettleGeneration(), isRootChange: true);
             return;
         }
         int nextIndex = _retryIndex + 1;
         if (nextIndex >= RetryDelaysMs.Length)
         {
             StopHostVisibilityRetry();
-            Notify(scaleChanged: false, observeSettle: false, isRootChange: true);
+            Notify(scaleChanged: false, settleGeneration: 0, isRootChange: true);
             return;
         }
         _retryIndex = nextIndex;
@@ -610,18 +908,29 @@ internal sealed class CoverRootObserver
 
     private void OnLayoutUpdated(object? sender, object args)
     {
-        if (_changed is null)
+        if (_listeners.IsEmpty)
         {
             StopObservingLayout();
+            StopSettleTimer();
             return;
         }
+        bool expired = Environment.TickCount64 >= _settleDeadline;
         QueueSettleNotify();
+        if (expired)
+        {
+            StopObservingLayout();
+            StopSettleTimer();
+            return;
+        }
         if (_root.IsHostVisible && _root.Size is { Width: > 0, Height: > 0 } size)
         {
             if (_hasLayoutSize && size == _lastLayoutSize)
             {
                 if (++_stableLayouts >= 2)
+                {
                     StopObservingLayout();
+                    StopSettleTimer();
+                }
             }
             else
             {
@@ -633,14 +942,12 @@ internal sealed class CoverRootObserver
         else
         {
             _stableLayouts = 0;
-            if (Environment.TickCount64 >= _settleDeadline)
-                StopObservingLayout();
         }
     }
 
     private void QueueSettleNotify()
     {
-        if (_settleNotifyQueued || _changed is null) return;
+        if (_settleNotifyQueued || _listeners.IsEmpty) return;
         if (TryGetDispatcher() is { } dispatcher)
             _settleNotifyQueued = dispatcher.TryEnqueue(_publishSettle);
     }
@@ -649,12 +956,12 @@ internal sealed class CoverRootObserver
     {
         sender.Stop();
         StopObservingLayout();
-        if (_changed is not null) Notify(scaleChanged: false, observeSettle: false, isRootChange: false);
+        if (!_listeners.IsEmpty) Notify(scaleChanged: false, settleGeneration: 0, isRootChange: false);
     }
 
     private void PublishSettle()
     {
         _settleNotifyQueued = false;
-        if (_changed is not null) Notify(scaleChanged: false, observeSettle: false, isRootChange: false);
+        if (!_listeners.IsEmpty) Notify(scaleChanged: false, settleGeneration: 0, isRootChange: false);
     }
 }

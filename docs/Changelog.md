@@ -1,3 +1,9 @@
+## 2026-12-09 恢复封面列表滚动流畅度并保留后台与折叠恢复
+
+- `CoverLoadQueue`、`AlbumCoverBehavior`：普通和前台封面请求恢复同步创建独立 `WriteableBitmap`，切换新图时直接替换 `Image.Source`，减少滚动期间 `SoftwareBitmap` 拷贝、`SetBitmapAsync` 续体及多余 DP 变更；听歌报告、播放栏与详情页等低频大图解码继续保留 `SoftwareBitmapSource` 与显式 `Dispose()`。
+- `CoverScrollViewport`、`VisibleCoverLoader`：移除逐项进出视口时全链增删祖先 `Visibility` 回调的开销，改为按滚动容器（无滚动容器的固定封面在 `Attach` 时）共享监听公共祖先并缓存 `IsVisible` 与单次发布裁剪矩形；`Attach()` 恢复一次性布局观察，仅在窗口隐藏/最小化恢复、祖先展开及页签激活时触发有限 400 ms 收敛等待，`ScrollView`/`ItemsRepeater` 日常滚动走 `EffectiveViewportChanged` 快速路径。
+- `CoverRootObserver`、`LibraryCoverChecks`、`StatsCoverUiRegression`：修复 `AppWindow` 延迟绑定与 `OverlappedPresenter` 最小化/恢复识别（最小化取消加载并清屏显封面，保留 8 MiB 内存像素缓存直至隐藏到托盘）；回归测试恢复 `WriteableBitmap` 像素断言，补充最小化恢复用例及列表缩略图退役后的 `WeakReference` 回收验证。
+
 ## 2026-12-09 修复窗口缩放重试与稳态祖先折叠释放
 
 - `CoverScrollViewport`、`VisibleCoverLoader`：区分真实根/窗口变更与内部布局收敛通知，让首次失败或回退缩略图的可见封面在调整窗口大小后恢复重试且不在收敛期内重复请求；封面可见/加载中持续通过共享 `CoverVisibilityObserver` 监听祖先 `Visibility`，越过 400 ms 布局观察期后折叠祖先也能立即取消加载并释放图片。
