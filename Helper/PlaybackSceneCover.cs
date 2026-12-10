@@ -37,28 +37,30 @@ internal sealed record PlaybackSceneCover(byte[] Pixels, int Width, int Height, 
         try
         {
             using var input = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read | FileShare.Delete);
-            if (!CoverImageLimits.IsEncodedSizeSupported(input.Length)) return null;
-            bool isPq = HasSupportedColorEncoding(input);
-            if (!includeSdr && !isPq) return null;
-            // A valid display cache is already sized and color-managed. The raw PQ source
-            // keeps its highlight information and only uses this cache if decoding fails.
-            if (!isPq && cachePath is not null && PlaybackCoverImage.IsCurrent(cachePath, path))
+            if (CoverImageLimits.IsEncodedSizeSupported(input.Length))
             {
-                triedCache = true;
-                if (await ReadAsync(cachePath, true, token, maxPixelSize).ConfigureAwait(false) is { } cached)
-                    return cached;
+                bool isPq = HasSupportedColorEncoding(input);
+                if (!includeSdr && !isPq) return null;
+                // A valid display cache is already sized and color-managed. The raw PQ source
+                // keeps its highlight information and only uses this cache if decoding fails.
+                if (!isPq && cachePath is not null && PlaybackCoverImage.IsCurrent(cachePath, path))
+                {
+                    triedCache = true;
+                    if (await ReadAsync(cachePath, true, token, maxPixelSize).ConfigureAwait(false) is { } cached)
+                        return cached;
+                }
+                if (await DecodeAsync(input, isPq, token, maxPixelSize).ConfigureAwait(false) is { } artwork)
+                    return artwork;
             }
-            if (await DecodeAsync(input, isPq, token, maxPixelSize).ConfigureAwait(false) is { } artwork)
-                return artwork;
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException ||
             ((uint)ex.HResult & 0xffffff00u) == 0x88982f00u) // WIC cannot decode this image.
         {
             token.ThrowIfCancellationRequested();
         }
-        return cachePath is not null && !triedCache &&
-            (File.Exists(path) ? PlaybackCoverImage.IsCurrent(cachePath, path) : PlaybackCoverImage.IsValidCache(cachePath))
-            ? await ReadAsync(cachePath, true, token, maxPixelSize).ConfigureAwait(false) : null;
+        if (cachePath is null) return null;
+        string? displayPath = PlaybackCoverImage.FindExistingDisplayPath(cachePath, path, allowCurrent: !triedCache);
+        return displayPath is null ? null : await ReadAsync(displayPath, true, token, maxPixelSize).ConfigureAwait(false);
     }
 
     private static async Task<PlaybackSceneCover?> DecodeAsync(Stream input, bool isPq, CancellationToken token, uint maxPixelSize)

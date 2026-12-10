@@ -7,7 +7,10 @@
   </PropertyGroup>
   <ItemGroup>
     <FrameworkReference Include="Microsoft.AspNetCore.App" />
-    <Compile Include="../../Utils/LocalCoverSource.cs" />
+    <PackageReference Include="System.IO.Hashing" Version="11.0.0" />
+    <PackageReference Include="z440.atl.core" Version="7.20.1" />
+    <Compile Include="../../Utils/LocalCoverSource.cs;../../Utils/CoverRequest.cs;../../Utils/ToolUtils.Covers.cs" />
+    <Compile Include="../../Reader/AudioCoverReader.cs" />
     <Compile Include="../../Helper/PlaybackCoverCache.cs;../../Helper/CoverEncodedData.cs;../../Helper/CoverDiskMaintenance.cs" />
     <Compile Include="../../Services/WebDav/WebDavCachePaths.cs" />
     <Compile Include="../../External/AnimatedWin2dControls/AnimatedWin2dControls/Impressionist/CoverImageLimits.cs;../../External/AnimatedWin2dControls/AnimatedWin2dControls/Impressionist/CoverThumbnail.cs" />

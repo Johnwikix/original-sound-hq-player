@@ -34,6 +34,8 @@ public sealed class CoverPresentationService(AppState state, ApplicationTasks ta
         public CancellationToken? CommitToken { get; set; }
     }
 
+    private readonly record struct CoverFiles(string RawPath, string SourcePath);
+
     private int _coverUpdateVersion, _defaultPaletteVersion;
     private bool _disposed, _started, _usesDefaultPalette;
     private CancellationTokenSource? _coverUpdateCts;
@@ -156,23 +158,23 @@ public sealed class CoverPresentationService(AppState state, ApplicationTasks ta
         {
             if (!CanPublish()) return;
             var coverVersion = CoverRequest.Capture(music);
-            var rawPath = await Task.Run(() => FindCurrentRawPath(coverVersion, token), token);
+            var files = await Task.Run(() => FindCurrentCoverFiles(coverVersion, token), token);
             byte[]? picData = null;
-            if (rawPath is null)
+            if (files is null)
             {
                 var cover = await Task.Run(() => ReadCoverAsync(coverVersion, token), token);
                 if (cover is null) return;
                 coverVersion = cover.Value.Version;
                 picData = cover.Value.Bytes;
                 if (picData.Length > 0)
-                    rawPath = await Task.Run(() => FindCurrentRawPath(coverVersion, token), token);
+                    files = await Task.Run(() => FindCurrentCoverFiles(coverVersion, token), token);
             }
             if (!coverVersion.IsCurrent() || token.IsCancellationRequested) return;
 
             if (prepareArtwork)
             {
                 AnimatedWin2dControls.Impressionist.PaletteResult? palette = null;
-                if (rawPath is not null && coverVersion.ImageHash.Length > 0)
+                if (files is not null && coverVersion.ImageHash.Length > 0)
                 {
                     string thumbPath = CoverLoadQueue.GetThumbCachePath(coverVersion.ImageHash, 150);
                     palette = await AnimatedWin2dControls.Impressionist.PaletteExtractor
@@ -180,7 +182,7 @@ public sealed class CoverPresentationService(AppState state, ApplicationTasks ta
                 }
                 if (palette is null)
                 {
-                    picData ??= await CoverEncodedData.ReadFileAsync(rawPath ?? "", token);
+                    picData ??= await CoverEncodedData.ReadFileAsync(files?.SourcePath ?? "", token);
                     if (picData is { Length: > 0 })
                         palette = await Task.Run(() =>
                             AnimatedWin2dControls.Impressionist.PaletteExtractor
@@ -195,7 +197,7 @@ public sealed class CoverPresentationService(AppState state, ApplicationTasks ta
                 {
                     // 优先读缩略图 BMP 缓存（90KB，最快）；
                     // 缓存缺失（首次播放/被清理）时直接用已读取的大图数据兜底。
-                    if (rawPath is not null && coverVersion.ImageHash.Length > 0)
+                    if (files is not null && coverVersion.ImageHash.Length > 0)
                     {
                         string artworkThumbPath = CoverLoadQueue.GetThumbCachePath(coverVersion.ImageHash, 150);
                         artwork = await AnimatedWin2dControls.Impressionist.ArtworkPixelDecoder
@@ -204,7 +206,7 @@ public sealed class CoverPresentationService(AppState state, ApplicationTasks ta
 
                     if (artwork is null)
                     {
-                        picData ??= await CoverEncodedData.ReadFileAsync(rawPath ?? "", token);
+                        picData ??= await CoverEncodedData.ReadFileAsync(files?.SourcePath ?? "", token);
                         if (picData is { Length: > 0 })
                             artwork = await AnimatedWin2dControls.Impressionist.ArtworkPixelDecoder
                                 .LoadSquareRgba8FromImageBytesAsync(picData, ct: token);
@@ -247,13 +249,13 @@ public sealed class CoverPresentationService(AppState state, ApplicationTasks ta
             // 正常路径只保留共享文件；缓存失败时才保留原图/已有字节用于兜底。
             string? mediaCoverPath = null;
             byte[]? mediaFallbackCover = picData;
-            if (rawPath is not null)
+            if (files is { } mediaFiles)
             {
                 try
                 {
-                    string displayPath = GetDisplayCoverCachePath(rawPath);
+                    string displayPath = GetDisplayCoverCachePath(mediaFiles.RawPath);
                     mediaCoverPath = await Task.Run(
-                        () => PlaybackCoverImage.GetOrCreateAsync(rawPath, mediaToken, displayPath), mediaToken);
+                        () => PlaybackCoverImage.GetOrCreateAsync(mediaFiles.RawPath, mediaToken, displayPath), mediaToken);
                     mediaFallbackCover = null;
                 }
                 catch (OperationCanceledException) { throw; }
@@ -309,7 +311,7 @@ public sealed class CoverPresentationService(AppState state, ApplicationTasks ta
         }
     }
 
-    private static string? FindCurrentRawPath(CoverRequest version, CancellationToken token)
+    private static CoverFiles? FindCurrentCoverFiles(CoverRequest version, CancellationToken token)
     {
         token.ThrowIfCancellationRequested();
         if (version.ImageHash.Length == 0) return null;
@@ -317,10 +319,10 @@ public sealed class CoverPresentationService(AppState state, ApplicationTasks ta
         if (path.Length == 0) return null;
         if (File.Exists(path))
             return CoverImageLimits.IsEncodedSizeSupported(new FileInfo(path).Length) && version.IsLocalCacheCurrent(path, token)
-                ? path : null;
+                ? new CoverFiles(path, path) : null;
 
-        string display = GetDisplayCoverCachePath(path);
-        return PlaybackCoverImage.IsValidCache(display) && version.IsLocalCacheCurrent(display, token) ? display : null;
+        string? display = PlaybackCoverImage.FindExistingDisplayPath(GetDisplayCoverCachePath(path));
+        return display is not null && version.IsLocalCacheCurrent(display, token) ? new CoverFiles(path, display) : null;
     }
 
     private void DisplayCoverChanged(object? sender, PropertyChangedEventArgs args)

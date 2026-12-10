@@ -60,6 +60,7 @@ public partial class ToolUtils
             var audio = LocalCoverSource.GetAudioState(request.Path);
             var folder = LocalCoverSource.GetDirectoryState(directory, false, token);
             byte[]? cachedMatch = null;
+            byte[]? picture = null;
             bool checkedMatch = false;
             if (request.ImageHash.Length > 0 && request.CoverOverridePath.Length == 0)
             {
@@ -76,18 +77,22 @@ public partial class ToolUtils
                         checkedMatch = true;
                         cachedMatch = await ReadCachedOnlineCoverAsync(request, GetMatchedCoverPath(request), token).ConfigureAwait(false);
                         if (cachedMatch is not null && ComputeCoverHash(cachedMatch) == request.ImageHash)
-                            return request.IsCurrent() ? new(cachedMatch, request) : null;
+                            picture = cachedMatch;
                     }
                 }
             }
 
             string revision = folder.Revision;
             long audioTicks = audio.WrittenUtc.Ticks;
-            var picture = await LocalCoverSource.ReadAsync(request, request.Path, revision, ReadEmbeddedPicture, token, audio).ConfigureAwait(false);
-            if (picture.Length > 0 && !await CoverEncodedData.IsDecodableAsync(picture, token).ConfigureAwait(false))
-                picture = [];
-            if (picture.Length == 0 && !isManual && AppSettings.IsAutoCoverEnabled)
-                picture = await ReadOnlineCoverAsync(request, generation, token, cachedMatch, checkedMatch).ConfigureAwait(false);
+            bool reuseAssignedMatch = picture is not null;
+            if (picture is null)
+            {
+                picture = await LocalCoverSource.ReadAsync(request, request.Path, revision, ReadEmbeddedPicture, token, audio).ConfigureAwait(false);
+                if (picture.Length > 0 && !await CoverEncodedData.IsDecodableAsync(picture, token).ConfigureAwait(false))
+                    picture = [];
+                if (picture.Length == 0 && !isManual && AppSettings.IsAutoCoverEnabled)
+                    picture = await ReadOnlineCoverAsync(request, generation, token, cachedMatch, checkedMatch).ConfigureAwait(false);
+            }
             token.ThrowIfCancellationRequested();
             // An unresolved lookup cannot invalidate artwork already assigned to the same
             // audio and directory revision. The existing thumbnails may be the only saved copy.
@@ -99,7 +104,10 @@ public partial class ToolUtils
                 LocalCoverSource.GetDirectoryState(directory, false, token, forceMetadataRefresh: true) != folder)
                 return null;
 
-            string hash = picture.Length > 0 ? ComputeCoverHash(picture) : "";
+            if (reuseAssignedMatch && !request.IsCurrent()) return null;
+            string hash = request.ImageHash;
+            if (!reuseAssignedMatch)
+                hash = picture.Length > 0 ? ComputeCoverHash(picture) : "";
             string target = GetRawCachePath(hash);
             if (target.Length > 0)
             {
@@ -113,7 +121,13 @@ public partial class ToolUtils
                 }
             }
 
-            var resolved = request with { CoverAudioWriteTicks = audioTicks, CoverSourceStamp = revision, ImageHash = hash };
+            // Rebuilding the cache for an assigned match does not change its source metadata.
+            var resolved = reuseAssignedMatch ? request : request with
+            {
+                CoverAudioWriteTicks = audioTicks,
+                CoverSourceStamp = revision,
+                ImageHash = hash
+            };
             if (resolved == request) return request.IsCurrent() ? new(picture, request) : null;
             if (!request.IsCurrent() && !resolved.IsCurrent()) return null;
             if (request.Id > 0 && !await App.Services.GetRequiredService<MusicDatabaseService>()
@@ -182,7 +196,8 @@ public partial class ToolUtils
         {
             var database = App.Services.GetRequiredService<MusicDatabaseService>().GetDbConnection();
             string original = Path.Combine(Path.GetDirectoryName(database.DatabasePath)!, "VersionCovers", imageHash + ".bin");
-            if (File.Exists(original)) return original;
+            if (File.Exists(original) || PlaybackCoverImage.FindExistingDisplayPath(GetDisplayCoverCachePath(original)) is not null)
+                return original;
         }
         string cacheRoot = AppSettings.MusicCoverCache;
         string rawPath = WebDavCachePaths.FindCover(cacheRoot, imageHash);
@@ -190,11 +205,13 @@ public partial class ToolUtils
 
         // A remote display copy still carries the same revision when the original file is unavailable.
         string remote = WebDavCachePaths.Cover(cacheRoot, imageHash);
-        if (PlaybackCoverImage.IsValidCache(PlaybackCoverImage.GetCachePath(remote))) return remote;
+        if (PlaybackCoverImage.FindExistingDisplayPath(PlaybackCoverImage.GetCachePath(remote)) is not null)
+            return remote;
         if (imageHash.StartsWith("jf-", StringComparison.Ordinal))
         {
             string matched = WebDavCachePaths.MatchedCover(cacheRoot, imageHash);
-            if (PlaybackCoverImage.IsValidCache(PlaybackCoverImage.GetCachePath(matched))) return matched;
+            if (PlaybackCoverImage.FindExistingDisplayPath(PlaybackCoverImage.GetCachePath(matched)) is not null)
+                return matched;
         }
         return rawPath;
     }

@@ -256,10 +256,9 @@ namespace WinUIMusicPlayer.Controls
                     return original;
             }
 
-            if (triedPath == cachePath ||
-                !(File.Exists(rawPath) ? PlaybackCoverImage.IsCurrent(cachePath, rawPath) : PlaybackCoverImage.IsValidCache(cachePath)))
-                return null;
-            return await DecodePreviewAsync(cachePath, dispatcher, token).ConfigureAwait(false);
+            string? displayPath = PlaybackCoverImage.FindExistingDisplayPath(cachePath, rawPath, allowCurrent: triedPath != cachePath);
+            return displayPath is null || displayPath == triedPath
+                ? null : await DecodePreviewAsync(displayPath, dispatcher, token).ConfigureAwait(false);
         }
 
         private static Task<ImageSource?> DecodePreviewAsync(string path, DispatcherQueue dispatcher, CancellationToken token) =>

@@ -13,13 +13,23 @@ namespace AnimatedWin2dControls.Impressionist;
 public static class CoverThumbnail
 {
     private const int HeaderLength = 54;
+    public const int LegacyMaxDimension = 1536;
 
     public sealed record Pixels(int Width, int Height, byte[] Bytes);
 
-    public static async Task<Pixels?> TryReadAsync(string path, int maxDimension, CancellationToken token)
+    public static Task<Pixels?> TryReadAsync(string path, int maxDimension, CancellationToken token)
+    {
+        int limit = Math.Min(maxDimension, CoverImageLimits.MaxOutputDimension);
+        return ReadAsync(path, limit, limit, token);
+    }
+
+    public static Task<Pixels?> TryReadLegacyResizedAsync(string path, int maxDimension, CancellationToken token) =>
+        ReadAsync(path, LegacyMaxDimension, Math.Min(maxDimension, CoverImageLimits.MaxOutputDimension), token);
+
+    private static async Task<Pixels?> ReadAsync(string path, int sourceLimit, int outputLimit, CancellationToken token)
     {
         token.ThrowIfCancellationRequested();
-        if (string.IsNullOrEmpty(path)) return null;
+        if (string.IsNullOrEmpty(path) || outputLimit <= 0) return null;
         try
         {
             await using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read | FileShare.Delete,
@@ -29,7 +39,9 @@ public static class CoverThumbnail
             {
                 if (stream.Length < HeaderLength + 4) return null;
                 await stream.ReadExactlyAsync(header.AsMemory(0, HeaderLength), token).ConfigureAwait(false);
-                if (!TryReadHeader(header, stream.Length, maxDimension, out int width, out int height)) return null;
+                if (!TryReadHeader(header, stream.Length, sourceLimit, out int width, out int height)) return null;
+                if (Math.Max(width, height) > outputLimit)
+                    return await ResizeAsync(stream, width, height, outputLimit, token).ConfigureAwait(false);
                 var bytes = GC.AllocateUninitializedArray<byte>(width * height * 4);
                 await stream.ReadExactlyAsync(bytes, token).ConfigureAwait(false);
                 return new(width, height, bytes);
@@ -42,11 +54,114 @@ public static class CoverThumbnail
         }
     }
 
+    public static bool IsValidCache(string path, DateTime earliestWrite)
+    {
+        try
+        {
+            var file = new FileInfo(path);
+            if (!file.Exists || (file.Attributes & FileAttributes.ReparsePoint) != 0) return false;
+            using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read | FileShare.Delete);
+            if (stream.Length < HeaderLength + 4 || File.GetLastWriteTimeUtc(stream.SafeFileHandle) < earliestWrite)
+                return false;
+            Span<byte> header = stackalloc byte[HeaderLength];
+            stream.ReadExactly(header);
+            return TryReadHeader(header, stream.Length, CoverImageLimits.MaxOutputDimension, out _, out _);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return false; }
+    }
+
+    public static Pixels Resize(Pixels source, int maxDimension, CancellationToken token)
+    {
+        if (Math.Max(source.Width, source.Height) <= maxDimension) return source;
+        var (scaledWidth, scaledHeight) = CoverImageLimits.LimitSize((uint)source.Width, (uint)source.Height,
+            (uint)maxDimension, (uint)maxDimension);
+        int width = (int)scaledWidth, height = (int)scaledHeight, sourceStride = source.Width * 4;
+        var pixels = GC.AllocateUninitializedArray<byte>(width * height * 4);
+        double xScale = (double)source.Width / width;
+        double yScale = (double)source.Height / height;
+        for (int y = 0; y < height; y++)
+        {
+            token.ThrowIfCancellationRequested();
+            double sourceY = Math.Min((y + 0.5) * yScale - 0.5, source.Height - 1);
+            int top = (int)sourceY;
+            int bottom = Math.Min(top + 1, source.Height - 1);
+            ScaleRow(source.Bytes.AsSpan(top * sourceStride, sourceStride), source.Bytes.AsSpan(bottom * sourceStride, sourceStride),
+                pixels.AsSpan(y * width * 4, width * 4), xScale, source.Width, sourceY - top);
+        }
+        return new(width, height, pixels);
+    }
+
+    private static async Task<Pixels> ResizeAsync(FileStream stream, int sourceWidth, int sourceHeight,
+        int limit, CancellationToken token)
+    {
+        var (scaledWidth, scaledHeight) = CoverImageLimits.LimitSize((uint)sourceWidth, (uint)sourceHeight, (uint)limit, (uint)limit);
+        int width = (int)scaledWidth, height = (int)scaledHeight;
+        int stride = sourceWidth * 4;
+        var pixels = GC.AllocateUninitializedArray<byte>(width * height * 4);
+        // The old BMP stores premultiplied channels. Interpolating those channels directly
+        // preserves transparency and needs only two source rows at a time.
+        byte[] upper = ArrayPool<byte>.Shared.Rent(stride);
+        byte[] lower = ArrayPool<byte>.Shared.Rent(stride);
+        try
+        {
+            int previousLower = -1;
+            double xScale = (double)sourceWidth / width;
+            double yScale = (double)sourceHeight / height;
+            for (int y = 0; y < height; y++)
+            {
+                token.ThrowIfCancellationRequested();
+                double sourceY = Math.Min((y + 0.5) * yScale - 0.5, sourceHeight - 1);
+                int top = (int)sourceY;
+                int bottom = Math.Min(top + 1, sourceHeight - 1);
+                if (top == previousLower)
+                    (upper, lower) = (lower, upper);
+                else
+                    await ReadRowAsync(upper, top).ConfigureAwait(false);
+                if (bottom != top)
+                    await ReadRowAsync(lower, bottom).ConfigureAwait(false);
+                previousLower = bottom == top ? -1 : bottom;
+
+                var row = pixels.AsSpan(y * width * 4, width * 4);
+                ScaleRow(upper, bottom == top ? upper : lower, row, xScale, sourceWidth, sourceY - top);
+            }
+            return new(width, height, pixels);
+        }
+        finally
+        {
+            ArrayPool<byte>.Shared.Return(upper);
+            ArrayPool<byte>.Shared.Return(lower);
+        }
+
+        ValueTask ReadRowAsync(byte[] buffer, int row)
+        {
+            stream.Position = HeaderLength + (long)row * stride;
+            return stream.ReadExactlyAsync(buffer.AsMemory(0, stride), token);
+        }
+    }
+
+    private static void ScaleRow(ReadOnlySpan<byte> upper, ReadOnlySpan<byte> lower, Span<byte> target,
+        double xScale, int sourceWidth, double yWeight)
+    {
+        for (int x = 0; x < target.Length / 4; x++)
+        {
+            double sourceX = Math.Min((x + 0.5) * xScale - 0.5, sourceWidth - 1);
+            int left = (int)sourceX;
+            double xWeight = sourceX - left;
+            int right = Math.Min(left + 1, sourceWidth - 1) * 4;
+            left *= 4;
+            for (int channel = 0; channel < 4; channel++)
+            {
+                double top = upper[left + channel] + (upper[right + channel] - upper[left + channel]) * xWeight;
+                double bottom = lower[left + channel] + (lower[right + channel] - lower[left + channel]) * xWeight;
+                target[x * 4 + channel] = (byte)(top + (bottom - top) * yWeight + 0.5);
+            }
+        }
+    }
+
     private static bool TryReadHeader(ReadOnlySpan<byte> header, long length, int maxDimension, out int width, out int height)
     {
         width = BinaryPrimitives.ReadInt32LittleEndian(header[18..]);
         int signedHeight = BinaryPrimitives.ReadInt32LittleEndian(header[22..]);
-        maxDimension = Math.Min(maxDimension, CoverImageLimits.MaxOutputDimension);
         height = 0;
         if (width <= 0 || width > maxDimension || signedHeight >= 0 || signedHeight < -maxDimension) return false;
         height = -signedHeight;

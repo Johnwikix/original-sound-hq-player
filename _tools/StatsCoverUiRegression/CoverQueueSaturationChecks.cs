@@ -11,6 +11,49 @@ namespace WinUIMusicPlayer;
 
 public sealed partial class App
 {
+    private async Task CheckOversizedLegacyThumbnailAsync()
+    {
+        var list = QueuedCover(4870, "legacy-large-list");
+        var report = QueuedCover(4871, "legacy-large-report");
+        string cache = Path.Combine(AppSettings.MusicCoverCache, "Cache");
+        string listLegacy = Path.Combine(cache, "Thumbnails", list.ImageHash + "_1536.bmp");
+        string reportLegacy = Path.Combine(cache, report.ImageHash + "_1536.bmp");
+        string listCurrent = CoverLoadQueue.GetThumbCachePath(list.ImageHash, 1280);
+        string reportCurrent = CoverLoadQueue.GetThumbCachePath(report.ImageHash, 1280);
+        await SeedAsync(listLegacy, 1536, 384);
+        await SeedAsync(reportLegacy, 384, 1536);
+        var previousReader = ToolUtils.TestRead;
+        ToolUtils.TestRead = (request, _) => Task.FromResult<CoverData?>(new CoverData([], request));
+        try
+        {
+            var art = await CoverLoadQueue.EnqueueArtworkAsync(list, default, 1280);
+            Check(art is { Source: WriteableBitmap bitmap, PixelWidth: 1280, PixelHeight: 320 } &&
+                ReadGreen(bitmap) == 96 && ReadAlpha(bitmap, 0) == 128,
+                "list artwork scales the only legacy 1536 thumbnail to 1280 without losing aspect or alpha");
+            var listPixels = await CoverThumbnail.TryReadAsync(listCurrent, 1280, default);
+            Check(listPixels is { Width: 1280, Height: 320 }, "list artwork publishes a readable 1280 thumbnail");
+
+            using var poster = await ListeningReportImages.DecodeCoverAsync(report.ImageHash, default);
+            Check(poster is { PixelWidth: 64, PixelHeight: 256 },
+                "listening report renders the only legacy 1536 thumbnail within its poster cover size");
+            var posterPixels = await CoverThumbnail.TryReadAsync(reportCurrent, 1280, default);
+            Check(posterPixels is { Width: 320, Height: 1280 }, "listening report also publishes a readable 1280 thumbnail");
+        }
+        finally { ToolUtils.TestRead = previousReader; }
+
+        static Task SeedAsync(string path, int width, int height)
+        {
+            byte[] pixels = new byte[width * height * 4];
+            for (int offset = 0; offset < pixels.Length; offset += 4)
+            {
+                pixels[offset + 1] = 96;
+                pixels[offset + 3] = 128;
+            }
+            return CoverThumbnail.WriteAsync(path, new(width, height, pixels),
+                static (temporary, destination) => File.Move(temporary, destination, overwrite: true), default);
+        }
+    }
+
     private async Task CheckQueueCacheDuringStalledReadsAsync(byte[] png)
     {
         string localFile = Path.Combine(AppSettings.MusicCoverCache, "local-audio.fixture");

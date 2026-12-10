@@ -29,8 +29,9 @@ internal static class ListeningReportImages
 
     private static async Task<SoftwareBitmap?> DecodeCachedCoverAsync(string hash, CancellationToken token)
     {
-        string path = ToolUtils.FindRawCachePath(hash);
-        if (path.Length > 0 && !File.Exists(path)) path = ToolUtils.GetDisplayCoverCachePath(path);
+        string? path = ToolUtils.FindRawCachePath(hash);
+        if (path.Length > 0 && !File.Exists(path))
+            path = PlaybackCoverImage.FindExistingDisplayPath(ToolUtils.GetDisplayCoverCachePath(path));
         if (await DecodeFileAsync(path, token).ConfigureAwait(false) is { } cover) return cover;
 
         int configuredSize = CoverLoadQueue.NormalizeSize(CoverLoadQueue.CoverSize);
@@ -49,7 +50,7 @@ internal static class ListeningReportImages
         }
     }
 
-    private static async Task<SoftwareBitmap?> DecodeFileAsync(string path, CancellationToken token)
+    private static async Task<SoftwareBitmap?> DecodeFileAsync(string? path, CancellationToken token)
     {
         try
         {
@@ -77,12 +78,22 @@ internal static class ListeningReportImages
 
     private static async Task<SoftwareBitmap?> DecodeThumbnailAsync(string hash, int size, CancellationToken token)
     {
-        var (path, legacy) = CoverLoadQueue.GetThumbCachePaths(hash, size);
-        var pixels = await CoverThumbnail.TryReadAsync(path, (int)CoverSize, token).ConfigureAwait(false) ??
-            await CoverThumbnail.TryReadAsync(legacy, (int)CoverSize, token).ConfigureAwait(false);
-        if (pixels is null)
-            return size <= CoverSize ? null : await DecodeFileAsync(path, token).ConfigureAwait(false) ??
-                await DecodeFileAsync(legacy, token).ConfigureAwait(false);
+        CoverThumbnail.Pixels? pixels;
+        if (size > CoverImageLimits.MaxOutputDimension)
+        {
+            var migrated = await CoverLoadQueue.MigrateLegacyThumbnailAsync(hash, size, token).ConfigureAwait(false);
+            if (migrated is null) return null;
+            pixels = CoverThumbnail.Resize(migrated, (int)CoverSize, token);
+        }
+        else
+        {
+            var (path, legacy) = CoverLoadQueue.GetThumbCachePaths(hash, size);
+            pixels = await CoverThumbnail.TryReadAsync(path, (int)CoverSize, token).ConfigureAwait(false) ??
+                await CoverThumbnail.TryReadAsync(legacy, (int)CoverSize, token).ConfigureAwait(false);
+            if (pixels is null)
+                return size <= CoverSize ? null : await DecodeFileAsync(path, token).ConfigureAwait(false) ??
+                    await DecodeFileAsync(legacy, token).ConfigureAwait(false);
+        }
         var bitmap = new SoftwareBitmap(BitmapPixelFormat.Bgra8, pixels.Width, pixels.Height, BitmapAlphaMode.Premultiplied);
         try
         {

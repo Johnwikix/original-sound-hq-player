@@ -120,8 +120,9 @@ namespace WinUIMusicPlayer.Behaviors
                             string rawPath = ToolUtils.FindRawCachePath(hash);
                             if (rawPath.Length > 0)
                             {
-                                string path = File.Exists(rawPath) ? rawPath : ToolUtils.GetDisplayCoverCachePath(rawPath);
-                                if (File.Exists(path))
+                                string? path = File.Exists(rawPath) ? rawPath :
+                                    PlaybackCoverImage.FindExistingDisplayPath(ToolUtils.GetDisplayCoverCachePath(rawPath));
+                                if (path is not null)
                                     source = await ImageHelper.DecodeFileToBitmapAsync(path, token, PreviewEdge,
                                         dispatcher: dispatcher);
                             }

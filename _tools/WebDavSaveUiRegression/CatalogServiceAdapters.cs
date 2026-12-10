@@ -172,8 +172,12 @@ namespace WinUIMusicPlayer.Helper
 {
     internal static class PlaybackCoverImage
     {
-        public const string CacheSuffix = "_display.bin";
+        public const string CacheSuffix = "_display1280_v2.png";
+        private const string LegacyCacheSuffix = "_display1536_v1.png";
         public static string GetCachePath(string path) => path + CacheSuffix;
+        public static string? GetDisplayCacheSuffix(string path) =>
+            path.EndsWith(CacheSuffix, StringComparison.OrdinalIgnoreCase) ? CacheSuffix :
+            path.EndsWith(LegacyCacheSuffix, StringComparison.OrdinalIgnoreCase) ? LegacyCacheSuffix : null;
     }
 }
 

@@ -1,10 +1,14 @@
 using AnimatedWin2dControls.Impressionist;
 using System.Buffers.Binary;
 using System.Diagnostics;
+using System.IO.Hashing;
+using System.Security.Cryptography;
+using System.Text;
 using Microsoft.Extensions.Logging.Abstractions;
 using Windows.Graphics.Imaging;
 using Windows.Foundation;
 using WinUIMusicPlayer.Helper;
+using WinUIMusicPlayer.Model;
 using WinUIMusicPlayer.Services;
 using WinUIMusicPlayer.Services.WebDav;
 using WinUIMusicPlayer.Utils;
@@ -18,13 +22,18 @@ await WritePng(large, 3072, 3072);
 await WriteBmp(portrait, 800, 2400);
 await WriteBmp(small, 320, 200);
 
+string previousDisplay = Path.Combine(fixtures, "large_raw_display1536_v1.png");
+await WritePng(previousDisplay, 1536, 1024);
+File.SetLastWriteTimeUtc(large, DateTime.UtcNow.AddMinutes(-2));
+File.SetLastWriteTimeUtc(previousDisplay, DateTime.UtcNow.AddMinutes(-1));
 string shared = await PlaybackCoverImage.GetOrCreateAsync(large, default);
-await ExpectSize(shared, 1536, 1536);
+Check(Path.GetFileName(shared) == "large_raw_display1280_v2.png", "An old display cache was reused instead of being regenerated from the raw image.");
+await ExpectSize(shared, 1280, 1280);
 string portraitShared = await PlaybackCoverImage.GetOrCreateAsync(portrait, default);
-await ExpectSize(portraitShared, 512, 1536);
+await ExpectSize(portraitShared, 427, 1280);
 Check(await PlaybackCoverImage.GetOrCreateAsync(small, default) == small, "小图应复用原文件");
 await ExpectSize(small, 320, 200);
-Console.WriteLine("PASS: 正方形/非正方形最长边 1536px，小图不放大");
+Console.WriteLine("PASS: 正方形/非正方形最长边 1280px，小图不放大");
 
 string jpeg = Path.Combine(fixtures, "oriented_raw.bin");
 using (var jpegSourceFile = File.OpenRead(portrait))
@@ -44,7 +53,7 @@ using (var jpegOutput = jpegOutputFile.AsRandomAccessStream())
     await encoder.FlushAsync();
 }
 await ExpectSize(jpeg, 2400, 800);
-await ExpectSize(await PlaybackCoverImage.GetOrCreateAsync(jpeg, default), 1536, 512);
+await ExpectSize(await PlaybackCoverImage.GetOrCreateAsync(jpeg, default), 1280, 427);
 
 string png = Path.Combine(fixtures, "transparent_raw.bin");
 using (var pngOutputFile = File.Create(png))
@@ -57,7 +66,7 @@ using (var pngOutput = pngOutputFile.AsRandomAccessStream())
     await encoder.FlushAsync();
 }
 string pngShared = await PlaybackCoverImage.GetOrCreateAsync(png, default);
-await ExpectSize(pngShared, 1536, 768);
+await ExpectSize(pngShared, 1280, 640);
 using (var pngFile = File.OpenRead(pngShared))
 using (var pngStream = pngFile.AsRandomAccessStream())
 {
@@ -71,6 +80,7 @@ Console.WriteLine("PASS: JPEG EXIF 旋转与 PNG 透明度");
 
 await CheckDirectoryCoverAsync(fixtures, jpeg, png);
 await CheckLocalCoverCacheAsync(fixtures, jpeg);
+await CheckMatchedCoverRecoveryAsync(fixtures, small);
 File.Delete(shared);
 var merged = await Task.WhenAll(PlaybackCoverImage.GetOrCreateAsync(large, default),
     PlaybackCoverImage.GetOrCreateAsync(large, default));
@@ -88,7 +98,7 @@ using (var second = mapped.CloneStream())
     first.Seek(10);
     Check(second.Position == 0, "克隆共享了读取位置");
     var decoder = await BitmapDecoder.CreateAsync(second);
-    Check(decoder.PixelWidth == 1536, "所有者释放使克隆失效");
+    Check(decoder.PixelWidth == 1280, "所有者释放使克隆失效");
     using var input = first.GetInputStreamAt(0);
     using var bytes = input.AsStreamForRead();
     byte[] signature = new byte[8];
@@ -132,10 +142,11 @@ File.Copy(large, replaced, true);
 string replacedCache = await PlaybackCoverImage.GetOrCreateAsync(replaced, default);
 File.Copy(portrait, replaced, true);
 File.SetLastWriteTimeUtc(replacedCache, DateTime.UtcNow.AddMinutes(-1));
-await ExpectSize(await PlaybackCoverImage.GetOrCreateAsync(replaced, default), 512, 1536);
+await ExpectSize(await PlaybackCoverImage.GetOrCreateAsync(replaced, default), 427, 1280);
 Console.WriteLine("PASS: 损坏输入及源文件更新");
 
 await CheckBoundedCacheAsync(fixtures);
+await CheckExpiredDisplayCachesAsync(fixtures, previousDisplay, shared, large, small);
 if (args.Contains("--cache-only")) return;
 
 using var media = new SystemMediaControlsService(NullLogger<SystemMediaControlsService>.Instance);
@@ -145,7 +156,7 @@ await media.UpdateMediaInfoFromFile("高分辨率", "artist", "album", shared);
 using (var transmitted = await media.SystemMediaControls.DisplayUpdater.Thumbnail.OpenReadAsync())
 {
     var decoder = await BitmapDecoder.CreateAsync(transmitted);
-    Check(decoder.PixelWidth == 1536 && decoder.PixelHeight == 1536, "SMTC 尺寸不符");
+    Check(decoder.PixelWidth == 1280 && decoder.PixelHeight == 1280, "SMTC 尺寸不符");
     using var expectedFile = File.OpenRead(shared);
     using var expected = expectedFile.AsRandomAccessStream();
     Check(transmitted.Size == expected.Size, "SMTC 未使用共享文件");
@@ -161,13 +172,13 @@ using (var transmitted = await media.SystemMediaControls.DisplayUpdater.Thumbnai
         Check(expectedBuffer.AsSpan(0, read).SequenceEqual(actualBuffer.AsSpan(0, read)), "SMTC 内容不符");
     }
 }
-Console.WriteLine("PASS: 真实 SMTC 传出内容与共享 1536px 文件完全相同");
+Console.WriteLine("PASS: 真实 SMTC 传出内容与共享 1280px 文件完全相同");
 
 File.Delete(shared);
 using (var retained = await media.SystemMediaControls.DisplayUpdater.Thumbnail.OpenReadAsync())
 {
     var decoder = await BitmapDecoder.CreateAsync(retained);
-    Check(decoder.PixelWidth == 1536, "清空缓存使当前 SMTC 封面失效");
+    Check(decoder.PixelWidth == 1280, "清空缓存使当前 SMTC 封面失效");
 }
 await media.UpdateMediaInfoFromFile("release removed cache", "artist", "album", portraitShared);
 shared = await PlaybackCoverImage.GetOrCreateAsync(large, default);
@@ -182,7 +193,7 @@ Check(media.SystemMediaControls.DisplayUpdater.MusicProperties.Title == "latest"
 using (var thumbnail = await media.SystemMediaControls.DisplayUpdater.Thumbnail.OpenReadAsync())
 {
     var decoder = await BitmapDecoder.CreateAsync(thumbnail);
-    Check(decoder.PixelWidth == 512 && decoder.PixelHeight == 1536, "切歌后传错封面");
+    Check(decoder.PixelWidth == 427 && decoder.PixelHeight == 1280, "切歌后传错封面");
 }
 await media.UpdateMediaInfoFromFile("missing cover", "artist", "album", invalid + ".missing");
 Check(media.SystemMediaControls.DisplayUpdater.MusicProperties.Title == "missing cover", "缺失封面阻止元数据更新");
@@ -190,7 +201,7 @@ Console.WriteLine("PASS: 连续切歌只提交最新封面，缺失文件仍更�
 
 byte[] fallbackBytes = await File.ReadAllBytesAsync(small);
 await media.UpdateMediaInfoFromFile("file preferred", "artist", "album", portraitShared, fallbackBytes);
-await ExpectThumbnailSize(media, 512, 1536);
+await ExpectThumbnailSize(media, 427, 1280);
 // 让已选定的原图在真正打开时不可用，覆盖检查与使用之间的失败。
 using (var locked = new FileStream(small, FileMode.Open, FileAccess.Read, FileShare.None))
 {
@@ -205,7 +216,7 @@ for (int i = 0; i < 40; ++i)
 requests.Add(media.UpdateMediaInfoFromFile("latest file", "artist", "album", portraitShared));
 await Task.WhenAll(requests);
 Check(media.SystemMediaControls.DisplayUpdater.MusicProperties.Title == "latest file", "取消的字节兜底覆盖当前歌曲");
-await ExpectThumbnailSize(media, 512, 1536);
+await ExpectThumbnailSize(media, 427, 1280);
 Console.WriteLine("PASS: 原图优先、打开失败转字节、无文件字节兜底及兜底取消");
 
 // 两组使用同一分辨率/编码文件和真实 SMTC；不包含测试图生成与首次编码。
@@ -270,8 +281,8 @@ static async Task WritePng(string path, int width, int height)
 
 static async Task CheckBoundedCacheAsync(string fixtures)
 {
-    var (width, height) = CoverImageLimits.LimitSize(80, 25000, 150, 1536);
-    Check(width == 5 && height == 1536, "The requested width left the portrait output unbounded.");
+    var (width, height) = CoverImageLimits.LimitSize(80, 25000, 150, 1280);
+    Check(width == 4 && height == 1280, "The requested width left the portrait output unbounded.");
     Check(!CoverImageLimits.IsSourceSizeSupported(100_000, 100_000), "The decoder accepted excessive source pixels.");
     using (var input = new MemoryStream([0, 1, 2, 3, 4]))
     {
@@ -371,6 +382,203 @@ static async Task CheckBoundedCacheAsync(string fixtures)
     }
     Console.WriteLine("PASS: encoded sizes, source dimensions, BMP format, stale cache writes, budget and original preservation");
     Console.WriteLine("PASS: production cache publication enforces local and remote budgets and preserves old open readers");
+}
+
+static async Task CheckExpiredDisplayCachesAsync(string fixtures, string previousDisplay, string currentDisplay,
+    string largeRawFixture, string smallRawFixture)
+{
+    string root = Path.Combine(fixtures, "displays-" + Guid.NewGuid().ToString("N"));
+    string cache = Directory.CreateDirectory(Path.Combine(root, "Cache")).FullName;
+    string displays = Directory.CreateDirectory(Path.Combine(cache, "Display")).FullName;
+    string remote = Directory.CreateDirectory(WebDavCachePaths.Covers(root)).FullName;
+    string legacyOnly = Path.Combine(remote, "legacy-only_raw_display1536_v1.png");
+    string legacyOnlyRaw = WebDavCachePaths.Cover(root, "legacy-only");
+    string legacyOnlyCurrent = PlaybackCoverImage.GetCachePath(legacyOnlyRaw);
+    string unconvertedRaw = Path.Combine(cache, "unconverted_raw.bin");
+    string unconvertedOld = Path.Combine(cache, "unconverted_raw_display1536_v1.png");
+    string unconvertedCurrent = PlaybackCoverImage.GetCachePath(unconvertedRaw);
+    string corruptRaw = Path.Combine(cache, "corrupt_raw.bin");
+    string corruptOld = Path.Combine(cache, "corrupt_raw_display1536_v1.png");
+    string corruptCurrent = PlaybackCoverImage.GetCachePath(corruptRaw);
+    string localRaw = Path.Combine(cache, "local_raw.bin");
+    string remoteRaw = Path.Combine(remote, "remote_raw.bin");
+    string versionKey = "1-" + new string('A', 64);
+    string versionRaw = Path.Combine(Directory.CreateDirectory(Path.Combine(root, "VersionCovers")).FullName, versionKey + ".bin");
+    string versionLogicalPath = Path.Combine(displays, versionKey + ".bin");
+    string localCurrent = PlaybackCoverImage.GetCachePath(localRaw);
+    string versionCurrent = PlaybackCoverImage.GetCachePath(versionLogicalPath);
+    string remoteCurrent = PlaybackCoverImage.GetCachePath(remoteRaw);
+    string unrelated = Path.Combine(displays, "user copy_display1536_v1.png");
+    string outsideCache = Directory.CreateDirectory(Path.Combine(root, "External")).FullName;
+    string externalOld = Path.Combine(outsideCache, "local_raw_display1536_v1.png");
+    string externalRaw = Path.Combine(outsideCache, "local_raw.bin");
+    string thumbnails = Directory.CreateDirectory(Path.Combine(cache, "Thumbnails")).FullName;
+    string thumbnail = Path.Combine(thumbnails, "local_150.bmp");
+    string maxThumbnail = Path.Combine(thumbnails, "local_1280.bmp");
+    string oversizedThumbnail = Path.Combine(thumbnails, "offline-only_1536.bmp");
+    string migratedThumbnail = Path.Combine(thumbnails, "offline-only_1280.bmp");
+    string[] expired =
+    [
+        Path.Combine(cache, "local_raw_display1536_v1.png"),
+        Path.Combine(displays, versionKey + "_display1536_v1.png"),
+        Path.Combine(remote, "remote_raw_display1536_v1.png")
+    ];
+    foreach (string destination in expired.Append(legacyOnly).Append(unrelated).Append(externalOld))
+        File.Copy(previousDisplay, destination);
+    foreach (string destination in new[] { localCurrent, versionCurrent, remoteCurrent })
+        File.Copy(currentDisplay, destination);
+    foreach (string destination in new[] { localRaw, versionRaw, remoteRaw, externalRaw, thumbnail, maxThumbnail })
+        File.Copy(smallRawFixture, destination);
+    const int thumbnailWidth = 1536;
+    const int thumbnailHeight = 768;
+    byte[] pixels = new byte[thumbnailWidth * thumbnailHeight * 4];
+    for (int i = 0; i < pixels.Length; i += 4)
+    {
+        pixels[i] = 48;
+        pixels[i + 1] = 64;
+        pixels[i + 2] = 96;
+        pixels[i + 3] = 128;
+    }
+    await CoverThumbnail.WriteAsync(oversizedThumbnail, new(thumbnailWidth, thumbnailHeight, pixels),
+        static (temporary, destination) => File.Move(temporary, destination), default);
+    byte[] incompleteBmp = new byte[54];
+    using (var stream = File.OpenRead(oversizedThumbnail))
+        await stream.ReadExactlyAsync(incompleteBmp);
+    await File.WriteAllBytesAsync(migratedThumbnail, incompleteBmp);
+    File.Copy(largeRawFixture, unconvertedRaw);
+    File.Copy(previousDisplay, unconvertedOld);
+    File.Copy(previousDisplay, corruptOld);
+    await File.WriteAllTextAsync(corruptRaw, "This is not an image.");
+    DateTime corruptTime = File.GetLastWriteTimeUtc(corruptOld).AddMinutes(-1);
+    File.SetLastWriteTimeUtc(corruptRaw, corruptTime);
+    File.Copy(currentDisplay, corruptCurrent);
+    File.SetLastWriteTimeUtc(corruptCurrent, corruptTime.AddMinutes(-1));
+    byte[] incompletePng = new byte[24];
+    using (var stream = File.OpenRead(currentDisplay))
+        await stream.ReadExactlyAsync(incompletePng);
+    await File.WriteAllBytesAsync(unconvertedCurrent, incompletePng);
+
+    using var oldReader = ReadOnlyMappedStream.Open(expired[0]);
+    var maintenance = new CoverDiskMaintenance.BackgroundMaintenance(() => root,
+        error => throw new InvalidOperationException("Display cache maintenance failed.", error));
+    try
+    {
+        maintenance.ScheduleInitialTrim();
+        foreach (string path in expired)
+            await WaitForEviction(path);
+        Check(File.Exists(legacyOnly) && !File.Exists(legacyOnlyCurrent),
+            "An obsolete name was deleted while its display file was the only cover copy.");
+        Check(File.Exists(unconvertedOld) && File.Exists(corruptOld),
+            "An unverified replacement caused the last known-good display to be deleted.");
+        string[] retainedPaths =
+        [
+            localCurrent, versionCurrent, remoteCurrent, localRaw, versionRaw, remoteRaw,
+            unrelated, externalOld, externalRaw, thumbnail, maxThumbnail, oversizedThumbnail, migratedThumbnail
+        ];
+        foreach (string path in retainedPaths)
+            Check(File.Exists(path), $"Display cleanup removed {Path.GetFileName(path)}.");
+        using (var retained = oldReader.CloneStream())
+        {
+            var decoder = await BitmapDecoder.CreateAsync(retained);
+            Check(decoder.PixelWidth == 1536 && decoder.PixelHeight == 1024,
+                "Removing an obsolete path invalidated its open reader.");
+        }
+
+        Check(await PlaybackCoverImage.GetOrCreateAsync(unconvertedRaw, default) == unconvertedCurrent,
+            "An incomplete current image was reused even though the raw image was readable.");
+        await ExpectSize(unconvertedCurrent, 1280, 1280);
+        await WaitForEviction(unconvertedOld);
+        Check(await PlaybackCoverImage.GetOrCreateAsync(corruptRaw, default) == corruptCurrent,
+            "A corrupt source prevented recovery from its matching old display copy.");
+        await ExpectSize(corruptCurrent, 1280, 853);
+        await WaitForEviction(corruptOld);
+
+        var generated = await Task.WhenAll(PlaybackCoverImage.GetOrCreateAsync(legacyOnlyRaw, default),
+            PlaybackCoverImage.GetOrCreateAsync(legacyOnlyRaw, default));
+        Check(generated.All(path => path == legacyOnlyCurrent) && !File.Exists(legacyOnlyRaw),
+            "A display-only cover did not regenerate once at the current cache path.");
+        await ExpectSize(legacyOnlyCurrent, 1280, 853);
+        await WaitForEviction(legacyOnly);
+        Check(await PlaybackCoverImage.GetOrCreateAsync(legacyOnlyRaw, default) == legacyOnlyCurrent,
+            "The regenerated cache was not readable after the old display was removed.");
+
+        Check(await CoverThumbnail.TryReadAsync(oversizedThumbnail, 1280, default) is null,
+            "The normal cache reader accepted an oversized thumbnail.");
+        var resized = await CoverThumbnail.TryReadLegacyResizedAsync(oversizedThumbnail, 1280, default)
+            ?? throw new InvalidOperationException("The legacy thumbnail could not be resized.");
+        Check(resized is { Width: 1280, Height: 640 } && resized.Bytes.AsSpan(0, 4).SequenceEqual(new byte[] { 48, 64, 96, 128 }),
+            "Thumbnail migration did not preserve the aspect ratio or premultiplied pixels.");
+        int generation = PlaybackCoverCache.Generation;
+        using (PlaybackCoverCache.BeginClear())
+            await CoverThumbnail.WriteAsync(migratedThumbnail, resized, (from, to) => PlaybackCoverCache.TryPublish(from, to, generation), default);
+        Check(File.Exists(oversizedThumbnail) && new FileInfo(migratedThumbnail).Length == incompleteBmp.Length,
+            "A rejected cache publication replaced the old or incomplete thumbnail.");
+        generation = PlaybackCoverCache.Generation;
+        DateTime previousWrite = File.GetLastWriteTimeUtc(oversizedThumbnail);
+        await CoverThumbnail.WriteAsync(migratedThumbnail, resized, (from, to) =>
+        {
+            File.SetLastWriteTimeUtc(from, previousWrite);
+            PlaybackCoverCache.TryPublish(from, to, generation);
+        }, default);
+        await WaitForEviction(oversizedThumbnail);
+        Check(await CoverThumbnail.TryReadAsync(migratedThumbnail, 1280, default) is { Width: 1280, Height: 640 },
+            "The migrated thumbnail was not readable after the old copy was retired.");
+    }
+    finally
+    {
+        await maintenance.StopAsync();
+    }
+    Console.WriteLine("PASS: 旧展示图和缩略图过期、仅存旧副本迁移、并发生成与现存封面保留");
+}
+
+static async Task CheckMatchedCoverRecoveryAsync(string fixtures, string image)
+{
+    byte[] bytes = await File.ReadAllBytesAsync(image);
+    byte[] digest = new byte[8];
+    BinaryPrimitives.WriteUInt64LittleEndian(digest, XxHash64.HashToUInt64(bytes));
+    string hash = Convert.ToHexString(digest);
+    string audioDirectory = Directory.CreateDirectory(Path.Combine(fixtures, "matched-cover-audio")).FullName;
+    string audioPath = Path.Combine(audioDirectory, "without-cover.mp3");
+    await File.WriteAllBytesAsync(audioPath, [0]);
+    var music = new Music
+    {
+        Id = 1, Path = audioPath, Extension = "mp3", Title = "Song", Author = "Artist", Album = "Album",
+        ImageHash = hash, CoverAudioWriteTicks = LocalCoverSource.GetAudioState(audioPath).WrittenUtc.Ticks,
+        CoverSourceStamp = LocalCoverSource.GetDirectoryState(audioDirectory, true, default).Revision
+    };
+    var request = CoverRequest.Capture(music);
+    AppSettings.IsAutoCoverEnabled = true;
+    try
+    {
+        foreach (bool legacy in new[] { false, true })
+        {
+            string root = Directory.CreateDirectory(Path.Combine(fixtures, legacy ? "legacy-match" : "current-match")).FullName;
+            AppSettings.MusicCoverCache = root;
+            string identity = "4:Song5:Album6:Artist";
+            string key = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(identity)));
+            string matchedPath = legacy ? Path.Combine(root, "Song_Album_Artist.bin") : Path.Combine(root, "Cache", "Matched", key + ".bin");
+            Directory.CreateDirectory(Path.GetDirectoryName(matchedPath)!);
+            string raw = ToolUtils.GetRawCachePath(hash);
+            if (File.Exists(raw)) File.Delete(raw);
+            await File.WriteAllBytesAsync(matchedPath, bytes);
+
+            var result = await ToolUtils.ReadCoverAsync(request, default);
+            string kind = legacy ? "Legacy" : "Current";
+            Check(result is { } cover && cover.Version == request && cover.Bytes.AsSpan().SequenceEqual(bytes),
+                kind + " matching cache did not restore the assigned image.");
+            Check(File.Exists(raw) && ToolUtils.FindRawCachePath(hash) == raw,
+                kind + " matching cache did not restore the raw file used by playback views.");
+            byte[] restored = await File.ReadAllBytesAsync(raw);
+            Check(bytes.AsSpan().SequenceEqual(restored), kind + " matching cache changed the image bytes.");
+            Check(request.IsCurrent(), kind + " matching cache changed the assigned cover identity or source metadata.");
+        }
+    }
+    finally
+    {
+        AppSettings.MusicCoverCache = "";
+        AppSettings.IsAutoCoverEnabled = false;
+    }
+    Console.WriteLine("PASS: 恢复当前和旧版匹配封面的播放原图缓存并保持来源");
 }
 
 static async Task CheckLocalCoverCacheAsync(string fixtures, string jpeg)

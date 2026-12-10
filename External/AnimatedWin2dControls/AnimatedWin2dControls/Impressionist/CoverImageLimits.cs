@@ -5,7 +5,7 @@ namespace AnimatedWin2dControls.Impressionist;
 public static class CoverImageLimits
 {
     public const int MaxEncodedBytes = 16 * 1024 * 1024;
-    public const int MaxOutputDimension = 1536;
+    public const int MaxOutputDimension = 1280;
     public const ulong MaxSourcePixels = 64_000_000;
 
     public static bool IsSourceSizeSupported(uint width, uint height) =>

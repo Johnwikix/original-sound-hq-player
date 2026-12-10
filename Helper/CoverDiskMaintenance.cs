@@ -1,5 +1,7 @@
+using AnimatedWin2dControls.Impressionist;
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.IO;
 using System.Threading;
 using System.Threading.Tasks;
@@ -24,6 +26,8 @@ internal static class CoverDiskMaintenance
     private sealed class Inventory(bool remote)
     {
         private readonly Dictionary<string, CacheFile> _files = new(StringComparer.OrdinalIgnoreCase);
+        private readonly HashSet<string> _retirementCandidates = new(StringComparer.OrdinalIgnoreCase);
+        private readonly Dictionary<string, List<string>> _legacyThumbnails = new(StringComparer.OrdinalIgnoreCase);
         private long _bytes;
 
         internal void InspectAndTrim(string root, long budget, string? currentFile, CancellationToken token)
@@ -46,43 +50,116 @@ internal static class CoverDiskMaintenance
         {
             Remove(path);
             if (length == 0) return;
-            _files[path] = new(path, length, written, remote && IsDisplay(Path.GetFileName(path)));
+            string name = Path.GetFileName(path);
+            string? displaySuffix = PlaybackCoverImage.GetDisplayCacheSuffix(name);
+            _files[path] = new(path, length, written, remote && displaySuffix is not null);
             _bytes += length;
+
+            if (displaySuffix == PlaybackCoverImage.LegacyCacheSuffix)
+                _retirementCandidates.Add(path);
+            else if (displaySuffix == PlaybackCoverImage.CacheSuffix &&
+                PlaybackCoverImage.GetLegacyCachePath(path) is { } legacy && _files.ContainsKey(legacy))
+                _retirementCandidates.Add(legacy);
+
+            int size = GetThumbnailSize(name, out string? hash);
+            if (hash is null) return;
+            if (IsLegacyThumbnailSize(size))
+            {
+                if (!_legacyThumbnails.TryGetValue(hash, out var files)) _legacyThumbnails.Add(hash, files = new(1));
+                files.Add(path);
+                _retirementCandidates.Add(path);
+            }
+            else if (size == CoverImageLimits.MaxOutputDimension && _legacyThumbnails.TryGetValue(hash, out var oldFiles))
+            {
+                _retirementCandidates.UnionWith(oldFiles);
+            }
         }
 
         private void Remove(string path)
         {
-            if (_files.Remove(path, out var entry)) _bytes -= entry.Length;
+            if (!_files.Remove(path, out var entry)) return;
+            _bytes -= entry.Length;
+            _retirementCandidates.Remove(path);
+            int size = GetThumbnailSize(Path.GetFileName(path), out string? hash);
+            if (hash is not null && IsLegacyThumbnailSize(size) && _legacyThumbnails.TryGetValue(hash, out var files))
+            {
+                files.Remove(path);
+                if (files.Count == 0) _legacyThumbnails.Remove(hash);
+            }
         }
 
         internal void Trim(string root, long retainedBytes, string? currentFile, int generation, CancellationToken token)
         {
-            if (_bytes <= retainedBytes || PlaybackCoverCache.IsClearing || generation != PlaybackCoverCache.Generation) return;
+            if (PlaybackCoverCache.IsClearing || generation != PlaybackCoverCache.Generation) return;
+            if (_retirementCandidates.Count == 0 && _bytes <= retainedBytes) return;
             string cache = remote ? WebDavCachePaths.Root(root) : Path.Combine(root, "Cache");
             if (!IsOwnedDirectory(new DirectoryInfo(cache))) return;
+
+            // Inspect each obsolete name on discovery or when its replacement is published.
+            // A display copy without a replacement may still be the only offline cover.
+            if (_retirementCandidates.Count != 0)
+            {
+                var candidates = new List<string>(_retirementCandidates);
+                _retirementCandidates.Clear();
+                foreach (string obsoletePath in candidates)
+                {
+                    token.ThrowIfCancellationRequested();
+                    if (generation != PlaybackCoverCache.Generation) return;
+                    if (_files.TryGetValue(obsoletePath, out var file) && CanRetire(root, file)) Evict(file, generation);
+                }
+            }
+
+            if (_bytes <= retainedBytes) return;
             var files = new List<CacheFile>(_files.Values);
             files.Sort(static (left, right) => left.IsDisplay != right.IsDisplay
                 ? right.IsDisplay.CompareTo(left.IsDisplay) : left.Written.CompareTo(right.Written));
-            string? currentRaw = currentFile is { } path && IsDisplay(Path.GetFileName(path))
-                ? path[..^PlaybackCoverImage.CacheSuffix.Length] + ".bin" : currentFile;
+            string? currentRaw = currentFile is { } path && PlaybackCoverImage.GetDisplayCacheSuffix(path) is { } suffix
+                ? path[..^suffix.Length] + ".bin" : currentFile;
             foreach (var file in files)
             {
                 token.ThrowIfCancellationRequested();
                 if (_bytes <= retainedBytes || generation != PlaybackCoverCache.Generation) break;
                 if (string.Equals(file.Path, currentFile, StringComparison.OrdinalIgnoreCase) ||
                     string.Equals(file.Path, currentRaw, StringComparison.OrdinalIgnoreCase)) continue;
-                try
-                {
-                    var info = new FileInfo(file.Path);
-                    if (!IsOwnedDirectory(info.Directory!)) continue;
-                    if (PlaybackCoverCache.TryEvict(info, file.Length, file.Written, generation) ||
-                        !info.Exists || (info.Attributes & FileAttributes.ReparsePoint) != 0)
-                        Remove(file.Path);
-                    else
-                        Add(file.Path, info.Length, info.LastWriteTimeUtc);
-                }
-                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
+                Evict(file, generation);
             }
+        }
+
+        private static bool CanRetire(string root, CacheFile file)
+        {
+            try
+            {
+                if (!file.Path.EndsWith(PlaybackCoverImage.LegacyCacheSuffix, StringComparison.OrdinalIgnoreCase))
+                {
+                    int size = GetThumbnailSize(Path.GetFileName(file.Path), out string? hash);
+                    if (hash is null || !IsLegacyThumbnailSize(size)) return false;
+                    var thumbnails = new DirectoryInfo(Path.Combine(root, "Cache", "Thumbnails"));
+                    if (!IsOwnedDirectory(thumbnails)) return false;
+                    string name = FormattableString.Invariant($"{hash}_{CoverImageLimits.MaxOutputDimension}.bmp");
+                    return CoverThumbnail.IsValidCache(Path.Combine(thumbnails.FullName, name), file.Written);
+                }
+
+                string stem = file.Path[..^PlaybackCoverImage.LegacyCacheSuffix.Length];
+                DateTime rawTime = File.GetLastWriteTimeUtc(stem + ".bin");
+                DateTime sourceTime = rawTime > file.Written ? rawTime : file.Written;
+                return PlaybackCoverImage.IsValidCache(stem + PlaybackCoverImage.CacheSuffix, sourceTime);
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return false; }
+        }
+
+        private void Evict(CacheFile file, int generation)
+        {
+            try
+            {
+                var info = new FileInfo(file.Path);
+                if (!IsOwnedDirectory(info.Directory!)) return;
+                if (PlaybackCoverCache.TryEvict(info, file.Length, file.Written, generation) ||
+                    !info.Exists || (info.Attributes & FileAttributes.ReparsePoint) != 0)
+                    Remove(file.Path);
+                else
+                    Add(file.Path, info.Length, info.LastWriteTimeUtc);
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
         }
     }
 
@@ -117,11 +194,11 @@ internal static class CoverDiskMaintenance
         string cache = Path.Combine(root, "Cache");
         if (!IsOwnedDirectory(new DirectoryInfo(cache))) yield break;
         foreach (var file in EnumerateOwned(cache, static name =>
-            HasKeySuffix(name, "_raw.bin") || HasKeySuffix(name, PlaybackCoverImage.CacheSuffix) || IsThumbnail(name)))
+            HasKeySuffix(name, "_raw.bin") || IsDisplay(name) || IsThumbnail(name)))
             yield return file;
         foreach (var file in EnumerateOwned(Path.Combine(cache, "Thumbnails"), IsThumbnail))
             yield return file;
-        foreach (var file in EnumerateOwned(Path.Combine(cache, "Display"), static name => HasKeySuffix(name, PlaybackCoverImage.CacheSuffix)))
+        foreach (var file in EnumerateOwned(Path.Combine(cache, "Display"), IsDisplay))
             yield return file;
         foreach (var file in EnumerateOwned(Path.Combine(cache, "Matched"), static name =>
             name.Length == 68 && HasKeySuffix(name, ".bin")))
@@ -131,7 +208,8 @@ internal static class CoverDiskMaintenance
     private static bool HasKeySuffix(string name, string suffix) =>
         name.EndsWith(suffix, StringComparison.OrdinalIgnoreCase) && WebDavCachePaths.IsCoverKey(name[..^suffix.Length]);
 
-    private static bool IsDisplay(string name) => HasKeySuffix(name, PlaybackCoverImage.CacheSuffix);
+    private static bool IsDisplay(string name) =>
+        PlaybackCoverImage.GetDisplayCacheSuffix(name) is { } suffix && HasKeySuffix(name, suffix);
 
     private static IEnumerable<FileInfo> EnumerateRemote(string root)
     {
@@ -140,14 +218,23 @@ internal static class CoverDiskMaintenance
             yield return file;
     }
 
-    private static bool IsThumbnail(string name)
+    private static bool IsThumbnail(string name) => GetThumbnailSize(name, out _) >= 0;
+
+    private static bool IsLegacyThumbnailSize(int size) =>
+        size > CoverImageLimits.MaxOutputDimension && size <= CoverThumbnail.LegacyMaxDimension;
+
+    private static int GetThumbnailSize(string name, out string? hash)
     {
-        if (!name.EndsWith(".bmp", StringComparison.OrdinalIgnoreCase)) return false;
+        hash = null;
+        if (!name.EndsWith(".bmp", StringComparison.OrdinalIgnoreCase)) return -1;
         var stem = name.AsSpan(0, name.Length - ".bmp".Length);
         int separator = stem.LastIndexOf('_');
-        return separator > 0 && stem[(separator + 1)..].Length is > 0 and <= 4 &&
-            stem[(separator + 1)..].IndexOfAnyExceptInRange('0', '9') < 0 &&
-            WebDavCachePaths.IsCoverKey(stem[..separator].ToString());
+        if (separator <= 0 || stem[(separator + 1)..].Length is < 1 or > 4 ||
+            !int.TryParse(stem[(separator + 1)..], NumberStyles.None, CultureInfo.InvariantCulture, out int size)) return -1;
+        string key = stem[..separator].ToString();
+        if (!WebDavCachePaths.IsCoverKey(key)) return -1;
+        hash = key;
+        return size;
     }
 
     private static IEnumerable<FileInfo> EnumerateOwned(string folder, Func<string, bool> owns)

@@ -26,7 +26,7 @@
     <PackageReference Include="sqlite-net-pcl" Version="1.11.285" />
     <Compile Include="$(StatsViewModelSource)" Link="StatsViewModel.cs" />
     <Compile Include="../../Model/Stats/*.cs;../../Services/PlaybackStatsService.cs;../../Services/ShutdownCoordinator.cs;../../Services/AppLifecycle.cs" />
-    <Compile Include="../../Behaviors/AlbumCoverBehavior.cs;../../Utils/CoverLoadQueue.cs;../../Utils/CoverRequest.cs;../../Utils/VisibleCoverLoader.cs;../../Utils/CoverScrollViewport.cs;../../Utils/LibraryCoverScope.cs;../../Helper/PlaybackCoverCache.cs;../../View/StatsPage.xaml.cs;../../Controls/Charts/HourlyBarChartControl.xaml.cs" />
+    <Compile Include="../../Behaviors/AlbumCoverBehavior.cs;../../Utils/CoverLoadQueue.cs;../../Utils/CoverRequest.cs;../../Utils/VisibleCoverLoader.cs;../../Utils/CoverScrollViewport.cs;../../Utils/LibraryCoverScope.cs;../../Helper/PlaybackCoverCache.cs;../../Helper/PlaybackCoverImage.cs;../../View/StatsPage.xaml.cs;../../Controls/Charts/HourlyBarChartControl.xaml.cs" />
     <Compile Include="../../View/Controls/NavigationSettingsCard.cs" />
     <Page Include="../../View/StatsPage.xaml" Link="View/StatsPage.xaml" />
     <ProjectReference Include="../../External/AnimatedWin2dControls/AnimatedWin2dControls/AnimatedWin2dControls.csproj" />

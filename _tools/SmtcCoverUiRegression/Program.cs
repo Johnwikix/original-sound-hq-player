@@ -87,12 +87,13 @@ namespace WinUIMusicPlayer
                 File.Copy(largeCache, displayOnly, overwrite: true);
                 try
                 {
-                    await VerifyFixtureDimensionsAsync(displayOnly, 1536, 1536);
+                    await VerifyFixtureDimensionsAsync(displayOnly, 1280, 1280);
                     control.ImageHash = "display_only";
                     await WaitAsync(() => control.IsCoverSettled("display_only") &&
                         IsSoftwareSource(Current(control)));
                 }
                 finally { File.Delete(displayOnly); }
+                await VerifyLegacyDisplayAsync(control);
 
                 await VerifyWidthLimitDecodeAsync();
                 await VerifyCacheFallbackAsync(control, "oriented", 2400, 800);
@@ -227,6 +228,47 @@ namespace WinUIMusicPlayer
                 locked?.Dispose();
                 if (source == "portrait") Directory.Delete(display);
                 else File.Delete(display);
+            }
+        }
+
+        private static async Task VerifyLegacyDisplayAsync(ImageSwitcher control)
+        {
+            const string hash = "legacy_display_only";
+            string raw = Utils.ToolUtils.FindRawCachePath(hash);
+            string legacy = Path.Combine(Path.GetDirectoryName(raw)!, Path.GetFileNameWithoutExtension(raw) + "_display1536_v1.png");
+            const int width = 1536, height = 6;
+            try
+            {
+                using (var file = File.Create(legacy))
+                using (var stream = file.AsRandomAccessStream())
+                {
+                    var encoder = await BitmapEncoder.CreateAsync(BitmapEncoder.PngEncoderId, stream);
+                    byte[] pixels = new byte[width * height * 4];
+                    pixels.AsSpan().Fill(255);
+                    encoder.SetPixelData(BitmapPixelFormat.Bgra8, BitmapAlphaMode.Straight, width, height, 96, 96, pixels);
+                    await encoder.FlushAsync();
+                }
+
+                var scene = await PlaybackSceneCover.ReadPlaybackAsync(raw, default);
+                if (scene is not { Width: 1280, Height: 5 })
+                    throw new Exception("仅存旧展示缓存时，Win2D 封面应按比例解码为 1280×5");
+                control.ImageHash = hash;
+                await WaitAsync(() => control.IsCoverSettled(hash) && IsSoftwareSource(Current(control)));
+
+                await File.WriteAllBytesAsync(raw, []);
+                DateTime cachedAt = File.GetLastWriteTimeUtc(legacy);
+                File.SetLastWriteTimeUtc(raw, cachedAt);
+                if (await PlaybackSceneCover.ReadPlaybackAsync(raw, default) is not { Width: 1280, Height: 5 })
+                    throw new Exception("同代原图损坏时应从旧版缓存按比例恢复封面");
+
+                File.SetLastWriteTimeUtc(raw, cachedAt.AddMinutes(1));
+                if (await PlaybackSceneCover.ReadPlaybackAsync(raw, default) is not null)
+                    throw new Exception("原图更新后不可再显示过期的旧版缓存");
+            }
+            finally
+            {
+                File.Delete(raw);
+                File.Delete(legacy);
             }
         }
 

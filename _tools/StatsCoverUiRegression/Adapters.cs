@@ -125,7 +125,7 @@ namespace WinUIMusicPlayer.Utils
         public static string GetString(string key) => new Microsoft.Windows.ApplicationModel.Resources.ResourceLoader().GetString(key);
         internal static string FindRawCachePath(string hash) => WebDavCachePaths.FindCover(AppSettings.MusicCoverCache, hash);
         internal static string GetDisplayCoverCachePath(string rawPath) =>
-            Path.Combine(Path.GetDirectoryName(rawPath)!, Path.GetFileNameWithoutExtension(rawPath) + "_display1536_v1.png");
+            WinUIMusicPlayer.Helper.PlaybackCoverImage.GetCachePath(rawPath);
         public static int Reads;
         public static TaskCompletionSource? ReadGate;
         public static Action<Music>? ReadStarted;

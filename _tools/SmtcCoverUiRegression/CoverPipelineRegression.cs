@@ -41,7 +41,7 @@ internal static class CoverPipelineRegression
             Check(ToolUtils.StoreFailures == 1, "原图写入失败场景未触发");
 
             int reads = ToolUtils.RawReads;
-            await ShowAsync(normalMusic, 1536, 1536);
+            await ShowAsync(normalMusic, 1280, 1280);
             Check(ToolUtils.RawReads == reads, "正常热缓存新增了原图数组读取");
 
             await CheckRemoteRefreshAsync();
@@ -134,7 +134,7 @@ internal static class CoverPipelineRegression
                 media.SystemMediaControls.DisplayUpdater.MusicProperties.Title = "waiting for the updated server cover";
                 music.ImageHash = updatedHash;
                 await WaitForDisplayedCoverAsync(updatedHash, requirePalette: true);
-                await WaitForMediaAsync(music, 512, 1536);
+                await WaitForMediaAsync(music, 427, 1280);
                 Check(ReferenceEquals(state.Playback.CurrentPlayingMusic, music) && music.CoverSourceStamp == oldStamp,
                     "更新远程封面标识会在同一首歌中刷新播放页和系统媒体缩略图");
             }
@@ -147,7 +147,7 @@ internal static class CoverPipelineRegression
         async Task CheckPreviewContinuityAsync(Music outgoing, Music next, Music blocked)
         {
             state.Preferences.BackgroundShader = BackgroundShaderMode.RotatingMesh;
-            await ShowAsync(outgoing, 1536, 1536);
+            await ShowAsync(outgoing, 1280, 1280);
             var presentation = state.Presentation;
             var outgoingPalette = presentation.LyricPageBackdrop.Palette;
             var outgoingArtwork = presentation.LyricPageBackdrop.Artwork;
@@ -199,7 +199,7 @@ internal static class CoverPipelineRegression
                 media.SystemMediaControls.DisplayUpdater.MusicProperties.Title = "waiting for rollback";
                 state.Playback.TransitionPresentation = null;
                 ToolUtils.ContinueRead!.TrySetResult();
-                await WaitForMediaAsync(outgoing, 1536, 1536);
+                await WaitForMediaAsync(outgoing, 1280, 1280);
                 var timeline = (Windows.Media.SystemMediaTransportControlsTimelineProperties)typeof(SystemMediaControlsService)
                     .GetField("_timelineProperties", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!.GetValue(media)!;
                 Check(timeline.Position == pausedPosition && timeline.EndTime == outgoing.Duration,
@@ -271,7 +271,7 @@ internal static class CoverPipelineRegression
                 && presentation.PlaybackCoverMusic is null,
                 "Removing the displayed track did not clear its presentation");
             state.Preferences.BackgroundShader = default;
-            await ShowAsync(outgoing, 1536, 1536);
+            await ShowAsync(outgoing, 1280, 1280);
 
             bool CanRevealCover() => state.Playback.DisplayedPlaybackMusic is { } displayed &&
                 ReferenceEquals(displayed, presentation.PlaybackCoverMusic);

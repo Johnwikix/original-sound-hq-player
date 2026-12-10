@@ -449,12 +449,107 @@ internal static class CoverLoadQueue
 
     // Thumbnail I/O is bounded separately from the audio and network lanes. A cache miss hands
     // off to those lanes only after releasing its thumbnail worker and the probe's queue slot.
+    private static readonly SemaphoreSlim LegacyThumbnailMigration = new(1, 1);
+
+    internal static Task<CoverThumbnail.Pixels?> MigrateLegacyThumbnailAsync(string hash, int storedSize, CancellationToken token) =>
+        MigrateLegacyThumbnailAsync(AppSettings.MusicCoverCache, hash, storedSize, PlaybackCoverCache.Generation, token);
+
+    private static async Task<CoverThumbnail.Pixels?> MigrateLegacyThumbnailAsync(string root, string hash, int storedSize,
+        int generation, CancellationToken token, Pending? request = null)
+    {
+        const int limit = CoverImageLimits.MaxOutputDimension;
+        if (storedSize <= limit || storedSize > CoverThumbnail.LegacyMaxDimension ||
+            string.IsNullOrWhiteSpace(root) || !WebDavCachePaths.IsCoverKey(hash)) return null;
+        await LegacyThumbnailMigration.WaitAsync(token).ConfigureAwait(false);
+        try
+        {
+            if (!CanMigrate()) return null;
+            var cache = new DirectoryInfo(Path.Combine(root, "Cache"));
+            if (!OwnsThumbnailDirectory(cache)) return null;
+            var thumbnails = new DirectoryInfo(Path.Combine(cache.FullName, "Thumbnails"));
+            bool hasThumbnailDirectory = OwnsThumbnailDirectory(thumbnails);
+            string destination = GetThumbCachePath(root, hash, limit);
+            if (hasThumbnailDirectory && CanRead(destination) &&
+                await CoverThumbnail.TryReadAsync(destination, limit, token).ConfigureAwait(false) is { } existing)
+                return CanMigrate() ? existing : null;
+
+            if (hasThumbnailDirectory &&
+                await ReadAndMigrateAsync(GetThumbCachePath(root, hash, storedSize)).ConfigureAwait(false) is { } current)
+                return current;
+            return await ReadAndMigrateAsync(GetLegacyThumbCachePath(root, hash, storedSize)).ConfigureAwait(false);
+
+            bool CanRead(string path)
+            {
+                var file = new FileInfo(path);
+                return file.Exists && (file.Attributes & FileAttributes.ReparsePoint) == 0 &&
+                    (request is null || request.Key.Version.IsLocalCacheCurrent(path, token));
+            }
+
+            async Task<CoverThumbnail.Pixels?> ReadAndMigrateAsync(string path)
+            {
+                if (!CanRead(path)) return null;
+                var source = new FileInfo(path);
+                if (!source.Exists || (source.Attributes & FileAttributes.ReparsePoint) != 0) return null;
+                var pixels = await CoverThumbnail.TryReadLegacyResizedAsync(path, limit, token).ConfigureAwait(false);
+                if (pixels is null || !CanMigrate() || !SourceIsCurrent()) return null;
+
+                bool published = false;
+                // A junction must not receive newly generated files, even when the old source is valid.
+                if (!thumbnails.Exists || hasThumbnailDirectory)
+                {
+                    try
+                    {
+                        await CoverThumbnail.WriteAsync(destination, pixels, (temporary, target) =>
+                        {
+                            if (!CanMigrate() || !SourceIsCurrent() ||
+                                !OwnsThumbnailDirectory(new DirectoryInfo(thumbnails.FullName))) return;
+                            // The old timestamp is part of the freshness check for library rows without an audio stamp.
+                            File.SetLastWriteTimeUtc(temporary, source.LastWriteTimeUtc);
+                            published = PlaybackCoverCache.TryPublish(temporary, target, generation);
+                            if (published) HistoricalSizes.Record(root, generation, hash, limit);
+                        }, token).ConfigureAwait(false);
+                    }
+                    catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+                    {
+                        _logger.LogDebug(ex, "无法迁移旧缩略图缓存 {Path}", path);
+                    }
+                }
+
+                return CanMigrate() && (published ? CanRead(destination) : SourceIsCurrent()) ? pixels : null;
+
+                bool SourceIsCurrent()
+                {
+                    var current = new FileInfo(path);
+                    return CanRead(path) && current.Exists && current.Length == source.Length &&
+                        current.LastWriteTimeUtc == source.LastWriteTimeUtc;
+                }
+            }
+        }
+        finally
+        {
+            LegacyThumbnailMigration.Release();
+        }
+
+        bool CanMigrate() => !token.IsCancellationRequested && !Volatile.Read(ref _stopped) &&
+            !PlaybackCoverCache.IsClearing && generation == PlaybackCoverCache.Generation && root == AppSettings.MusicCoverCache &&
+            (request is null || CanPublish(request.Key.Version, request, token));
+    }
+
     private static async Task<DecodedCover?> TryReadThumbnailAsync(Pending request, CancellationToken token)
     {
         var version = request.Key.Version;
         int size = request.Key.Size;
         token.ThrowIfCancellationRequested();
         if (!version.IsCurrent()) return null;
+        if (size > CoverImageLimits.MaxOutputDimension)
+        {
+            var migrated = await MigrateLegacyThumbnailAsync(request.CacheRoot, version.ImageHash, size,
+                request.DiskGeneration, token, request).ConfigureAwait(false);
+            if (migrated is null || !CanPublish(version, request, token)) return null;
+            RememberPixels(new(version.ImageHash, CoverImageLimits.MaxOutputDimension), migrated, request.Key.Epoch);
+            return new(version, migrated);
+        }
+
         var key = new PixelKey(version.ImageHash, size);
         string path = GetThumbCachePath(request.CacheRoot, version.ImageHash, size);
         var cached = GetCachedPixels(key, request.Key.Epoch);
@@ -657,8 +752,12 @@ internal static class CoverLoadQueue
     {
         // Prefer the smallest thumbnail that fits the request, then try smaller images by size.
         sizes.Sort((left, right) => Rank(left).CompareTo(Rank(right)));
-        int Rank(int size) => size >= requestedSize ? size - requestedSize
-            : (int)CoverImageLimits.MaxOutputDimension + requestedSize - size;
+        int Rank(int size)
+        {
+            const int limit = CoverImageLimits.MaxOutputDimension;
+            if (size > limit) return 2 * limit + size;
+            return size >= requestedSize ? size - requestedSize : limit + requestedSize - size;
+        }
     }
 
     internal static int GetPhysicalSize(double width, double height, double scale, int preferredSize)
@@ -700,6 +799,9 @@ internal static class CoverLoadQueue
 
     private static string GetLegacyThumbCachePath(string root, string imageHash, int size) =>
         Path.Combine(root, "Cache", FormattableString.Invariant($"{imageHash}_{size}.bmp"));
+
+    private static bool OwnsThumbnailDirectory(DirectoryInfo directory) =>
+        directory.Exists && (directory.Attributes & FileAttributes.ReparsePoint) == 0;
 
     private sealed class ThumbnailSizeIndex
     {
@@ -768,10 +870,10 @@ internal static class CoverLoadQueue
             try
             {
                 var cache = new DirectoryInfo(Path.Combine(inventory.Root, "Cache"));
-                if (!OwnsDirectory(cache)) return;
+                if (!OwnsThumbnailDirectory(cache)) return;
                 InspectDirectory(cache, inventory);
                 var thumbnails = new DirectoryInfo(Path.Combine(cache.FullName, "Thumbnails"));
-                if (!inventory.Retired && OwnsDirectory(thumbnails)) InspectDirectory(thumbnails, inventory);
+                if (!inventory.Retired && OwnsThumbnailDirectory(thumbnails)) InspectDirectory(thumbnails, inventory);
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException)
             { _logger.LogDebug(ex, "无法建立旧缩略图尺寸索引"); }
@@ -788,7 +890,7 @@ internal static class CoverLoadQueue
                 var sizeText = name.AsSpan(separator + 1, name.Length - separator - ".bmp".Length - 1);
                 if (sizeText.Length is < 1 or > 4 || sizeText[0] == '0' ||
                     !int.TryParse(sizeText, NumberStyles.None, CultureInfo.InvariantCulture, out int size) ||
-                    size > CoverImageLimits.MaxOutputDimension) continue;
+                    size > CoverThumbnail.LegacyMaxDimension) continue;
                 string hash = name[..separator];
                 if (!WebDavCachePaths.IsCoverKey(hash)) continue;
                 lock (_gate)
@@ -798,9 +900,6 @@ internal static class CoverLoadQueue
                 }
             }
         }
-
-        private static bool OwnsDirectory(DirectoryInfo directory) =>
-            directory.Exists && (directory.Attributes & FileAttributes.ReparsePoint) == 0;
 
         internal void Record(string root, int generation, string hash, int size)
         {

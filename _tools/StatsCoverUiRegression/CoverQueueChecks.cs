@@ -63,6 +63,7 @@ public sealed partial class App
             await CheckQueueForegroundAsync(png);
             await CheckLegacyThumbnailAsync();
             await CheckArbitraryLegacyThumbnailAsync();
+            await CheckOversizedLegacyThumbnailAsync();
             await CheckTransientQueueFailureAsync(png);
             await CheckVisibleCoversAsync(frame, new ListView(), png, otherPng);
             await CheckVisibleCoversAsync(frame, new GridView(), png, otherPng);
@@ -94,7 +95,7 @@ public sealed partial class App
             CoverLoadQueue.GetPhysicalSize(52, 52, 1.25, 24) == 80 &&
             CoverLoadQueue.GetPhysicalSize(52, 52, 1.5, 24) == 80 &&
             CoverLoadQueue.GetPhysicalSize(52, 52, 1, 200) == 200 &&
-            CoverLoadQueue.GetPhysicalSize(52, 52, 1, 0) == 1536,
+            CoverLoadQueue.GetPhysicalSize(52, 52, 1, 0) == 1280,
             "physical pixel selection accounts for DPI, configured quality and the original-size budget");
     }
 

@@ -436,8 +436,8 @@ public sealed partial class WebDavLibraryService(MusicDatabaseService database, 
         folder.Parent is { } parent && (parent.Attributes & FileAttributes.ReparsePoint) == 0;
 
     private static bool IsDisplayCoverCacheFile(string path) =>
-        path.EndsWith(PlaybackCoverImage.CacheSuffix, StringComparison.OrdinalIgnoreCase) &&
-        WebDavCachePaths.IsCoverKey(path[..^PlaybackCoverImage.CacheSuffix.Length]);
+        PlaybackCoverImage.GetDisplayCacheSuffix(path) is { } suffix &&
+        WebDavCachePaths.IsCoverKey(path[..^suffix.Length]);
 
     private static bool IsCoverCacheFile(string path) =>
         IsDisplayCoverCacheFile(path) || path.EndsWith("_raw.bin", StringComparison.OrdinalIgnoreCase) &&
