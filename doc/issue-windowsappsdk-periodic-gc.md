@@ -9,7 +9,7 @@ We're a WinUI 3 music player app with a WinRT-heavy UI (Win2D + Composition + Co
 
 **We're not sure whether this is a platform behavior or something our app is doing wrong.** We did our best to investigate, and we'd really appreciate any guidance — including "this is expected / this is your app's fault" — from people who know the platform internals better than we do.
 
-Reproducing app: https://github.com/Johnwikix/original-sound-hq-player
+Reproducing app: https://github.com/Johnwikix/Sincerus
 
 ## Environment
 

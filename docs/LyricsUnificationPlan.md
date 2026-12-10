@@ -15,7 +15,7 @@
 - TTML 是一种输入格式。其明确标注的翻译可在导入边界拆出，进入上述两份内容的模型；不把 TTML 转成普通 LRC 后再作为唯一存档。
 - 此次覆盖统一存储、解析入口、文件优先级和 TTML 接入的设计；不扩展为歌词编辑器或完整 TTML 排版引擎。
 
-对应 [issue #27](https://github.com/Johnwikix/original-sound-hq-player/issues/27)：文件优先级自定义、TTML 支持纳入本轮；同文件双轨 LRC 明确排除；发音通过独立 LRC 侧车接入。
+对应 [issue #27](https://github.com/Johnwikix/Sincerus/issues/27)：文件优先级自定义、TTML 支持纳入本轮；同文件双轨 LRC 明确排除；发音通过独立 LRC 侧车接入。
 
 ## 2. 实施前的代码边界
 

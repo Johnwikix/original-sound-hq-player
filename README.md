@@ -16,8 +16,8 @@
     <img src="https://img.shields.io/badge/语言-C%23-purple" alt="C#">
     <img src="https://img.shields.io/badge/框架-WinUI%203-blue" alt="WinUI 3">
     <img src="https://img.shields.io/badge/许可证-AGPL--3.0-blue" alt="License">
-    <a href="https://github.com/Johnwikix/original-sound-hq-player/stargazers"><img src="https://img.shields.io/github/stars/Johnwikix/original-sound-hq-player?label=%E6%98%9F%E6%A0%87%E6%95%B0" alt="Star"></a>
-    <a href="https://github.com/Johnwikix/original-sound-hq-player/releases/latest"><img src="https://img.shields.io/github/downloads/Johnwikix/original-sound-hq-player/total?label=%E4%B8%8B%E8%BD%BD%E9%87%8F" alt="Downloads"></a>
+    <a href="https://github.com/Johnwikix/Sincerus/stargazers"><img src="https://img.shields.io/github/stars/Johnwikix/Sincerus?label=%E6%98%9F%E6%A0%87%E6%95%B0" alt="Star"></a>
+    <a href="https://github.com/Johnwikix/Sincerus/releases/latest"><img src="https://img.shields.io/github/downloads/Johnwikix/Sincerus/total?label=%E4%B8%8B%E8%BD%BD%E9%87%8F" alt="Downloads"></a>
   </div>
 
   <br>
@@ -28,7 +28,7 @@
 
 <div align="center">
 
-[**🏠 产品主页/使用说明**](https://johnwikix.github.io/original-sound-player-page) | [**🎬 宣传视频**](https://www.bilibili.com/video/BV13ehE6DErQ) | [**🐞 反馈问题**](https://github.com/Johnwikix/original-sound-hq-player/issues)
+[**🏠 产品主页/使用说明**](https://johnwikix.github.io/original-sound-player-page) | [**🎬 宣传视频**](https://www.bilibili.com/video/BV13ehE6DErQ) | [**🐞 反馈问题**](https://github.com/Johnwikix/Sincerus/issues)
 
 </div>
 
@@ -233,7 +233,7 @@ Microsoft Store 版提供全功能免费试用，时长以商店页面为准。�
 
 1. 克隆仓库：
    ```bash
-   git clone https://github.com/Johnwikix/original-sound-hq-player.git
+   git clone https://github.com/Johnwikix/Sincerus.git
    ```
 2. 安装私有包 `Microsoft.Windows.CsWinRT 2.3.2-prerelease.261026.1-nogcpressure`：项目引用的是作者自行修改的版本，未发布到任何 NuGet 仓库，需从 [CsWinRT Release 页面](https://github.com/Johnwikix/CsWinRT/releases/tag/2.3.2-prerelease.261026.1) 下载 `Microsoft.Windows.CsWinRT.2.3.2-prerelease.261026.1-nogcpressure.nupkg`，放入本地任意文件夹（如 `C:\nuget-local`）作为本地 nupkg 仓库，并将其注册为 NuGet 包源后再还原：
    ```powershell

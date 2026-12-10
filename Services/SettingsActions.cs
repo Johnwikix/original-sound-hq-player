@@ -116,7 +116,7 @@ public sealed partial class SettingsActions(AppState state, MusicDatabaseService
     [RelayCommand]
     private void OpenMainGitHub()
     {
-        _ = Launcher.LaunchUriAsync(new Uri("https://github.com/Johnwikix/original-sound-hq-player"));
+        _ = Launcher.LaunchUriAsync(new Uri("https://github.com/Johnwikix/Sincerus"));
     }
     [RelayCommand]
     private async Task OpenCoverCacheLocation()

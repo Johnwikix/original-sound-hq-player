@@ -1,7 +1,7 @@
 # WinUI 3 播放详情页渲染卡顿：GC 诊断报告
 
 > 日期：2026-08-02
-> 项目：https://github.com/Johnwikix/original-sound-hq-player
+> 项目：https://github.com/Johnwikix/Sincerus
 > 状态：已定位根因，待平台侧回应（issue 已备好，见 `doc/issue-windowsappsdk-periodic-gc.md`）
 
 ## 1. 症状

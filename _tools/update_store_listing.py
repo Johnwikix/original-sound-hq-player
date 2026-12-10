@@ -123,7 +123,7 @@ ASIO 支持：原生 ASIO 输出，自动枚举驱动并协商缓冲与采样率
 通过侧边栏的便捷导航，用户可快速切换至不同的播放列表页面，开始探索丰富的音乐资源，开启原声音乐之旅。
 若要添加更多音乐，点击 “添加文件夹” 按钮，选择相应文件夹进行扫描导入，不断丰富个人音乐库。在播放界面，用户可根据需求选择合适的音频输出模式（WASAPI 独占、WASAPI 共享、DirectSound）以及对应的输出设备（如内置扬声器、耳机、蓝牙音箱等），以获得符合自身场景和音质需求的播放体验。
 四、GitHub
-主程序（含独立音频引擎 AudioPlayer）：https://github.com/Johnwikix/original-sound-hq-player
+主程序（含独立音频引擎 AudioPlayer）：https://github.com/Johnwikix/Sincerus
 五、问题反馈
 问题反馈交流QQ群：一群 1009034363，二群 1033738779"""
 
@@ -183,7 +183,7 @@ After launching, add folders containing music files — the player scans them an
 Navigate from the sidebar to switch between playlist pages and start exploring.
 To add more music, click "Add Folder" and pick a folder to scan. In the playing view, choose the right output mode (WASAPI exclusive, WASAPI shared, DirectSound) and output device (built-in speakers, headphones, Bluetooth speakers, etc.) for your scenario and sound-quality needs.
 4. GitHub
-Main program (including the standalone AudioPlayer engine): https://github.com/Johnwikix/original-sound-hq-player
+Main program (including the standalone AudioPlayer engine): https://github.com/Johnwikix/Sincerus
 5. Feedback
 QQ groups for feedback and discussion: 1009034363 / 1033738779"""
 
@@ -243,7 +243,7 @@ Tras iniciar la aplicación, añade manualmente carpetas con archivos de música
 Navega desde la barra lateral para cambiar entre las páginas de listas y empezar a explorar tu música.
 Para añadir más música, pulsa «Añadir carpeta» y elige la carpeta a escanear. En la interfaz de reproducción puedes elegir el modo de salida (WASAPI exclusivo, WASAPI compartido, DirectSound) y el dispositivo (altavoces integrados, auriculares, altavoz Bluetooth, etc.) según tu escenario y necesidades de sonido.
 4. GitHub
-Programa principal (incluido el motor de audio independiente AudioPlayer): https://github.com/Johnwikix/original-sound-hq-player
+Programa principal (incluido el motor de audio independiente AudioPlayer): https://github.com/Johnwikix/Sincerus
 5. Comentarios
 Grupos de QQ para comentarios y soporte: 1009034363 / 1033738779"""
 

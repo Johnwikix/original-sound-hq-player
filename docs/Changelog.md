@@ -1,3 +1,10 @@
+## 2026-12-10 统一 GitHub 仓库地址为 Sincerus
+
+- `Services/SettingsActions.cs`、`Services/StartupCoordinator.cs`：「关于」页的 GitHub 入口和更新历史对话框的发布页链接改为 `https://github.com/Johnwikix/Sincerus`。
+- `README.md`、`README.en.md`：星标/下载徽章、问题反馈、克隆命令与 CsWinRT 私有包说明中的仓库地址同步更新；产品主页与许可等外部链接不变。
+- `_tools/update_store_listing.py`：三语商店说明的“主程序”仓库链接同步更新。
+- `doc/GC卡顿诊断报告.md`、`doc/issue-windowsappsdk-periodic-gc.md`、`docs/LyricsUnificationPlan.md`：项目地址与 issue 链接同步更新。
+
 ## 2026-12-10 将大图封面最长边限制为 1280px
 
 - 封面解码和展示缓存按原比例限制最长边为 1280px，小图保持原尺寸，匹配及曲库原图保留完整字节和哈希。

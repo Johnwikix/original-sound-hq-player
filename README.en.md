@@ -16,8 +16,8 @@
     <img src="https://img.shields.io/badge/Language-C%23-purple" alt="C#">
     <img src="https://img.shields.io/badge/Framework-WinUI%203-blue" alt="WinUI 3">
     <img src="https://img.shields.io/badge/License-AGPL--3.0-blue" alt="License">
-    <a href="https://github.com/Johnwikix/original-sound-hq-player/stargazers"><img src="https://img.shields.io/github/stars/Johnwikix/original-sound-hq-player" alt="Star"></a>
-    <a href="https://github.com/Johnwikix/original-sound-hq-player/releases/latest"><img src="https://img.shields.io/github/downloads/Johnwikix/original-sound-hq-player/total?label=Downloads" alt="Downloads"></a>
+    <a href="https://github.com/Johnwikix/Sincerus/stargazers"><img src="https://img.shields.io/github/stars/Johnwikix/Sincerus" alt="Star"></a>
+    <a href="https://github.com/Johnwikix/Sincerus/releases/latest"><img src="https://img.shields.io/github/downloads/Johnwikix/Sincerus/total?label=Downloads" alt="Downloads"></a>
   </div>
 
   <br>
@@ -28,7 +28,7 @@
 
 <div align="center">
 
-[**🏠 Product Page/User Guide**](https://johnwikix.github.io/original-sound-player-page) | [**🎬 Promo Video**](https://www.bilibili.com/video/BV13ehE6DErQ) | [**🐞 Report Issue**](https://github.com/Johnwikix/original-sound-hq-player/issues)
+[**🏠 Product Page/User Guide**](https://johnwikix.github.io/original-sound-player-page) | [**🎬 Promo Video**](https://www.bilibili.com/video/BV13ehE6DErQ) | [**🐞 Report Issue**](https://github.com/Johnwikix/Sincerus/issues)
 
 </div>
 
@@ -233,7 +233,7 @@ Issues and Pull Requests are welcome.
 
 1. Clone the repository:
    ```bash
-   git clone https://github.com/Johnwikix/original-sound-hq-player.git
+   git clone https://github.com/Johnwikix/Sincerus.git
    ```
 2. Install the private package `Microsoft.Windows.CsWinRT 2.3.2-prerelease.261026.1-nogcpressure`: the project references a modified build by the author that is not published to any NuGet feed. Download `Microsoft.Windows.CsWinRT.2.3.2-prerelease.261026.1-nogcpressure.nupkg` from the [CsWinRT release page](https://github.com/Johnwikix/CsWinRT/releases/tag/2.3.2-prerelease.261026.1), place it in any local folder (e.g. `C:\nuget-local`) to serve as a local nupkg repository, and register that folder as a NuGet package source before restoring:
    ```powershell
