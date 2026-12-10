@@ -49,6 +49,7 @@ internal sealed class VisibleCoverLoader
     private bool _usesEffectiveViewport;
     private bool _forceLiveClipCheck;
     private bool _intersects;
+    private bool _clearDeferred;
     private CoverRequest? _attempted;
     private int _attemptedSize;
     private int _requestedSize;
@@ -180,8 +181,8 @@ internal sealed class VisibleCoverLoader
     {
         if (ReferenceEquals(_music, music)) return;
         _music = music;
-        Cancel();
-        if (!retainSource || music is null) _clear();
+        if (!retainSource || music is null) ClearDisplayedSource();
+        else Cancel();
         UpdateSubscription();
         ScheduleRefresh();
     }
@@ -339,10 +340,16 @@ internal sealed class VisibleCoverLoader
 
     private bool UpdateIntersection()
     {
-        bool intersects = IntersectsViewport(out var collapsedAncestor);
+        bool intersects = IntersectsViewport(out var collapsedAncestor, out bool retainSource);
         if (_scrollViewport is not null) SetCollapsedAncestor(!intersects ? collapsedAncestor : null);
         else ClearCollapsedAncestor();
-        if (intersects == _intersects) return false;
+        bool wasIntersecting = _intersects;
+        if (!intersects && !wasIntersecting)
+        {
+            if (!retainSource && _clearDeferred) ClearDisplayedSource();
+            return false;
+        }
+        if (intersects == wasIntersecting) return false;
         _intersects = intersects;
         if (_usesCoverSize)
         {
@@ -352,8 +359,21 @@ internal sealed class VisibleCoverLoader
         UpdateSubscription();
         if (!intersects)
         {
-            Cancel();
-            _clear();
+            if (retainSource)
+            {
+                _clearDeferred = true;
+                Cancel(preserveCompletedAttempt: true);
+                if (_scope is not { IsActive: false })
+                    _scrollViewport?.ObserveNextLayout(includeHostListeners: _usesEffectiveViewport);
+            }
+            else
+            {
+                ClearDisplayedSource();
+            }
+        }
+        else
+        {
+            _clearDeferred = false;
         }
 
         return true;
@@ -424,14 +444,68 @@ internal sealed class VisibleCoverLoader
         }
     }
 
-    private bool IntersectsViewport(out UIElement? collapsedAncestor)
+    private static bool HasCollapsedLocalAncestor(FrameworkElement frame, UIElement stopAt,
+        out UIElement? collapsedAncestor, out bool reachedStop)
     {
         collapsedAncestor = null;
-        if (_scope is { IsActive: false } ||
-            _root is not { IsHostVisible: true } root ||
-            _rootObserver is { IsVisible: false } ||
-            _frame is not { IsLoaded: true, ActualWidth: > 0, ActualHeight: > 0 } frame)
+        reachedStop = false;
+        for (DependencyObject? node = frame; node is UIElement element; node = VisualTreeHelper.GetParent(node))
+        {
+            if (ReferenceEquals(node, stopAt))
+            {
+                reachedStop = true;
+                return false;
+            }
+            if (element.Visibility == Visibility.Collapsed)
+            {
+                collapsedAncestor = element;
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private bool CanRetainDisplayedSource(FrameworkElement frame, XamlRoot root, out UIElement? collapsedAncestor)
+    {
+        collapsedAncestor = null;
+        if (frame.XamlRoot is { } liveRoot && !ReferenceEquals(liveRoot, root)) return false;
+        if (_scrollViewport is { } viewport)
+        {
+            if (!viewport.AreAncestorsVisible) return false;
+            return !HasCollapsedLocalAncestor(frame, viewport.ClipElement, out collapsedAncestor, out _);
+        }
+        if (!AreFixedAncestorsVisible()) return false;
+        if (_collapsedObserver is { IsVisible: false })
+        {
+            collapsedAncestor = _collapsedElement;
             return false;
+        }
+        if (root.Content is UIElement rootElement)
+        {
+            if (rootElement.Visibility == Visibility.Collapsed) return false;
+            return !HasCollapsedLocalAncestor(frame, rootElement, out collapsedAncestor, out _);
+        }
+        return frame.Visibility != Visibility.Collapsed;
+    }
+
+    private bool IntersectsViewport(out UIElement? collapsedAncestor, out bool retainSource)
+    {
+        collapsedAncestor = null;
+        retainSource = false;
+        if (_frame is not { } frame ||
+            _root is not { IsHostVisible: true } root ||
+            _rootObserver is { IsVisible: false })
+            return false;
+
+        if (_scope is { IsActive: false } || !frame.IsLoaded)
+        {
+            // Keep the already-displayed bitmap until detach/unload (or collapse/hide) so covers
+            // do not blank at click time or across a transient unloaded gap during rapid switching.
+            retainSource = CanRetainDisplayedSource(frame, root, out collapsedAncestor);
+            return false;
+        }
+
+        if (frame.ActualWidth <= 0 || frame.ActualHeight <= 0) return false;
 
         if (_scrollViewport is { } primary)
         {
@@ -447,24 +521,17 @@ internal sealed class VisibleCoverLoader
                 return HasIntersection(_viewport, frame.ActualWidth, frame.ActualHeight);
             }
 
-            if (!primary.TryGetClipBounds(root, out var clipBounds)) return false;
-
-            var clipElement = primary.ClipElement;
-            bool reachedClip = false;
-            for (DependencyObject? node = frame; node is UIElement element; node = VisualTreeHelper.GetParent(node))
+            if (!primary.TryGetClipBounds(root, out var clipBounds, out bool detachedFromRoot))
             {
-                if (ReferenceEquals(node, clipElement))
-                {
-                    reachedClip = true;
-                    break;
-                }
-                if (element.Visibility == Visibility.Collapsed)
-                {
-                    collapsedAncestor = element;
-                    return false;
-                }
+                if (detachedFromRoot &&
+                    !HasCollapsedLocalAncestor(frame, primary.ClipElement, out collapsedAncestor, out _))
+                    retainSource = true;
+                return false;
             }
-            if (!reachedClip) return false;
+
+            if (HasCollapsedLocalAncestor(frame, primary.ClipElement, out collapsedAncestor, out bool reachedClip) ||
+                !reachedClip)
+                return false;
 
             var frameBounds = new Rect(0, 0, frame.ActualWidth, frame.ActualHeight);
             Rect visibleBounds;
@@ -484,7 +551,11 @@ internal sealed class VisibleCoverLoader
             if (_outerViewports is not null)
                 foreach (var viewport in _outerViewports)
                 {
-                    if (!viewport.TryGetClipBounds(root, out var outerBounds)) return false;
+                    if (!viewport.TryGetClipBounds(root, out var outerBounds, out bool outerDetached))
+                    {
+                        if (outerDetached) retainSource = true;
+                        return false;
+                    }
                     visibleBounds.Intersect(outerBounds);
                     if (visibleBounds.Width <= 0 || visibleBounds.Height <= 0) return false;
                 }
@@ -518,7 +589,11 @@ internal sealed class VisibleCoverLoader
                 break;
             }
         }
-        if (!inRoot) return false;
+        if (!inRoot)
+        {
+            if (ReferenceEquals(frame.XamlRoot, root)) retainSource = true;
+            return false;
+        }
 
         Rect fixedBounds;
         try
@@ -639,11 +714,19 @@ internal sealed class VisibleCoverLoader
         }
     }
 
-    private void Cancel()
+    private void ClearDisplayedSource()
     {
-        _attempted = null;
+        _clearDeferred = false;
+        Cancel();
+        _clear();
+    }
+
+    private void Cancel(bool preserveCompletedAttempt = false)
+    {
         var load = _load;
         _load = null;
+        if (!preserveCompletedAttempt || load is not null)
+            _attempted = null;
         load?.Cancel();
     }
 }

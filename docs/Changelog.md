@@ -1,3 +1,8 @@
+## 2026-12-10 延迟释放切换离页时列表与网格已显示的封面
+
+- `Utils/VisibleCoverLoader.cs`、`Utils/LibraryCoverScope.cs`：曲库页签停用或页面切走时仍立即取消在途/排队封面请求并停止监听属性变更，但不再在点击切换瞬间清空已显示的 `ImageSource`，而是延迟到页面实际卸载脱离视觉树（或宿主隐藏、最小化、祖先折叠）时释放；卸载前同轮切回且封面版本未变化时直接沿用原图，避免闪烁与重复解码。
+- `Utils/CoverScrollViewport.cs`：区分列表视口在页面退场过渡中暂时脱离根视觉树与宿主/祖先折叠状态，使非作用域页面切页期间同样保留已显示封面直至卸载完成。
+
 ## 2026-12-10 统一 GitHub 仓库地址为 Sincerus
 
 - `Services/SettingsActions.cs`、`Services/StartupCoordinator.cs`：「关于」页的 GitHub 入口和更新历史对话框的发布页链接改为 `https://github.com/Johnwikix/Sincerus`。

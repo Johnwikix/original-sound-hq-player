@@ -88,6 +88,7 @@ internal sealed class CoverScrollViewport
     private bool _settleTimerSubscribed;
     private long _cachedPublishId;
     private bool _cachedClipValid;
+    private bool _cachedDetachedFromRoot;
     private Rect _cachedClipBounds;
 
     internal FrameworkElement ClipElement { get; }
@@ -257,27 +258,30 @@ internal sealed class CoverScrollViewport
         ArmSettleTimer();
     }
 
-    internal bool TryGetClipBounds(XamlRoot root, out Rect clipBounds)
+    internal bool TryGetClipBounds(XamlRoot root, out Rect clipBounds, out bool detachedFromRoot)
     {
         if (_currentPublishId != 0 && _cachedPublishId == _currentPublishId)
         {
             clipBounds = _cachedClipBounds;
+            detachedFromRoot = _cachedDetachedFromRoot;
             return _cachedClipValid;
         }
 
-        bool valid = ComputeClipBounds(root, out clipBounds);
+        bool valid = ComputeClipBounds(root, out clipBounds, out detachedFromRoot);
         if (_currentPublishId != 0)
         {
             _cachedPublishId = _currentPublishId;
             _cachedClipValid = valid;
+            _cachedDetachedFromRoot = detachedFromRoot;
             _cachedClipBounds = clipBounds;
         }
         return valid;
     }
 
-    private bool ComputeClipBounds(XamlRoot root, out Rect clipBounds)
+    private bool ComputeClipBounds(XamlRoot root, out Rect clipBounds, out bool detachedFromRoot)
     {
         clipBounds = default;
+        detachedFromRoot = false;
         if (!AreAncestorsVisible || !ClipElement.IsLoaded ||
             ClipElement.ActualWidth <= 0 || ClipElement.ActualHeight <= 0 ||
             !ReferenceEquals(ClipElement.XamlRoot, root))
@@ -294,7 +298,11 @@ internal sealed class CoverScrollViewport
                 break;
             }
         }
-        if (!inRoot) return false;
+        if (!inRoot)
+        {
+            detachedFromRoot = true;
+            return false;
+        }
 
         try
         {

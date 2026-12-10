@@ -99,8 +99,9 @@ internal sealed partial class TestWindow
             browser.SelectBarItem("album");
             browser.SelectBarItem("artist");
             browser.SelectBarItem("song");
-            Check(CoverLoadQueue.HeldTokens.Count > 0 && CoverLoadQueue.HeldTokens.All(token => token.IsCancellationRequested),
-                "fast tab changes synchronously cancel old cover requests before Unloaded");
+            Check(CoverLoadQueue.HeldTokens.Count > 0 && CoverLoadQueue.HeldTokens.All(token => token.IsCancellationRequested) &&
+                favoritesPage.IsLoaded && CoverImage(list, 0)?.Source is not null && CoverImage(list, 1)?.Source is not null,
+                "fast tab changes synchronously cancel old cover requests while retaining covers before Unloaded");
             await Wait(() => CoverLoadQueue.Events.Skip(holdEvent).Any(e => e.Id == _all[1].Id && e.Action == "cancel"));
         }
         finally
@@ -115,10 +116,82 @@ internal sealed partial class TestWindow
         for (int round = 0; round < 3; round++)
         {
             var browser = _shell.CurrentLibraryPage!;
+            var retainedRow0 = CoverImage(list, 0)?.Source;
             browser.SelectBarItem("song");
             browser.SelectBarItem("favourite");
+            Check(retainedRow0 is not null && ReferenceEquals(CoverImage(list, 0)?.Source, retainedRow0),
+                $"stationary same-turn switch preserves settled row 0 cover immediately {round + 1}");
             await VerifyFirstCoverRows(list, $"favorites after a stationary same-turn switch {round + 1}");
+            Check(ReferenceEquals(CoverImage(list, 0)?.Source, retainedRow0),
+                $"stationary same-turn switch reuses settled row 0 cover without reloading {round + 1}");
         }
+
+        // Retained covers let the rapid switch checks above finish synchronously before WinUI
+        // drains queued Unloaded/Loaded callbacks; let the canceled revision settle before holding.
+        await Wait(() => favoritesPage.IsLoaded &&
+            CoverImage(list, 1)?.Source is WriteableBitmap &&
+            CoverLoadQueue.Events.Skip(holdEvent).Any(e => e.Id == _all[1].Id && e.Hash == "revision-after-scroll" && e.Action == "complete"));
+
+        CoverLoadQueue.Hold = true;
+        int sameTurnHoldEvent = CoverLoadQueue.Events.Count;
+        int sameTurnCancelIndex;
+        try
+        {
+            _all[1].ImageHash = "revision-same-turn";
+            await Wait(() => CoverLoadQueue.Events.Skip(sameTurnHoldEvent)
+                .Any(e => e.Id == _all[1].Id && e.Hash == "revision-same-turn" && e.Action == "request"));
+            var previousRow1 = CoverImage(list, 1)?.Source;
+            int beforeSwitch = CoverLoadQueue.Events.Count;
+            var browser = _shell.CurrentLibraryPage!;
+            browser.SelectBarItem("song");
+            browser.SelectBarItem("favourite");
+            int uncanceled = CoverLoadQueue.HeldTokens.Count(token => !token.IsCancellationRequested);
+            var currentRow1 = CoverImage(list, 1)?.Source;
+            Check(CoverLoadQueue.HeldTokens.Count > 0 && uncanceled == 0,
+                $"same-turn switch during an in-flight revision cancels held requests (held={CoverLoadQueue.HeldTokens.Count}, uncanceled={uncanceled})");
+            Check(previousRow1 is not null,
+                $"row 1 has an existing cover before same-turn switch (loaded={favoritesPage.IsLoaded}, events={string.Join(", ", CoverLoadQueue.Events.TakeLast(10).Select(e => $"{e.Id}:{e.Hash}:{e.Action}"))})");
+            Check(ReferenceEquals(currentRow1, previousRow1),
+                $"same-turn switch during an in-flight revision retains the existing cover (loaded={favoritesPage.IsLoaded}, currentNull={currentRow1 is null})");
+            await Wait(() => CoverLoadQueue.Events.Skip(beforeSwitch)
+                .Any(e => e.Id == _all[1].Id && e.Hash == "revision-same-turn" && e.Action == "cancel"));
+            sameTurnCancelIndex = CoverLoadQueue.Events.FindIndex(beforeSwitch,
+                e => e.Id == _all[1].Id && e.Hash == "revision-same-turn" && e.Action == "cancel");
+        }
+        finally
+        {
+            CoverLoadQueue.Hold = false;
+        }
+        await Wait(() => CoverLoadQueue.Events.Skip(sameTurnCancelIndex + 1)
+            .Any(e => e.Id == _all[1].Id && e.Hash == "revision-same-turn" && e.Action == "request"));
+        await VerifyFirstCoverRows(list, "favorites after same-turn switch during revision");
+
+        LibraryCoverScope.SetActive(favoritesPage, false);
+        Check(favoritesPage.IsLoaded && CoverImage(list, 0)?.Source is not null,
+            "deactivating a page scope retains displayed covers while waiting to unload");
+        try
+        {
+            _shell.ShellFrame.Visibility = Visibility.Collapsed;
+            await Wait(() => CoverImage(list, 0)?.Source is null);
+            Check(true, "collapsing the host clears deferred scope covers immediately");
+        }
+        finally
+        {
+            _shell.ShellFrame.Visibility = Visibility.Visible;
+            LibraryCoverScope.SetActive(favoritesPage, true);
+        }
+        await VerifyFirstCoverRows(list, "favorites after deferred scope clear on collapse");
+
+        var beforeLeave = CoverImage(list, 0)?.Source;
+        _shell.NavigateToFoldersPage();
+        Check(beforeLeave is not null && favoritesPage.IsLoaded &&
+            ReferenceEquals(CoverImage(list, 0)?.Source, beforeLeave),
+            "navigating away from library browse keeps displayed covers until Unloaded");
+        await Wait(() => !favoritesPage.IsLoaded && CoverImage(list, 0)?.Source is null);
+        Check(true, "leaving library browse clears covers after the page unloads");
+        _shell.NavigateToMusicBrowsePage();
+        await Wait(() => ActiveTab is FavouritePlayListPage { IsLoaded: true });
+        await VerifyFirstCoverRows(list, "favorites after returning from folders");
 
         await CheckAncestorCollapseRecovery(favoritesPage, list);
         await CheckWindowHideRestoreRecovery(favoritesPage, list);
