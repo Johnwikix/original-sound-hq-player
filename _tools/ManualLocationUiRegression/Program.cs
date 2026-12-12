@@ -142,8 +142,13 @@ internal sealed partial class TestWindow : Window
                 await _app.FavoriteSongs.ReplaceAllAsync(_all);
             _app.SongsSource.AddRange(_all);
             PrepareGroupSources();
-            await _app.AlbumSongs.ReplaceAllAsync(_all);
-            await _app.ArtistSongs.ReplaceAllAsync(_all);
+            // Overview-only memory runs have no selected album or artist. Production
+            // binds an empty collection until a group is actually opened.
+            if (Environment.GetEnvironmentVariable("FRAME_CACHE_MEMORY") != "1")
+            {
+                await _app.AlbumSongs.ReplaceAllAsync(_all);
+                await _app.ArtistSongs.ReplaceAllAsync(_all);
+            }
             await _app.FolderSongs.ReplaceAllAsync(_all);
             _shell.NavigateToMusicBrowsePage();
             await Wait(() => _shell.CurrentLibraryPage?.IsLoaded == true);

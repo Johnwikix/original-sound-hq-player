@@ -111,11 +111,11 @@ internal sealed partial class TestWindow
             if (tag == "album") { _app.CurrentAlbumObj = _tiles[636]; ((ILibraryTab)page).Activate(); }
             if (tag == "artist") { _app.CurrentArtistObj = _tiles[636]; ((ILibraryTab)page).Activate(); }
             await Task.Delay(250);
-            var detail = (WinUIMusicPlayer.View.Controls.MusicGroupDetailControl)page.FindName("DetailView");
+            var detail = ((ILibraryTab)page).Views.Detail ?? throw new InvalidOperationException(tag + " detail was not activated");
             double detailTop = await Position((ListViewBase)detail.FindName("MusicListView"), 817);
             await Open("song");
             page = await Open(tag);
-            detail = (WinUIMusicPlayer.View.Controls.MusicGroupDetailControl)page.FindName("DetailView");
+            detail = ((ILibraryTab)page).Views.Detail ?? throw new InvalidOperationException(tag + " detail was not activated");
             Check(detail.Visibility == Visibility.Visible, tag + " keeps the existing group detail navigation state");
             var detailList = (ListViewBase)detail.FindName("MusicListView");
             CheckTop(detailList, 817, detailTop, tag + " detail list");

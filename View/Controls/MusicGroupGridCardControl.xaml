@@ -45,13 +45,13 @@
                     Glyph="{x:Bind tools:BindUtils.IsExistOnDeviceGlyphConverter(Music.ArtistTileSource.IsExistOnDevice), Mode=OneWay}"
                     Visibility="{x:Bind tools:BindUtils.BoolToVisibilityConverter(IsArtist), Mode=OneWay}" />
             </Grid>
-            <Border
-                x:Name="CoverHoverTint"
-                Background="{ThemeResource SolidBackgroundFillColorBaseBrush}"
-                CornerRadius="{x:Bind GetCoverCornerRadius(IsArtist), Mode=OneWay}"
-                IsHitTestVisible="False"
-                Opacity="0" />
-            <Grid x:Name="ActionOverlay" IsHitTestVisible="False" Opacity="0">
+            <Grid x:Name="ActionOverlay" x:Load="False" IsHitTestVisible="False" Opacity="0">
+                <Border
+                    x:Name="CoverHoverTint"
+                    Background="{ThemeResource SolidBackgroundFillColorBaseBrush}"
+                    CornerRadius="{x:Bind GetCoverCornerRadius(IsArtist), Mode=OneWay}"
+                    IsHitTestVisible="False"
+                    Opacity="0.58" />
                 <Button
                     x:Name="PlayBtn"
                     Width="36"

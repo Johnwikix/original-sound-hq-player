@@ -179,7 +179,7 @@
                 SelectionMode="Extended">
                 <ListView.ItemsPanel>
                     <ItemsPanelTemplate>
-                        <ItemsStackPanel CacheLength="2" />
+                        <ItemsStackPanel CacheLength="1" />
                     </ItemsPanelTemplate>
                 </ListView.ItemsPanel>
                 <ListView.ItemTemplate>

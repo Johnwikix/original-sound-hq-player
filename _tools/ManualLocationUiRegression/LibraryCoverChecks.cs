@@ -134,14 +134,14 @@ internal sealed partial class TestWindow
 
         CoverLoadQueue.Hold = true;
         int sameTurnHoldEvent = CoverLoadQueue.Events.Count;
-        int sameTurnCancelIndex;
+        int beforeSwitch;
         try
         {
             _all[1].ImageHash = "revision-same-turn";
             await Wait(() => CoverLoadQueue.Events.Skip(sameTurnHoldEvent)
                 .Any(e => e.Id == _all[1].Id && e.Hash == "revision-same-turn" && e.Action == "request"));
             var previousRow1 = CoverImage(list, 1)?.Source;
-            int beforeSwitch = CoverLoadQueue.Events.Count;
+            beforeSwitch = CoverLoadQueue.Events.Count;
             var browser = _shell.CurrentLibraryPage!;
             browser.SelectBarItem("song");
             browser.SelectBarItem("favourite");
@@ -153,15 +153,17 @@ internal sealed partial class TestWindow
                 $"row 1 has an existing cover before same-turn switch (loaded={favoritesPage.IsLoaded}, events={string.Join(", ", CoverLoadQueue.Events.TakeLast(10).Select(e => $"{e.Id}:{e.Hash}:{e.Action}"))})");
             Check(ReferenceEquals(currentRow1, previousRow1),
                 $"same-turn switch during an in-flight revision retains the existing cover (loaded={favoritesPage.IsLoaded}, currentNull={currentRow1 is null})");
-            await Wait(() => CoverLoadQueue.Events.Skip(beforeSwitch)
-                .Any(e => e.Id == _all[1].Id && e.Hash == "revision-same-turn" && e.Action == "cancel"));
-            sameTurnCancelIndex = CoverLoadQueue.Events.FindIndex(beforeSwitch,
-                e => e.Id == _all[1].Id && e.Hash == "revision-same-turn" && e.Action == "cancel");
         }
         finally
         {
+            // Release the gate before yielding. The next dispatcher turn can already
+            // enqueue fresh work, and a held fixture request only ends on cancellation.
             CoverLoadQueue.Hold = false;
         }
+        await Wait(() => CoverLoadQueue.Events.Skip(beforeSwitch)
+            .Any(e => e.Id == _all[1].Id && e.Hash == "revision-same-turn" && e.Action == "cancel"));
+        int sameTurnCancelIndex = CoverLoadQueue.Events.FindIndex(beforeSwitch,
+            e => e.Id == _all[1].Id && e.Hash == "revision-same-turn" && e.Action == "cancel");
         await Wait(() => CoverLoadQueue.Events.Skip(sameTurnCancelIndex + 1)
             .Any(e => e.Id == _all[1].Id && e.Hash == "revision-same-turn" && e.Action == "request"));
         await VerifyFirstCoverRows(list, "favorites after same-turn switch during revision");
@@ -480,6 +482,18 @@ internal sealed partial class TestWindow
 
         var first = CoverTile(grid, 0)!.Value;
         var representative = first.Card.Music!;
+        Check(((ILibraryTab)page).Views.Detail is null && TryFind<Button>(first.Card) is null,
+            $"{tag} browsing creates neither detail nor inactive card buttons");
+        // Drive the same action state used by focus, hover and touch without
+        // activating the off-screen window during the minimize/restore test.
+        first.Card.SetActionsActive(true);
+        await Wait(() => TryFind<Button>(first.Card) is { IsTabStop: true });
+        var play = (Button)first.Card.FindName("PlayBtn");
+        var more = (Button)first.Card.FindName("MoreBtn");
+        Check(ReferenceEquals(play.CommandParameter, representative) && more.Flyout is MenuFlyout && more.IsTabStop,
+            $"{tag} first activation reveals the correct play target and menu");
+        first.Card.SetActionsActive(false);
+        await Wait(() => !play.IsTabStop && !more.IsTabStop);
         var realSong = representative.ArtistTileSource ?? representative;
         string hash = "cover-revision-" + tag;
         int revisionEvent = CoverLoadQueue.Events.Count;
@@ -504,9 +518,7 @@ internal sealed partial class TestWindow
         await VerifyCoverTiles(grid, $"{tag} cached grid at a nonzero offset");
         Check(Math.Abs(scroll.VerticalOffset - 1610) < 1, $"{tag} cached grid preserves its scrolling position");
 
-        var detail = (MusicGroupDetailControl)page.FindName("DetailView");
-        var image = (Image)detail.FindName("DetailCoverImage");
-        detail.ViewModel.CoverSource = realSong;
+        Check(((ILibraryTab)page).Views.Detail is null, $"{tag} scrolling and zooming leave detail uncreated");
         switch (page)
         {
             case AlbumPage album:
@@ -518,6 +530,9 @@ internal sealed partial class TestWindow
                 artist.EnterDetailFromCrossLink();
                 break;
         }
+        var detail = ((ILibraryTab)page).Views.Detail ?? throw new InvalidOperationException($"{tag} missed detail creation");
+        var image = (Image)detail.FindName("DetailCoverImage");
+        detail.ViewModel.CoverSource = realSong;
         await Wait(() => detail.Opacity == 1 && MatchesCover(image, realSong.Id));
         Check(true, $"{tag} detail displays the representative artwork in its fixed header on entry");
 

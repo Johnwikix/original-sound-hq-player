@@ -99,11 +99,17 @@ public sealed partial class MusicGroupGridCardControl : UserControl
     private void UpdateActions()
     {
         bool show = _actionsActive || _menuOpen;
-        if (ActionOverlay.IsHitTestVisible == show) return;
+        // Inactive and recycled cards must not create a flyout just to hide it.
+        var overlay = ActionOverlay;
+        if (overlay is null)
+        {
+            if (!show) return;
+            overlay = (Grid)FindName(nameof(ActionOverlay));
+        }
+        if (overlay.IsHitTestVisible == show) return;
 
-        ActionOverlay.IsHitTestVisible = show;
-        ActionOverlay.Opacity = show ? 1 : 0;
-        CoverHoverTint.Opacity = show ? 0.58 : 0;
+        overlay.IsHitTestVisible = show;
+        overlay.Opacity = show ? 1 : 0;
         DeviceBadge.Opacity = show ? 0 : 1;
         SetButtonActive(PlayBtn, show);
         SetButtonActive(MoreBtn, show);

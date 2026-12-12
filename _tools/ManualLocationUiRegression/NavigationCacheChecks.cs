@@ -8,6 +8,7 @@ internal sealed partial class TestWindow
     private readonly List<WeakReference<Page>> _cachePages = [];
     private readonly ConditionalWeakTable<Page, CacheSentinel> _cacheSentinels = new();
     private int _cacheCreated;
+    private int _detailsCreatedDuringBrowse;
     private static int _cacheFinalized;
     private sealed class CacheSentinel { ~CacheSentinel() => Interlocked.Increment(ref _cacheFinalized); }
 
@@ -33,6 +34,8 @@ internal sealed partial class TestWindow
                 _shell.CurrentLibraryPage!.SelectBarItem(tag);
                 await Task.Delay(120);
                 ObserveCachePage((Page)ActiveTab);
+                if (i == 0 && ActiveTab is AlbumPage or ArtistPage && ((ILibraryTab)ActiveTab).Views.Detail is not null)
+                    _detailsCreatedDuringBrowse++;
                 if (Environment.GetEnvironmentVariable("LIBRARY_SCROLL_MEMORY") == "1")
                 {
                     var name = tag switch { "album" => "AlbumGridView", "artist" => "ArtistsGridView", _ => "MusicListView" };
@@ -60,10 +63,13 @@ internal sealed partial class TestWindow
             process.Refresh();
             var state = new { Round = i, Created = _cacheCreated, Alive = _cachePages.Count(p => p.TryGetTarget(out _)),
                 Finalized = _cacheFinalized, Pages = _cachePages.Select(p => p.TryGetTarget(out var page) ? page.GetType().Name : null).Where(x => x is not null).ToArray(), Managed = GC.GetTotalMemory(false), Private = process.PrivateMemorySize64,
-                WorkingSet = process.WorkingSet64, Gen2 = GC.CollectionCount(2), Handles = process.HandleCount, ForegroundViolations = _foregroundViolations };
+                WorkingSet = process.WorkingSet64, Gen2 = GC.CollectionCount(2), Handles = process.HandleCount,
+                Allocated = GC.GetTotalAllocatedBytes(false), PauseMs = GC.GetTotalPauseDuration().TotalMilliseconds,
+                BrowseDetails = _detailsCreatedDuringBrowse, ForegroundViolations = _foregroundViolations };
             File.AppendAllText(Path.Combine(Program.Output, "memory.jsonl"), JsonSerializer.Serialize(state) + Environment.NewLine);
         }
         Check(_cacheCreated == rounds * 5, "each expired browser and its four tabs are reconstructed");
+        Check(_detailsCreatedDuringBrowse == 0, "grid-only navigation keeps all details deferred");
         Check(_foregroundViolations == 0, "cache probe stays outside the foreground");
     }
 }

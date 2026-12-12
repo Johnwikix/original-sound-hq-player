@@ -27,35 +27,36 @@ namespace WinUIMusicPlayer.View
         {
             Bindings.StopTracking();
             AlbumGridView.ItemsSource = null;
-            DetailView.ReleaseView();
+            DetailView?.ReleaseView();
             ZoomedOutGridView.ItemsSource = null;
         }
 
         void ILibraryTab.Activate()
         {
-            DetailView.ViewModel.IsClosingForTransition = false;
             ViewModel.ReceiveNavigation();
             Bindings.Initialize();
+            if (ViewModel.IsInDetailMode) EnsureDetail();
+            DetailView?.ViewModel.IsClosingForTransition = false;
         }
 
         void ILibraryTab.Deactivate()
         {
             ViewModel.LeaveNavigation();
             _coverAnimation.Cancel();
-            DetailView.ViewModel.IsClosingForTransition = false;
+            DetailView?.ViewModel.IsClosingForTransition = false;
             // 缓存的网格仍需接收空 View，解除隐藏页对旧曲库分组的引用。
         }
 
         private void AlbumGridView_ItemClick(object sender, ItemClickEventArgs e)
         {
-            if (DetailView.ViewModel.IsClosingForTransition) return;
+            if (DetailView?.ViewModel.IsClosingForTransition == true) return;
             var gridView = sender as GridView;
             var item = gridView?.ContainerFromItem(e.ClickedItem)?.As<GridViewItem>();
             var coverBorder = FindCoverBorderInItem(item);
             bool animate = _coverAnimation.Prepare(coverBorder);
             SetEntryTransitions();
             ViewModel.AlbumGridView_ItemClick(sender, e);
-            if (animate) _coverAnimation.StartDeferred(() => DetailView.DetailCoverBorder);
+            if (animate) _coverAnimation.StartDeferred(() => DetailView?.DetailCoverBorder);
         }
 
         public void CollapseDetail()
@@ -87,14 +88,22 @@ namespace WinUIMusicPlayer.View
         public void EnterDetailFromCrossLink()
         {
             _coverAnimation.Cancel();
-            DetailView.ViewModel.IsClosingForTransition = false;
             SetEntryTransitions();
+            DetailView.ViewModel.IsClosingForTransition = false;
             ViewModel.EnterDetailFromCrossLink();
         }
         public void RefreshDetailView() => ViewModel.RefreshDetailView();
 
+        // FindName materializes the x:Load placeholder. Keep it through the return
+        // animation and warm tab switches, then release it with this tab.
+        private void EnsureDetail()
+        {
+            if (DetailView is null) FindName(nameof(DetailView));
+        }
+
         private void SetEntryTransitions()
         {
+            EnsureDetail();
             DetailView.OpacityTransition = TransitionCache.Slow;
             BrowseZoom.OpacityTransition = TransitionCache.Fast;
         }

@@ -101,6 +101,20 @@ internal sealed partial class TestWindow
         await Wait(() => ActiveTab is SongListPage { IsLoaded: true });
         await Task.Delay(500);
         CheckTop(Songs(ActiveTab!), 520, top, "song list after browser expiry");
+
+        _app.CurrentAlbumObj = _tiles[64];
+        var album = (AlbumPage)await Open("album");
+        Check(((ILibraryTab)album).Views.Detail is { IsLoaded: true }, "selected album activates its deferred detail");
+        _shell.NavigateToFoldersPage();
+        await Task.Delay(3000);
+        Check(album.Content is null, "the expired album releases its detail with the rest of the tab");
+        _shell.NavigateToMusicBrowsePage();
+        await Wait(() => ActiveTab is AlbumPage { IsLoaded: true } restored &&
+            ((ILibraryTab)restored).Views.Detail is { IsLoaded: true });
+        Check(!ReferenceEquals(ActiveTab, album) && ReferenceEquals(_app.CurrentAlbumObj, _tiles[64]) &&
+            _app.IsBackBtnEnable, "cold return reconstructs the selected album with back navigation");
+        ((AlbumPage)ActiveTab!).CollapseDetail();
+        await Open("song");
     }
 
     private async Task CheckSelectorLayoutStressAsync()

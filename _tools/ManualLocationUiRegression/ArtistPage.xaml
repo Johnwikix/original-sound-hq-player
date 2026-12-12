@@ -7,7 +7,7 @@
    <SemanticZoom.ZoomedInView>
     <GridView x:Name="ArtistsGridView" ItemsSource="{x:Bind ViewModel.AppViewModel.ArtistPageSource.View, Mode=OneWay}"
      IsItemClickEnabled="True" ItemClick="ArtistGridView_ItemClick">
-     <GridView.ItemTemplate><DataTemplate><Border x:Name="CoverBorder" Width="120" Height="96" Background="SteelBlue" Margin="4"><TextBlock Text="{Binding Title}" /></Border></DataTemplate></GridView.ItemTemplate>
+     <GridView.ItemTemplate><DataTemplate x:DataType="model:Music"><Border x:Name="CoverBorder" Width="120" Height="96" Background="SteelBlue" Margin="4"><TextBlock Text="{x:Bind Title}" /></Border></DataTemplate></GridView.ItemTemplate>
      <GridView.GroupStyle><GroupStyle><GroupStyle.HeaderTemplate><DataTemplate x:DataType="model:MusicGroup"><TextBlock Text="{x:Bind Key}" Height="28" /></DataTemplate></GroupStyle.HeaderTemplate></GroupStyle></GridView.GroupStyle>
     </GridView>
    </SemanticZoom.ZoomedInView>
@@ -18,6 +18,6 @@
     </GridView>
    </SemanticZoom.ZoomedOutView>
   </SemanticZoom>
-  <controls:MusicGroupDetailControl x:Name="DetailView" Tag="artist" Visibility="{x:Bind fixture:FixtureBinds.Detail(ViewModel.IsInDetailMode), Mode=OneWay}" />
+  <controls:MusicGroupDetailControl x:Name="DetailView" x:Load="False" Tag="artist" Visibility="{x:Bind fixture:FixtureBinds.Detail(ViewModel.IsInDetailMode), Mode=OneWay}" />
  </Grid>
 </Page>

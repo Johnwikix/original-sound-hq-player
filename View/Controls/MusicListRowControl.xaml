@@ -9,29 +9,6 @@
     xmlns:localControls="using:WinUIMusicPlayer.Controls"
     xmlns:interactivity="using:Microsoft.Xaml.Interactivity"
     Unloaded="Row_Unloaded">
-    <UserControl.Resources>
-        <x:Double x:Key="MusicRowTextSize">14</x:Double>
-        <!-- 保留原 16 DIP 正文与上下内边距合计的按钮命中高度。 -->
-        <x:Double x:Key="MusicRowTextButtonMinHeight">33.3</x:Double>
-        <Style x:Key="MusicRowDurationStyle" TargetType="TextBlock">
-            <Setter Property="Margin" Value="6,6,4,6" />
-            <Setter Property="HorizontalAlignment" Value="Right" />
-            <Setter Property="VerticalAlignment" Value="Center" />
-            <Setter Property="FontFamily" Value="{ThemeResource ContentControlThemeFontFamily}" />
-            <Setter Property="FontSize" Value="{StaticResource MusicRowTextSize}" />
-            <Setter Property="Typography.NumeralAlignment" Value="Tabular" />
-            <Setter Property="Typography.Kerning" Value="False" />
-            <Setter Property="Typography.ContextualAlternates" Value="False" />
-            <Setter Property="Typography.ContextualLigatures" Value="False" />
-            <Setter Property="Typography.StandardLigatures" Value="False" />
-        </Style>
-        <Style x:Key="MusicRowAutoScrollStyle" TargetType="localControls:AutoScrollView">
-            <Setter Property="IsPlaying" Value="False" />
-            <Setter Property="ScrollingPixelsPreSecond" Value="38" />
-            <Setter Property="Spacing" Value="26" />
-            <Setter Property="Template" Value="{StaticResource MusicRowAutoScrollTemplate}" />
-        </Style>
-    </UserControl.Resources>
     <Grid MinHeight="60" Opacity="{x:Bind tools:BindUtils.MusicRowOpacity(Music.IsPlayable), Mode=OneWay}">
         <Grid.ColumnDefinitions>
             <ColumnDefinition Width="Auto" />

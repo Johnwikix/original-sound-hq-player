@@ -13,7 +13,7 @@
     <Grid Margin="0">
         <SemanticZoom
             x:Name="BrowseZoom"
-                    IsHitTestVisible="{x:Bind tools:BindUtils.BoolToBoolReConverter(ViewModel.IsInDetailMode), Mode=OneWay}"
+            IsHitTestVisible="{x:Bind tools:BindUtils.BoolToBoolReConverter(ViewModel.IsInDetailMode), Mode=OneWay}"
             Opacity="{x:Bind tools:BindUtils.BoolToOpacityReConverter(ViewModel.IsInDetailMode), Mode=OneWay}">
             <SemanticZoom.ZoomedInView>
                 <GridView
@@ -31,6 +31,11 @@
                     <GridView.ItemContainerStyle>
                         <StaticResource ResourceKey="CoverGridItemStyle" />
                     </GridView.ItemContainerStyle>
+                    <GridView.ItemsPanel>
+                        <ItemsPanelTemplate>
+                            <ItemsWrapGrid Orientation="Horizontal" CacheLength="1" />
+                        </ItemsPanelTemplate>
+                    </GridView.ItemsPanel>
                     <GridView.GroupStyle>
                         <GroupStyle>
                             <GroupStyle.HeaderTemplate>
@@ -84,10 +89,11 @@
         </SemanticZoom>
         <controls:MusicGroupDetailControl
             x:Name="DetailView"
+            x:Load="False"
             x:FieldModifier="public"
             DetailKind="Album"
             IsHitTestVisible="{x:Bind ViewModel.IsInDetailMode, Mode=OneWay}"
-                    Opacity="{x:Bind tools:BindUtils.BoolToOpacityConverter(ViewModel.IsInDetailMode), Mode=OneWay}"
+            Opacity="{x:Bind tools:BindUtils.BoolToOpacityConverter(ViewModel.IsInDetailMode), Mode=OneWay}"
             PlaySourceTag="AlbumSongsView" />
     </Grid>
 </Page>
