@@ -2287,13 +2287,13 @@
     <value>Carpeta superior</value>
   </data>
 <data name="WebDavCacheTitle.Text" xml:space="preserve">
-    <value>Caché de reproducción WebDAV</value>
+    <value>Guardar audio WebDAV en caché al reproducir</value>
   </data>
   <data name="WebDavCacheCard.Header" xml:space="preserve">
     <value>Guardar en caché al reproducir</value>
   </data>
 <data name="WebDavCacheHelp.Text" xml:space="preserve">
-    <value>Guarda el audio original que reproduces. Elimina entradas antiguas al alcanzar el límite. Desactivarlo detiene las descargas; la caché completa sigue disponible.</value>
+    <value>Al desactivar esta opción se detienen las descargas automáticas. Las pistas completas siguen disponibles.</value>
   </data>
   <data name="WebDavClearCacheButton.Content" xml:space="preserve">
     <value>Borrar caché de reproducción</value>
@@ -2324,10 +2324,19 @@
     <value>Guarda música al reproducirla y gestiona las descargas y el espacio.</value>
   </data>
   <data name="WebDavCacheToggleLabel" xml:space="preserve">
-    <value>Guardar en caché al reproducir</value>
+    <value>Guardar audio WebDAV en caché al reproducir</value>
   </data>
-  <data name="WebDavCacheLimitLabel" xml:space="preserve">
-    <value>Límite de caché (GiB)</value>
+  <data name="DiskCacheLimitCard.Header" xml:space="preserve">
+    <value>Límite total de caché en disco</value>
+  </data>
+  <data name="DiskCacheLimitCard.Description" xml:space="preserve">
+    <value>Las portadas, el audio y los análisis comparten este límite. Si lo desactivas, la caché se conserva sin límite de tamaño.</value>
+  </data>
+  <data name="DiskCacheLimitToggleLabel" xml:space="preserve">
+    <value>Limitar el tamaño total de la caché en disco</value>
+  </data>
+  <data name="DiskCacheLimitLabel" xml:space="preserve">
+    <value>Límite total de caché en disco (GiB)</value>
   </data>
   <data name="WebDavCacheCleanupCard.Header" xml:space="preserve">
     <value>Borrar audio descargado</value>

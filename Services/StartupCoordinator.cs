@@ -44,9 +44,6 @@ namespace WinUIMusicPlayer.Services
             // 连接等待与数据库初始化、协议阅读并行；进度由标题栏指示。
             var shutdown = App.Services.GetRequiredService<ShutdownCoordinator>();
             shutdown.RegisterStop(CoverLoadQueue.ShutdownAsync);
-            var coverMaintenance = new CoverDiskMaintenance.BackgroundMaintenance(static () => AppSettings.MusicCoverCache,
-                error => logger.LogWarning(error, "清理封面缓存失败"));
-            shutdown.RegisterStop(coverMaintenance.StopAsync);
             shutdown.RegisterStop(UiLayoutDiagnostics.StopAsync);
             // 先停止 USB 发现/扫描，再等待导出任务排空，避免台账提交被长扫描阻塞。
             var usb = AppViewModel.UsbDeviceService;
@@ -140,6 +137,10 @@ namespace WinUIMusicPlayer.Services
             shutdown.RegisterStop(App.Services.GetRequiredService<PlaybackCoordinator>().StopGaplessForShutdownAsync);
             shutdown.RegisterStop(remotePlayback.StopForShutdownAsync);
             var remoteSources = App.Services.GetRequiredService<WebDavSourcesViewModel>();
+            var diskCache = new DiskCacheMaintenance(App.Services.GetRequiredService<WebDav.RemoteAudioCache>(),
+                error => logger.LogWarning(error, "整理磁盘缓存失败"));
+            diskCache.Trimmed += () => App.MainWindow.DispatcherQueue.TryEnqueue(() => _ = remoteSources.RefreshCacheSizeAsync());
+            shutdown.RegisterStop(diskCache.StopAsync);
             shutdown.RegisterStop(remoteSources.StopAsync);
             shutdown.RegisterStop(remoteLibrary.StopAsync);
             shutdown.RegisterStop(appViewModel.StopAsync);
@@ -242,7 +243,7 @@ namespace WinUIMusicPlayer.Services
             {
                 await playbackRestoration.ConfigureAwait(false);
                 cancellationToken.ThrowIfCancellationRequested();
-                coverMaintenance.ScheduleInitialTrim();
+                diskCache.Start();
             }, cancellationToken);
             shutdown.RegisterCleanup(() => libraryInitialization);
             // 输出准备与许可和播放状态恢复并行，首曲和设置仍使用恢复后的状态。

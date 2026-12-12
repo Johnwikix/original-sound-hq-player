@@ -108,7 +108,7 @@ namespace WinUIMusicPlayer.Model
         public string BaseUri => "http://127.0.0.1/dav/";
         public RemoteSourceKind Kind { get; init; }
     }
-    public sealed class WebDavCacheSettings { public bool Enabled { get; set; } public int LimitGiB { get; set; } = 10; }
+    public sealed class WebDavCacheSettings { public bool Enabled { get; set; } public bool DiskLimitEnabled { get; set; } public int LimitGiB { get; set; } = 10; }
     #if !REAL_WINUI
     public sealed class BulkObservableCollection<T> : System.Collections.ObjectModel.ObservableCollection<T>
     {

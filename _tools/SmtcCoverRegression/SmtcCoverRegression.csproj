@@ -12,7 +12,7 @@
     <Compile Include="../../Utils/LocalCoverSource.cs;../../Utils/CoverRequest.cs;../../Utils/ToolUtils.Covers.cs" />
     <Compile Include="../../Reader/AudioCoverReader.cs" />
     <Compile Include="../../Helper/PlaybackCoverCache.cs;../../Helper/CoverEncodedData.cs;../../Helper/CoverDiskMaintenance.cs" />
-    <Compile Include="../../Services/WebDav/WebDavCachePaths.cs" />
+    <Compile Include="../../Services/WebDav/WebDavCachePaths.cs;../../Services/WebDav/RemoteAudioCache.cs;../../Helper/DiskCacheMaintenance.cs;../../Helper/CacheSizeCalculator.cs" />
     <Compile Include="../../External/AnimatedWin2dControls/AnimatedWin2dControls/Impressionist/CoverImageLimits.cs;../../External/AnimatedWin2dControls/AnimatedWin2dControls/Impressionist/CoverThumbnail.cs" />
     <Compile Include="../../Helper/PlaybackCoverImage.cs" Link="PlaybackCoverImage.cs" />
     <Compile Include="../../Helper/ReadOnlyMappedStream.cs" Link="ReadOnlyMappedStream.cs" />

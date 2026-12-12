@@ -56,17 +56,13 @@ public partial class ToolUtils
         int generation = PlaybackCoverCache.Generation;
         try
         {
-            string directory = Path.GetDirectoryName(request.Path) ?? "";
-            var audio = LocalCoverSource.GetAudioState(request.Path);
-            var folder = LocalCoverSource.GetDirectoryState(directory, false, token);
             byte[]? cachedMatch = null;
             byte[]? picture = null;
             bool checkedMatch = false;
             if (request.ImageHash.Length > 0 && request.CoverOverridePath.Length == 0)
             {
                 string cached = GetRawCachePath(request.ImageHash);
-                if (cached.Length > 0 && LocalCoverSource.IsCacheCurrent(audio, folder, request.CoverSourceStamp,
-                        request.CoverAudioWriteTicks, cached))
+                if (cached.Length > 0 && request.IsLocalCacheCurrent(cached, token))
                 {
                     if (await CoverEncodedData.ReadFileAsync(cached, token).ConfigureAwait(false) is { } cachedBytes &&
                         ComputeCoverHash(cachedBytes) == request.ImageHash)
@@ -82,6 +78,9 @@ public partial class ToolUtils
                 }
             }
 
+            string directory = Path.GetDirectoryName(request.Path) ?? "";
+            var audio = LocalCoverSource.GetAudioState(request.Path);
+            var folder = LocalCoverSource.GetDirectoryState(directory, false, token);
             string revision = folder.Revision;
             long audioTicks = audio.WrittenUtc.Ticks;
             bool reuseAssignedMatch = picture is not null;

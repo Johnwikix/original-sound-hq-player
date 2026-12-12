@@ -157,17 +157,23 @@
                             <controls:SettingsCard.Header>
                                 <TextBlock x:Uid="WebDavCacheTitle" />
                             </controls:SettingsCard.Header>
+                            <ToggleSwitch
+                                IsOn="{x:Bind CacheViewModel.CacheEnabled, Mode=TwoWay}"
+                                AutomationProperties.Name="{x:Bind tool:ToolUtils.GetString('WebDavCacheToggleLabel')}" />
+                        </controls:SettingsCard>
+                        <controls:SettingsCard x:Uid="DiskCacheLimitCard">
                             <StackPanel Orientation="Horizontal" Spacing="12" VerticalAlignment="Center">
                                 <ToggleSwitch
-                                    IsOn="{x:Bind CacheViewModel.CacheEnabled, Mode=TwoWay}"
-                                    AutomationProperties.Name="{x:Bind tool:ToolUtils.GetString('WebDavCacheToggleLabel')}" />
+                                    IsOn="{x:Bind CacheViewModel.DiskLimitEnabled, Mode=TwoWay}"
+                                    AutomationProperties.Name="{x:Bind tool:ToolUtils.GetString('DiskCacheLimitToggleLabel')}" />
                                 <NumberBox
                                     Width="160"
+                                    IsEnabled="{x:Bind CacheViewModel.DiskLimitEnabled, Mode=OneWay}"
                                     Minimum="1"
                                     Maximum="1024"
                                     Value="{x:Bind CacheViewModel.CacheLimitGiB, Mode=TwoWay}"
                                     SpinButtonPlacementMode="Inline"
-                                    AutomationProperties.Name="{x:Bind tool:ToolUtils.GetString('WebDavCacheLimitLabel')}" />
+                                    AutomationProperties.Name="{x:Bind tool:ToolUtils.GetString('DiskCacheLimitLabel')}" />
                                 <TextBlock Text="GiB" VerticalAlignment="Center" />
                             </StackPanel>
                         </controls:SettingsCard>

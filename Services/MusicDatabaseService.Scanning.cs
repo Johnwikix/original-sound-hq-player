@@ -275,6 +275,7 @@ public partial class MusicDatabaseService
             bool attachedFilesOnly = false, IReadOnlyDictionary<string, string>? renames = null)
         {
             cancellationToken.ThrowIfCancellationRequested();
+            if (updateExisting && !onlyChanged) LocalCoverSource.InvalidateTree(folderPath);
             var existing = await GetSongsInFolderAsync(folderPath, !singleFolder);
             if (previousFolderPath is not null && previousFolderPath != folderPath)
                 existing.AddRange(await GetSongsInFolderAsync(previousFolderPath, !singleFolder));
@@ -292,6 +293,10 @@ public partial class MusicDatabaseService
             foreach (var song in existing)
                 if (!song.IsRemote)
                 {
+                    // An earlier scan may have committed new tags before the old art was requested again.
+                    if (onlyChanged && song.CoverAudioWriteTicks != 0 &&
+                        song.CoverAudioWriteTicks != song.UpdateTime.ToUniversalTime().Ticks)
+                        LocalCoverSource.InvalidatePath(song.Path);
                     if (song.IsCueTrack)
                     {
                         cueRows.Add(song);
@@ -313,6 +318,8 @@ public partial class MusicDatabaseService
                         onBatchInserted, onCommitted, restrictPaths);
                     changes += result.Changes;
                     covered = result.CoveredPaths;
+                    if (onlyChanged && result.Changes != 0)
+                        foreach (string source in covered) LocalCoverSource.InvalidatePath(source);
                     onFilesChecked?.Invoke(directory.Cues.Count);
                 }
 
@@ -329,7 +336,11 @@ public partial class MusicDatabaseService
                     }
                     if (old is null || old.IsCueContainer || old.IsDetached || old.IsMissing ||
                         updateExisting && (!onlyChanged || old.Path != path || File.GetLastWriteTime(path) != old.UpdateTime))
+                    {
+                        // The initial scan also catches edits made while the player was closed.
+                        if (old is not null && onlyChanged) LocalCoverSource.InvalidatePath(path);
                         work.Add((path, old));
+                    }
                     else onFilesChecked?.Invoke(1);
                 }
                 if (work.Count > 0)
@@ -541,6 +552,7 @@ public partial class MusicDatabaseService
         public Task UpdateMusicList(IEnumerable<Music> songs)
             => ScanPipeline.RunAsync(songs.Where(song => !song.IsCueTrack && !song.IsCueContainer), async (old, token) =>
             {
+                LocalCoverSource.InvalidatePath(old.Path);
                 var result = await AddFolderService.ReadMusicAsync(old.Path, token);
                 if (result.Music is not null) result.Music.Id = old.Id;
                 return result;

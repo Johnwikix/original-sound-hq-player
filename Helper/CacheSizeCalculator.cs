@@ -10,11 +10,13 @@ internal static class CacheSizeCalculator
     {
         if (string.IsNullOrWhiteSpace(root)) return 0;
         // 根目录的网络封面，以及封面/WebDAV 专用目录中的所有格式和未完成文件。
-        return SumFiles(root, "*.bin", false) +
+        return GetLegacyCoverBytes(root) +
             SumFiles(Path.Combine(root, "Cache"), "*", true) +
             SumFiles(Path.Combine(root, "WebDav"), "*", true) +
             SumFiles(Path.Combine(root, "Analysis"), "*", true);
     }
+
+    internal static long GetLegacyCoverBytes(string root) => SumFiles(root, "*.bin", false);
 
     private static long SumFiles(string directory, string pattern, bool recursive)
     {

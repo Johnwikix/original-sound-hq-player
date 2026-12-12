@@ -49,6 +49,7 @@ public sealed class LibraryWatcherService(MusicDatabaseService database, AppView
 {
     private const int MaxPendingPathsPerRoot = 256;
     private readonly HashSet<FileSystemWatcher> _watchers = [];
+    private readonly HashSet<string> _failedRoots = new(StringComparer.OrdinalIgnoreCase);
     private readonly object _pendingLock = new();
     // A null entry asks for a root reconciliation after a buffer overflow or a large burst.
     private Dictionary<string, WatchedFolderChanges?> _pending = new(StringComparer.OrdinalIgnoreCase);
@@ -69,13 +70,15 @@ public sealed class LibraryWatcherService(MusicDatabaseService database, AppView
         if (_startupTask is not null) return _startupTask;
         state.PropertyChanged += SettingsChanged;
         database.LocalFoldersChanged += LocalFoldersChanged;
-        return _startupTask = ReconcileAsync();
+        return _startupTask = ReconcileAsync(initial: true);
     }
 
     private async void SettingsChanged(object? sender, PropertyChangedEventArgs e)
     {
         if (e.PropertyName != nameof(AppViewModel.IsFolderWatchEnabled)) return;
-        try { await ReconcileAsync(); }
+        bool disable = !state.IsFolderWatchEnabled;
+        if (disable) RevokeCoverWatches();
+        try { await ReconcileAsync(disable: disable); }
         catch (Exception ex) { logger.LogError(ex, "应用目录监视设置失败"); }
     }
 
@@ -85,12 +88,12 @@ public sealed class LibraryWatcherService(MusicDatabaseService database, AppView
         catch (Exception ex) { logger.LogError(ex, "更新监视目录失败"); }
     }
 
-    private async Task ReconcileAsync(bool reloadRoots = false)
+    private async Task ReconcileAsync(bool reloadRoots = false, bool initial = false, bool disable = false)
     {
         await _transition.WaitAsync();
         try
         {
-            if (_stopped || !state.IsFolderWatchEnabled)
+            if (disable || _stopped || !state.IsFolderWatchEnabled)
             {
                 await StopWatchingAsync();
                 return;
@@ -113,8 +116,13 @@ public sealed class LibraryWatcherService(MusicDatabaseService database, AppView
                 FileSystemWatcher[] removed;
                 lock (_pendingLock)
                 {
-                    removed = _watchers.Where(watcher => !desired.Contains(watcher.Path)).ToArray();
-                    foreach (var watcher in removed) _watchers.Remove(watcher);
+                    removed = _watchers.Where(watcher => !desired.Contains(watcher.Path) || _failedRoots.Contains(watcher.Path)).ToArray();
+                    foreach (var watcher in removed)
+                    {
+                        _watchers.Remove(watcher);
+                        LocalCoverSource.EndWatch(watcher.Path);
+                    }
+                    _failedRoots.Clear();
                     foreach (string root in _pending.Keys.Where(root => !desired.Contains(root)).ToArray())
                         _pending.Remove(root);
                     // Keep live watchers and their pending events while the roots change.
@@ -124,8 +132,15 @@ public sealed class LibraryWatcherService(MusicDatabaseService database, AppView
                 foreach (string root in desired)
                 {
                     token.ThrowIfCancellationRequested();
-                    Watch(root, NotifyFilters.FileName | NotifyFilters.LastWrite);
-                    Watch(root, NotifyFilters.DirectoryName);
+                    bool files = Watch(root, NotifyFilters.FileName | NotifyFilters.LastWrite);
+                    bool directories = Watch(root, NotifyFilters.DirectoryName);
+                    lock (_pendingLock)
+                    {
+                        if (!files || !directories) _failedRoots.Add(root);
+                        // A re-enabled watch cannot account for changes during the gap.
+                        if (!_stopped && state.IsFolderWatchEnabled && !_failedRoots.Contains(root))
+                            LocalCoverSource.BeginWatch(root, trustExisting: initial && !_pending.ContainsKey(root));
+                    }
                 }
                 _worker ??= Task.Run(() => RunAsync(token));
                 lock (_pendingLock)
@@ -143,7 +158,7 @@ public sealed class LibraryWatcherService(MusicDatabaseService database, AppView
         }
         finally { _transition.Release(); }
     }
-    private void Watch(string root, NotifyFilters filter)
+    private bool Watch(string root, NotifyFilters filter)
     {
         FileSystemWatcher? watcher = null;
         try
@@ -156,6 +171,7 @@ public sealed class LibraryWatcherService(MusicDatabaseService database, AppView
             watcher.Error += WatcherError;
             lock (_pendingLock) _watchers.Add(watcher);
             watcher.EnableRaisingEvents = true;
+            return true;
         }
         catch (Exception ex)
         {
@@ -165,13 +181,14 @@ public sealed class LibraryWatcherService(MusicDatabaseService database, AppView
                 watcher.Dispose();
             }
             logger.LogWarning(ex, "无法监视音乐目录 {Path}", root);
+            return false;
         }
     }
 
     private void WatcherError(object sender, ErrorEventArgs e)
     {
-        logger.LogWarning(e.GetException(), "文件监视器丢失事件，安排重新扫描");
         QueueChange((FileSystemWatcher)sender, null);
+        logger.LogWarning(e.GetException(), "文件监视器丢失事件，安排重新扫描");
     }
     private void Changed(object sender, FileSystemEventArgs e) =>
         QueueChange((FileSystemWatcher)sender, e.FullPath, (e as RenamedEventArgs)?.OldFullPath);
@@ -182,10 +199,16 @@ public sealed class LibraryWatcherService(MusicDatabaseService database, AppView
         {
             if (_stopped || !state.IsFolderWatchEnabled || !_watchers.Contains(watcher)) return;
             bool directoryChange = watcher.NotifyFilter == NotifyFilters.DirectoryName;
-            if (path is null || directoryChange)
+            if (path is null)
             {
-                // A lost event or renamed directory may affect several cached source paths.
-                LocalCoverSource.ClearCache();
+                _failedRoots.Add(watcher.Path);
+                LocalCoverSource.EndWatch(watcher.Path);
+                LocalCoverSource.InvalidateTree(watcher.Path);
+            }
+            else if (directoryChange)
+            {
+                LocalCoverSource.InvalidateTree(path);
+                if (oldPath is not null) LocalCoverSource.InvalidateTree(oldPath);
             }
             else
             {
@@ -208,7 +231,11 @@ public sealed class LibraryWatcherService(MusicDatabaseService database, AppView
                     paths.AddDirectory(path, oldPath);
                 else
                     paths.AddFile(path, oldPath);
-                if (paths.Count > MaxPendingPathsPerRoot) _pending[root] = null;
+                if (paths.Count > MaxPendingPathsPerRoot)
+                {
+                    _pending[root] = null;
+                    LocalCoverSource.InvalidateTree(root);
+                }
             }
             _changes.Writer.TryWrite(true);
         }
@@ -279,10 +306,17 @@ public sealed class LibraryWatcherService(MusicDatabaseService database, AppView
     {
         if (_shutdownTask is not null) return _shutdownTask;
         _stopped = true;
+        RevokeCoverWatches();
         state.PropertyChanged -= SettingsChanged;
         database.LocalFoldersChanged -= LocalFoldersChanged;
         _lifetime.Cancel();
         return _shutdownTask = ShutdownAsync();
+    }
+
+    private void RevokeCoverWatches()
+    {
+        lock (_pendingLock)
+            foreach (var watcher in _watchers) LocalCoverSource.EndWatch(watcher.Path);
     }
 
     private async Task ShutdownAsync()
@@ -305,6 +339,8 @@ public sealed class LibraryWatcherService(MusicDatabaseService database, AppView
             if (_stopped) _pending.Clear();
             watchers = [.. _watchers];
             _watchers.Clear();
+            _failedRoots.Clear();
+            foreach (var watcher in watchers) LocalCoverSource.EndWatch(watcher.Path);
         }
         foreach (var watcher in watchers) watcher.Dispose();
         try

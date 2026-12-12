@@ -76,6 +76,10 @@ namespace WinUIMusicPlayer.Utils
             throw new InvalidOperationException("Unexpected remote cover lookup.");
     }
 }
+namespace WinUIMusicPlayer.Services.WebDav
+{
+    public sealed record WebDavEntry(string Href, string Name, bool IsDirectory, long Length, string ETag, DateTimeOffset? Modified);
+}
 namespace WinUIMusicPlayer.WebService
 {
     internal sealed class LrcService

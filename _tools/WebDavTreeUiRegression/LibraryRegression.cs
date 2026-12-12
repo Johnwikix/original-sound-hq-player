@@ -26,6 +26,11 @@ public sealed partial class TestApp
             await sqlite.CreateTableAsync<LyricsSearchStateRecord>();
             await sqlite.CreateTableAsync<PlayListMusic>();
             var db = new MusicDatabaseService(sqlite) { Versions = new SongVersionStore(sqlite) };
+            Check(await db.GetWebDavCacheSettingsAsync() is { Enabled: false, DiskLimitEnabled: false, LimitGiB: 10 },
+                "new libraries start without downloads or a disk limit");
+            await sqlite.InsertAsync(new WebDavCacheSettings { Enabled = true, LimitGiB = 37 });
+            Check(await db.GetWebDavCacheSettingsAsync() is { Enabled: true, DiskLimitEnabled: true, LimitGiB: 37 },
+                "a legacy playback preference initializes both switches without a schema change");
             await db.Versions.InitializeAsync();
             await db.Lyrics.InitializeAsync();
             var first = new WebDavSource { Name = "First", BaseUri = "http://localhost/dav/", Roots = "/dav/" };
@@ -83,6 +88,20 @@ public sealed partial class TestApp
             try
             {
                 await sources.LoadAsync();
+                Check(sources.CacheEnabled && sources.DiskLimitEnabled && sources.CacheLimitGiB == 37,
+                    "legacy settings reach both UI switches");
+                sources.DiskLimitEnabled = false;
+                sources.CacheLimitGiB = 46;
+                await UntilAsync(() => library.SavedCache is { Enabled: true, DiskLimitEnabled: false, LimitGiB: 46 },
+                    "playback caching without eviction");
+                Check(await new MusicDatabaseService(sqlite).GetWebDavCacheSettingsAsync() is
+                    { Enabled: true, DiskLimitEnabled: false, LimitGiB: 46 }, "independent switches survive reload");
+                sources.CacheEnabled = false;
+                sources.DiskLimitEnabled = true;
+                await UntilAsync(() => library.SavedCache is { Enabled: false, DiskLimitEnabled: true },
+                    "eviction without automatic downloads");
+                Check(await db.GetWebDavCacheSettingsAsync() is { Enabled: false, DiskLimitEnabled: true, LimitGiB: 46 },
+                    "the latest of several rapid saves wins");
                 combo.SelectedItem = sources.Choices.Single(choice => choice.Id == first.Id);
                 await UntilAsync(() => sources.SelectedSource?.Id == first.Id && app.State.Browse.SourceFilterId == first.Id
                     && queries.Filter == first.Id, "real ComboBox updates the source selection and both filters");

@@ -145,7 +145,7 @@ File.SetLastWriteTimeUtc(replacedCache, DateTime.UtcNow.AddMinutes(-1));
 await ExpectSize(await PlaybackCoverImage.GetOrCreateAsync(replaced, default), 427, 1280);
 Console.WriteLine("PASS: 损坏输入及源文件更新");
 
-await CheckBoundedCacheAsync(fixtures);
+await CheckDiskCacheAsync(fixtures);
 await CheckExpiredDisplayCachesAsync(fixtures, previousDisplay, shared, large, small);
 if (args.Contains("--cache-only")) return;
 
@@ -279,7 +279,7 @@ static async Task WritePng(string path, int width, int height)
     await encoder.FlushAsync();
 }
 
-static async Task CheckBoundedCacheAsync(string fixtures)
+static async Task CheckDiskCacheAsync(string fixtures)
 {
     var (width, height) = CoverImageLimits.LimitSize(80, 25000, 150, 1280);
     Check(width == 4 && height == 1280, "The requested width left the portrait output unbounded.");
@@ -334,54 +334,112 @@ static async Task CheckBoundedCacheAsync(string fixtures)
     Directory.CreateDirectory(protectedDirectory);
     string version = Path.Combine(protectedDirectory, "1-original.bin");
     await File.WriteAllBytesAsync(version, bmp);
-    CoverDiskMaintenance.Trim(root, retainedBytes: 1024);
-    Check(File.Exists(valid), "Automatic maintenance removed a usable user-selected thumbnail size.");
-    CoverDiskMaintenance.Trim(root, retainedBytes: 0);
-    Check(!File.Exists(valid) && !File.Exists(raw) && File.Exists(version), "Budget cleanup touched a persistent original or missed cache entries.");
-
     string remote = WebDavCachePaths.Covers(root);
     Directory.CreateDirectory(remote);
     string oldRemote = WebDavCachePaths.Cover(root, "old-remote");
     string oldDisplay = PlaybackCoverImage.GetCachePath(oldRemote);
-    string recentRemote = WebDavCachePaths.Cover(root, "recent-remote");
-    string matched = WebDavCachePaths.MatchedCover(root, "jf-matched");
     string marker = Path.Combine(remote, "fixture_user.txt");
-    const long MiB = 1024L * 1024;
-    WriteSizedFile(raw, 512 * MiB);
-    WriteSizedFile(oldRemote, 256 * MiB - bmp.Length);
-    WriteSizedFile(oldDisplay, bmp.Length);
-    File.SetLastWriteTimeUtc(oldRemote, DateTime.UtcNow.AddDays(-2));
-    File.SetLastWriteTimeUtc(oldDisplay, DateTime.UtcNow.AddDays(-1));
-    File.WriteAllText(marker, "leave this file alone");
     string recentRaw = Path.Combine(root, "Cache", "recent_raw.bin");
-    using var oldReader = new FileStream(raw, FileMode.Open, FileAccess.Read, FileShare.Read | FileShare.Delete);
-    var maintenance = new CoverDiskMaintenance.BackgroundMaintenance(() => root,
-        error => throw new InvalidOperationException("Automatic cover maintenance failed.", error));
+    string legacyMatch = Path.Combine(root, "track_album_artist.bin");
+    const long MiB = 1024L * 1024;
+    WriteSizedFile(raw, 513 * MiB);
+    WriteSizedFile(oldRemote, 257 * MiB);
+    WriteSizedFile(oldDisplay, 8 * MiB);
+    File.SetLastWriteTimeUtc(oldRemote, DateTime.UtcNow.AddDays(-2));
+    File.SetLastWriteTimeUtc(raw, DateTime.UtcNow.AddDays(-1));
+    File.WriteAllText(marker, "leave this file alone");
+    File.WriteAllBytes(legacyMatch, bmp);
+
+    var audio = new RemoteAudioCache();
+    audio.Configure(false, root, null);
+    var maintenance = new DiskCacheMaintenance(audio,
+        error => throw new InvalidOperationException("Automatic disk maintenance failed.", error));
+    var song = new WebDavEntry("/song", "song", false, 64, "\"strong\"", null);
     try
     {
-        maintenance.ScheduleInitialTrim();
+        maintenance.Start();
         await PlaybackCoverCache.StoreAsync(recentRaw, bmp, default);
-        await PlaybackCoverCache.StoreAsync(recentRemote, bmp, default);
-        await WaitForEviction(raw);
-        await WaitForEviction(oldDisplay);
-        Check(File.Exists(oldRemote), "Derived remote art did not yield to the offline original under pressure.");
-        Check(oldReader.ReadByte() == 0, "Budget eviction invalidated an in-flight reader.");
-        await PlaybackCoverCache.StoreAsync(matched, bmp, default);
-        await WaitForEviction(oldRemote);
-        Check(File.Exists(recentRaw) && File.Exists(recentRemote) && File.Exists(matched) &&
-            File.Exists(marker) && File.Exists(version), "Background eviction removed a current or user-owned file.");
-        string legacyMatch = Path.Combine(root, "track_album_artist.bin");
-        File.WriteAllBytes(legacyMatch, bmp);
+        await maintenance.WhenIdle;
+        Check(File.Exists(raw) && File.Exists(oldRemote) && File.Exists(oldDisplay) &&
+            await CoverThumbnail.TryReadAsync(valid, 777, default) is { Width: 2 } && audio.Acquire("song", song) is null,
+            "Disabled limits must preserve both large cover caches and a readable thumbnail.");
+        audio.Configure(true, root, null);
+        await using (var writer = audio.Acquire("song", song))
+            Check(writer is not null && writer.TryWrite(0, new byte[64]), "Audio caching must work without a disk limit.");
+        await maintenance.WhenIdle;
+        Check(audio.HasCompleteFile("song", song) && File.Exists(raw) && File.Exists(oldRemote),
+            "Enabling playback caching silently enabled automatic eviction.");
+
+        // All individual caches fit. Only the aggregate exceeds this limit.
+        audio.Configure(false, root, 771 * MiB);
+        await maintenance.WhenIdle;
+        Check(!File.Exists(oldDisplay) && File.Exists(raw) && File.Exists(oldRemote) && File.Exists(valid),
+            "Shared capacity did not retire the display copy first, or still enforced an old per-category cap.");
+        Check(audio.HasCompleteFile("song", song) && audio.Acquire("new", song) is null,
+            "Turning off downloads must preserve complete audio.");
+        using var reader = new FileStream(oldRemote, FileMode.Open, FileAccess.Read, FileShare.Read | FileShare.Delete);
+        audio.Configure(true, root, 600 * MiB);
+        await maintenance.WhenIdle;
+        Check(!File.Exists(oldRemote) && reader.ReadByte() == 0 && File.Exists(raw) && File.Exists(recentRaw),
+            "Lowering the combined limit did not preserve the active cover reader.");
+
         using (PlaybackCoverCache.BeginClear()) CoverDiskMaintenance.Clear(root);
-        Check(File.Exists(legacyMatch) && !CoverDiskMaintenance.CanReadLegacyMatches(root) && !File.Exists(recentRaw),
-            "Clear restored legacy matches or removed user-owned root files.");
+        Check(File.Exists(legacyMatch) && !CoverDiskMaintenance.CanReadLegacyMatches(root) && !File.Exists(recentRaw) &&
+            !File.Exists(raw) && !File.Exists(valid) && File.Exists(version) && File.Exists(marker),
+            "Manual clearing left managed covers or removed unrelated files.");
+
+        string analysis = Directory.CreateDirectory(Path.Combine(root, "Analysis")).FullName;
+        string features = Path.Combine(analysis, "Features.db");
+        string loudness = Path.Combine(Directory.CreateDirectory(Path.Combine(analysis, "Loudness")).FullName, new string('A', 64) + ".bin");
+        WriteSizedFile(features, 96);
+        WriteSizedFile(loudness, 28);
+        File.SetLastWriteTimeUtc(loudness, DateTime.UtcNow.AddDays(-2));
+        int notifications = 0;
+        await using (var lease = audio.AcquireCompleteRead("song", song))
+        {
+            Check(lease is not null, "Missing audio lease.");
+            audio.Configure(true, root, 128);
+            audio.ContentsChanged += () => Interlocked.Increment(ref notifications);
+            await maintenance.WhenIdle;
+            Check(!File.Exists(loudness) && File.Exists(features) && lease!.IsCurrent && audio.HasCompleteFile("song", song),
+                "Analysis bytes were omitted or an active lease or database was deleted.");
+            Check(audio.Acquire("too-large", song with { Length = 129 }) is null, "Oversized download admitted.");
+        }
+        await maintenance.WhenIdle;
+        Check(!audio.HasCompleteFile("song", song) && notifications == 1 && File.Exists(features),
+            "Last lease did not retry shared eviction or notify audio availability exactly once.");
+
+        // A reservation competes with covers before commit. The partial and its reservation
+        // must not be charged twice, and policy edits alone must not trigger analysis sweeps.
+        audio.Configure(true, root, 239);
+        await PlaybackCoverCache.StoreAsync(recentRaw, bmp, default);
+        await using (var writer = audio.Acquire("reserved", song))
+        {
+            Check(writer is not null && writer.TryWrite(0, new byte[64]), "Could not reserve audio.");
+            await maintenance.WhenIdle;
+            Check(File.Exists(recentRaw), "A partial download was charged twice.");
+            audio.Configure(true, root, 200);
+            await maintenance.WhenIdle;
+            Check(!File.Exists(recentRaw) && writer!.CanWrite && notifications == 1,
+                "Audio reservation was omitted or a settings change signaled new library content.");
+            writer!.Abandon();
+        }
+        await maintenance.WhenIdle;
+        Check(audio.ReservedBytes == 0, "Canceled audio reservation leaked.");
+        await PlaybackCoverCache.StoreAsync(recentRaw, bmp, default);
+        audio.Configure(true, root, null);
+        await maintenance.WhenIdle;
+        Check(File.Exists(recentRaw), "A queued trim ignored a disabled limit.");
+        audio.Configure(false, root, 1);
+        audio.Configure(false, Path.Combine(root, "other"), 1);
+        await maintenance.WhenIdle;
+        Check(File.Exists(recentRaw), "A queued trim touched the previous cache location.");
     }
     finally
     {
         await maintenance.StopAsync();
     }
-    Console.WriteLine("PASS: encoded sizes, source dimensions, BMP format, stale cache writes, budget and original preservation");
-    Console.WriteLine("PASS: production cache publication enforces local and remote budgets and preserves old open readers");
+    Console.WriteLine("PASS: BMP validation, manual clearing, shared disk limit, independent switches, leases, analysis and cache relocation");
 }
 
 static async Task CheckExpiredDisplayCachesAsync(string fixtures, string previousDisplay, string currentDisplay,
@@ -459,11 +517,13 @@ static async Task CheckExpiredDisplayCachesAsync(string fixtures, string previou
     await File.WriteAllBytesAsync(unconvertedCurrent, incompletePng);
 
     using var oldReader = ReadOnlyMappedStream.Open(expired[0]);
-    var maintenance = new CoverDiskMaintenance.BackgroundMaintenance(() => root,
+    var audio = new RemoteAudioCache();
+    audio.Configure(false, root, null);
+    var maintenance = new DiskCacheMaintenance(audio,
         error => throw new InvalidOperationException("Display cache maintenance failed.", error));
     try
     {
-        maintenance.ScheduleInitialTrim();
+        maintenance.Start();
         foreach (string path in expired)
             await WaitForEviction(path);
         Check(File.Exists(legacyOnly) && !File.Exists(legacyOnlyCurrent),
@@ -606,11 +666,46 @@ static async Task CheckLocalCoverCacheAsync(string fixtures, string jpeg)
         LocalCoverSource.GetDirectoryState(directory, false, default).Revision == "",
         "A watched folder change reused an old thumbnail revision.");
 
-    File.Copy(jpeg, sidecar);
-    await Task.Delay(TimeSpan.FromMilliseconds(10_050));
-    Check(!LocalCoverSource.IsKnownCacheCurrent(path, "", ticks) &&
-        LocalCoverSource.GetDirectoryState(directory, false, default) == folder,
-        "An unmonitored directory did not refresh after the metadata lifetime.");
+    string watched = Directory.CreateDirectory(Path.Combine(fixtures, "watched-album")).FullName;
+    string watchedPath = Path.Combine(watched, "song.flac");
+    string lockedCover = Path.Combine(watched, "cover.jpg");
+    File.Copy(jpeg, lockedCover);
+    File.WriteAllBytes(watchedPath, [1]);
+    byte[] bytes = File.ReadAllBytes(jpeg);
+    byte[] digest = new byte[8];
+    BinaryPrimitives.WriteUInt64LittleEndian(digest, XxHash64.HashToUInt64(bytes));
+    var song = new Music { Path = watchedPath, ImageHash = Convert.ToHexString(digest) };
+    var request = CoverRequest.Capture(song);
+    string oldRoot = AppSettings.MusicCoverCache;
+    AppSettings.MusicCoverCache = Directory.CreateDirectory(Path.Combine(fixtures, "watched-cache")).FullName;
+    LocalCoverSource.BeginWatch(watched, trustExisting: true);
+    try
+    {
+        string raw = ToolUtils.GetRawCachePath(song.ImageHash);
+        Directory.CreateDirectory(Path.GetDirectoryName(raw)!);
+        File.WriteAllBytes(raw, bytes);
+        using var locked = File.Open(lockedCover, FileMode.Open, FileAccess.Read, FileShare.None);
+        Check(request.IsKnownLocalCacheCurrent() && request.IsLocalCacheCurrent(raw, default),
+            "Unchanged watched cache required a source probe.");
+        LocalCoverSource.GetAudioState(path);
+        LocalCoverSource.GetDirectoryState(directory, false, default);
+        File.Copy(jpeg, sidecar);
+        await Task.Delay(TimeSpan.FromMilliseconds(10_050));
+        Check(!LocalCoverSource.IsKnownCacheCurrent(path, "", ticks) &&
+            LocalCoverSource.GetDirectoryState(directory, false, default) == folder,
+            "An unmonitored directory did not refresh after the metadata lifetime.");
+        Check(request.IsKnownLocalCacheCurrent() && request.IsLocalCacheCurrent(raw, default) &&
+            await ToolUtils.ReadCoverAsync(request, default) is { } hit && hit.Bytes.AsSpan().SequenceEqual(bytes),
+            "A watched thumbnail or raw cover probed a locked source after ten seconds.");
+        LocalCoverSource.InvalidatePath(lockedCover);
+        Check(!request.IsKnownLocalCacheCurrent(), "Sidecar invalidation retained watched pixels.");
+        Console.WriteLine("PASS: watched pixels, thumbnail and raw cover bypass a locked source after 10 seconds");
+    }
+    finally
+    {
+        LocalCoverSource.EndWatch(watched);
+        AppSettings.MusicCoverCache = oldRoot;
+    }
 
     Directory.Delete(directory, recursive: true);
     LocalCoverSource.ClearCache();

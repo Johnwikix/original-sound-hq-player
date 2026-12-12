@@ -2287,13 +2287,13 @@
     <value>Родительская папка</value>
   </data>
 <data name="WebDavCacheTitle.Text" xml:space="preserve">
-    <value>Кэш воспроизведения WebDAV</value>
+    <value>Автоматически кэшировать аудио WebDAV при воспроизведении</value>
   </data>
   <data name="WebDavCacheCard.Header" xml:space="preserve">
     <value>Кэшировать при воспроизведении</value>
   </data>
 <data name="WebDavCacheHelp.Text" xml:space="preserve">
-    <value>Кэшируется исходное аудио. При достижении лимита старые записи удаляются. Отключение прекращает загрузку; готовый кэш остаётся доступным.</value>
+    <value>При отключении автоматическая загрузка прекращается. Полностью загруженные треки остаются доступны.</value>
   </data>
   <data name="WebDavClearCacheButton.Content" xml:space="preserve">
     <value>Очистить кэш воспроизведения</value>
@@ -2324,10 +2324,19 @@
     <value>Сохраняйте музыку при воспроизведении и управляйте загрузками и местом.</value>
   </data>
   <data name="WebDavCacheToggleLabel" xml:space="preserve">
-    <value>Кэшировать при воспроизведении</value>
+    <value>Автоматически кэшировать аудио WebDAV при воспроизведении</value>
   </data>
-  <data name="WebDavCacheLimitLabel" xml:space="preserve">
-    <value>Лимит кэша (GiB)</value>
+  <data name="DiskCacheLimitCard.Header" xml:space="preserve">
+    <value>Общий лимит кэша на диске</value>
+  </data>
+  <data name="DiskCacheLimitCard.Description" xml:space="preserve">
+    <value>Лимит общий для обложек, аудио и данных анализа. Если он отключён, размер кэша не ограничен.</value>
+  </data>
+  <data name="DiskCacheLimitToggleLabel" xml:space="preserve">
+    <value>Ограничить общий размер кэша на диске</value>
+  </data>
+  <data name="DiskCacheLimitLabel" xml:space="preserve">
+    <value>Общий лимит кэша на диске (GiB)</value>
   </data>
   <data name="WebDavCacheCleanupCard.Header" xml:space="preserve">
     <value>Очистить загруженное аудио</value>

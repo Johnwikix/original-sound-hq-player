@@ -54,6 +54,7 @@ namespace WinUIMusicPlayer.Utils
     // The visibility fixture never reads a cache or a file. CoverRequest still captures the real version.
     internal static class LocalCoverSource
     {
+        internal static bool IsWatchedCacheCurrent(string path, string stamp, long ticks, string cache) => false;
         internal static bool IsKnownCacheCurrent(string path, string stamp, long ticks) => false;
         internal static object GetAudioState(string path) => throw new NotSupportedException();
         internal static object GetDirectoryState(string directory, bool verifyContent, CancellationToken token) =>

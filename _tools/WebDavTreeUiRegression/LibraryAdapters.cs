@@ -67,7 +67,12 @@ namespace WinUIMusicPlayer.Services
             SourcesChanged?.Invoke();
         }
         public Task ScanAsync(WebDavSource source) => Task.CompletedTask;
-        public Task ApplyCacheSettingsAsync(WebDavCacheSettings settings) => Task.CompletedTask;
+        public WebDavCacheSettings? SavedCache { get; private set; }
+        public async Task ApplyCacheSettingsAsync(WebDavCacheSettings settings)
+        {
+            if (database is not null) await database.SaveWebDavCacheSettingsAsync(settings);
+            SavedCache = settings;
+        }
     }
     public sealed class RemotePlaybackService { public Task StopSourceAsync(int sourceId) => Task.CompletedTask; }
     public sealed class LibraryQueries

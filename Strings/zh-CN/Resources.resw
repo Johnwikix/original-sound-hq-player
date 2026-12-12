@@ -2286,13 +2286,13 @@
     <value>上一级</value>
   </data>
 <data name="WebDavCacheTitle.Text" xml:space="preserve">
-    <value>WebDAV 播放缓存</value>
+    <value>WebDAV 播放时自动缓存</value>
   </data>
   <data name="WebDavCacheCard.Header" xml:space="preserve">
     <value>播放时自动缓存</value>
   </data>
 <data name="WebDavCacheHelp.Text" xml:space="preserve">
-    <value>只缓存播放的原始音频，达到限额后自动清理旧缓存。关闭开关停止补全，已有完整缓存仍可播放。</value>
+    <value>关闭后停止自动下载，已完整缓存的歌曲仍可播放。</value>
   </data>
   <data name="WebDavClearCacheButton.Content" xml:space="preserve">
     <value>清理播放缓存</value>
@@ -2323,10 +2323,19 @@
     <value>按需保存播放过的音乐，管理下载开关与空间。</value>
   </data>
   <data name="WebDavCacheToggleLabel" xml:space="preserve">
-    <value>播放时自动缓存</value>
+    <value>WebDAV 播放时自动缓存</value>
   </data>
-  <data name="WebDavCacheLimitLabel" xml:space="preserve">
-    <value>缓存容量上限（GiB）</value>
+  <data name="DiskCacheLimitCard.Header" xml:space="preserve">
+    <value>磁盘缓存总上限</value>
+  </data>
+  <data name="DiskCacheLimitCard.Description" xml:space="preserve">
+    <value>封面、播放音频和分析缓存共用此额度。关闭后不按容量清理。</value>
+  </data>
+  <data name="DiskCacheLimitToggleLabel" xml:space="preserve">
+    <value>设置磁盘缓存总上限</value>
+  </data>
+  <data name="DiskCacheLimitLabel" xml:space="preserve">
+    <value>磁盘缓存总上限（GiB）</value>
   </data>
   <data name="WebDavCacheCleanupCard.Header" xml:space="preserve">
     <value>清理下载的音频</value>

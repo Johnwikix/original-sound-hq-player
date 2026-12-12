@@ -71,10 +71,11 @@ public sealed class RemoteTrack
     public string CoverId { get; set; } = "";
 }
 
-/// <summary>音频缓存缺省关闭，容量独立管理；位置统一使用 MusicCoverCache。</summary>
+/// <summary>保留原表结构。第 1 行控制播放缓存，第 2 行控制整个缓存目录的容量。</summary>
 public sealed class WebDavCacheSettings
 {
     [PrimaryKey] public int Id { get; set; } = 1;
     public bool Enabled { get; set; }
     public int LimitGiB { get; set; } = 10;
+    [Ignore] public bool DiskLimitEnabled { get; set; }
 }

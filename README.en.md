@@ -75,7 +75,7 @@ While restricted, your existing settings are never modified or erased — comple
   - Browse the remote directory tree to pick scan roots; incremental rescans with optional scan-on-startup
   - Automatic remote metadata (title/artist/album, etc.) and embedded cover art, plus matching `.lrc` lyrics by filename
   - HTTP Range streaming playback that resumes from the last position after a stream drop; live offline marking and availability probing per source — offline tracks are dimmed and online-only actions disabled
-  - Optional audio cache: fully cached tracks play offline, with a size limit and one-tap cleanup
+  - Automatically cache WebDAV audio during playback for offline listening. A separate optional disk limit covers artwork, audio and analysis data together.
   - Identically named local and WebDAV albums merge into one card, with album details listing songs from all sources
   - HTTPS self-signed certificate confirmation by fingerprint; filter browsing by source (all/local/individual WebDAV source), with track counts shown on source cards
 

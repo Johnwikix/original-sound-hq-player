@@ -22,7 +22,11 @@ public sealed class RemoteAudioCache
     private int _generation;
     private int _contentsRevision;
     private string _directory = "";
-    private long _limit = 10L * 1024 * 1024 * 1024;
+    internal sealed record DiskPolicy(string Root, long? LimitBytes);
+    private volatile DiskPolicy? _policy;
+    internal DiskPolicy? Policy => _policy;
+    internal event Action? DiskUsageChanged;
+    private readonly HashSet<string> _deferredEvictions = new(StringComparer.OrdinalIgnoreCase);
     private volatile bool _enabled;
     public bool Enabled => _enabled;
     public event Action? Changed;
@@ -62,23 +66,50 @@ public sealed class RemoteAudioCache
             return files;
         }
     }
-    public void Configure(bool enabled, string parent, long limit)
+    public void Configure(bool enabled, string parent, long? limit)
     {
+        string root = Path.TrimEndingDirectorySeparator(Path.GetFullPath(parent));
+        string directory = WebDavCachePaths.Audio(root);
+        var policy = new DiskPolicy(root, limit is long bytes ? Math.Max(0, bytes) : null);
+        bool moved;
+        bool policyChanged;
         lock (_gate)
         {
-            string directory = WebDavCachePaths.Audio(parent);
-            if (!string.Equals(directory, _directory, StringComparison.OrdinalIgnoreCase))
+            moved = !string.Equals(directory, _directory, StringComparison.OrdinalIgnoreCase);
+            if (moved)
             {
                 _generation++;
                 Interlocked.Increment(ref _contentsRevision);
             }
             _enabled = enabled;
             _directory = directory;
-            _limit = Math.Max(0, limit);
+            policyChanged = _policy != policy;
+            if (policyChanged)
+            {
+                _policy = policy;
+                _deferredEvictions.Clear();
+            }
         }
+        if (policyChanged) DiskUsageChanged?.Invoke();
         Changed?.Invoke();
-        ContentsChanged?.Invoke();
+        // Only actual changes in available files should cause library-wide analysis and availability scans.
+        if (moved) ContentsChanged?.Invoke();
     }
+
+    internal long ReservedBytes
+    {
+        get
+        {
+            lock (_gate)
+            {
+                long bytes = 0;
+                foreach (var reservation in _reserved)
+                    if (IsInCurrentDirectory(reservation.Key)) bytes += reservation.Value;
+                return bytes;
+            }
+        }
+    }
+
     /// <summary>仅租用当前版本的完整文件，不建立目录、预留下载或清理partial。</summary>
     public CacheFile? AcquireCompleteRead(string resource, WebDavEntry entry)
     {
@@ -101,11 +132,12 @@ public sealed class RemoteAudioCache
     }
     public CacheFile? Acquire(string resource, WebDavEntry entry)
     {
-        bool changed = false;
-        try { return AcquireCore(resource, entry, ref changed); }
-        finally { if (changed) ContentsChanged?.Invoke(); }
+        var lease = AcquireCore(resource, entry);
+        if (lease is { IsComplete: false } && _policy?.LimitBytes is not null) DiskUsageChanged?.Invoke();
+        return lease;
     }
-    private CacheFile? AcquireCore(string resource, WebDavEntry entry, ref bool changed)
+
+    private CacheFile? AcquireCore(string resource, WebDavEntry entry)
     {
         lock (_gate)
         {
@@ -131,28 +163,12 @@ public sealed class RemoteAudioCache
                     return lease;
                 }
                 // 无强版本不跨 Range 响应拼接。普通顺序播放仍能使用网络。
-                if (!Enabled || entry.ETag.Length == 0 || entry.ETag.StartsWith("W/", StringComparison.Ordinal) || entry.Length > _limit) return null;
-                long used = 0;
-                var files = new List<FileInfo>();
-                foreach (var path in Directory.EnumerateFiles(_directory, "*.audio"))
-                {
-                    var file = new FileInfo(path);
-                    used += file.Length;
-                    if (!_active.Contains(path)) files.Add(file);
-                }
-                foreach (var reservation in _reserved)
-                    if (IsInCurrentDirectory(reservation.Key)) used += reservation.Value;
-                files.Sort(static (a, b) => a.LastWriteTimeUtc.CompareTo(b.LastWriteTimeUtc));
-                foreach (var file in files)
-                {
-                    if (used + entry.Length <= _limit) break;
-                    long length = file.Length;
-                    file.Delete();
-                    Interlocked.Increment(ref _contentsRevision);
-                    changed = true;
-                    used -= length;
-                }
-                if (used + entry.Length > _limit || new DriveInfo(Path.GetPathRoot(_directory)!).AvailableFreeSpace < entry.Length + 2L * 1024 * 1024 * 1024) return null;
+                if (!Enabled || entry.ETag.Length == 0 || entry.ETag.StartsWith("W/", StringComparison.Ordinal)) return null;
+                // Only reserve simultaneous writes here. Completed audio competes with all other
+                // files in the shared disk cache, and is never evicted on the playback thread.
+                long available = new DriveInfo(Path.GetPathRoot(_directory)!).AvailableFreeSpace - 2L * 1024 * 1024 * 1024;
+                if (_policy?.LimitBytes is long limit) available = Math.Min(available, limit);
+                if (entry.Length > available - ReservedBytes) return null;
                 _active.Add(complete);
                 _reserved[complete] = entry.Length;
                 try { return new(this, complete, entry.Length, false, _generation); }
@@ -166,6 +182,7 @@ public sealed class RemoteAudioCache
     }
     internal void Release(string file)
     {
+        bool retry;
         lock (_gate)
         {
             if (_readers.TryGetValue(file, out int readers) && readers > 1)
@@ -175,11 +192,40 @@ public sealed class RemoteAudioCache
             }
             _readers.Remove(file);
             _active.Remove(file);
-            _reserved.Remove(file);
+            retry = _deferredEvictions.Remove(file);
+            if (_reserved.Remove(file) && IsInCurrentDirectory(file)) retry = true;
             if (_deleteOnRelease.Remove(file))
+            {
                 try { File.Delete(file); } catch (IOException) { } catch (UnauthorizedAccessException) { }
+                retry = true;
+            }
+        }
+        if (retry && _policy?.LimitBytes is not null) DiskUsageChanged?.Invoke();
+    }
+
+    // Check the lease and file identity together with deletion. A later playback may have
+    // touched the file since the background inventory was collected.
+    internal bool TryEvict(DiskPolicy policy, FileInfo file, long length, DateTime written)
+    {
+        lock (_gate)
+        {
+            if (!ReferenceEquals(policy, _policy) || policy.LimitBytes is null || !IsInCurrentDirectory(file.FullName))
+                return false;
+            if (_active.Contains(file.FullName))
+            {
+                _deferredEvictions.Add(file.FullName);
+                return false;
+            }
+            file.Refresh();
+            if (!file.Exists || (file.Attributes & FileAttributes.ReparsePoint) != 0 ||
+                file.Length != length || file.LastWriteTimeUtc != written) return false;
+            file.Delete();
+            Interlocked.Increment(ref _contentsRevision);
+            return true;
         }
     }
+
+    internal void NotifyEvicted() => ContentsChanged?.Invoke();
     private bool IsReadCurrent(string file, int generation)
     {
         lock (_gate) return generation == _generation && !_deleteOnRelease.Contains(file);
@@ -191,7 +237,8 @@ public sealed class RemoteAudioCache
     private bool CanCommit(string file, int generation, long length)
     {
         // 关闭自动下载不丢弃已经完整写入的数据；清理、换目录仍使旧租约失效。
-        lock (_gate) return generation == _generation && length <= _limit && !_deleteOnRelease.Contains(file);
+        lock (_gate) return generation == _generation && (_policy?.LimitBytes is not long limit || length <= limit)
+            && !_deleteOnRelease.Contains(file);
     }
 
     private bool IsInCurrentDirectory(string file)
@@ -204,8 +251,10 @@ public sealed class RemoteAudioCache
             // 关闭文件与提交之间仍可能切换目录/清理，必须在同一锁内复查并发布。
             if (!CanCommit(complete, generation, length)) return false;
             File.Move(partial, complete, true);
+            _reserved.Remove(complete);
             Interlocked.Increment(ref _contentsRevision);
         }
+        if (_policy?.LimitBytes is not null) DiskUsageChanged?.Invoke();
         ContentsChanged?.Invoke();
         return true;
     }
@@ -232,6 +281,7 @@ public sealed class RemoteAudioCache
             foreach (string path in Directory.EnumerateFiles(_directory, "*.audio"))
                 if (!_active.Contains(path)) File.Delete(path);
         }
+        if (_policy?.LimitBytes is not null) DiskUsageChanged?.Invoke();
         Changed?.Invoke();
         ContentsChanged?.Invoke();
     }

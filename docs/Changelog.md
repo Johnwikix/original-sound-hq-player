@@ -1,3 +1,13 @@
+## 2026-12-12 减少浏览曲库时的音源磁盘访问
+
+- `LibraryWatcherService`、`LocalCoverSource`、`CoverRequest` 和 `ToolUtils.Covers` 在文件和目录监视均正常时直接复用缩略图和已缓存的原图。音频、同目录封面或目录变更时按路径失效。
+- `MusicDatabaseService.Scanning` 在手动重扫和启动扫描发现变更时重新校验封面。未监视的目录或监视异常时保留原有的 10 秒元数据校验策略。
+
+## 2026-12-12 统一磁盘缓存上限
+
+- `AboutSettingsControl.xaml`、`WebDavSourcesViewModel` 和各语言资源将 WebDAV 自动缓存与磁盘总上限分开。旧用户的两个开关沿用原开关状态和容量，新用户默认均关闭。
+- `DiskCacheMaintenance`、`CoverDiskMaintenance` 和 `RemoteAudioCache` 取消各项独立额度。开启后封面、缩略图、播放音频和分析缓存共用总上限，关闭后不按容量淘汰。保留使用中的音频、分析数据库和手动清理功能。
+
 ## 2026-12-12 将浏览区切页动画调整为 450 毫秒
 
 - `View/BrowseHost.cs` 将侧栏切页、进入听歌报告和返回统计页的位移与淡入时长统一为 400 毫秒。

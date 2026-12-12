@@ -19,6 +19,7 @@
     <Compile Include="../../Services/InitialFileScan.cs" />
     <Compile Include="../../Services/LibraryPlaybackReconciler.cs" />
     <Compile Include="../../Services/LibraryOperationGate.cs" />
+    <Compile Include="../../Utils/LocalCoverSource.cs;../../Utils/CoverRequest.cs" />
     <Compile Include="../../Services/AutoRescanService.cs;../../Services/LibraryWatcherService.cs" />
     <Compile Include="../../Services/LibraryPath.cs;../../Services/LocalFolderQuery.cs;../../Services/LibraryChanges.cs;../../State/LibraryState.cs" />
     <Compile Include="../../Services/MusicDatabaseService.Scanning.cs" />

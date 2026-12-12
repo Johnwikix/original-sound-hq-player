@@ -2287,13 +2287,13 @@
     <value>Übergeordneter Ordner</value>
   </data>
 <data name="WebDavCacheTitle.Text" xml:space="preserve">
-    <value>WebDAV-Wiedergabecache</value>
+    <value>WebDAV-Audio bei der Wiedergabe automatisch speichern</value>
   </data>
   <data name="WebDavCacheCard.Header" xml:space="preserve">
     <value>Beim Abspielen zwischenspeichern</value>
   </data>
 <data name="WebDavCacheHelp.Text" xml:space="preserve">
-    <value>Speichert abgespielte Originaldateien. Alte Einträge werden bei Erreichen des Limits entfernt. Abschalten beendet das Nachladen; vollständige Dateien bleiben abspielbar.</value>
+    <value>Beim Ausschalten enden automatische Downloads. Vollständig gespeicherte Titel bleiben abspielbar.</value>
   </data>
   <data name="WebDavClearCacheButton.Content" xml:space="preserve">
     <value>Wiedergabecache leeren</value>
@@ -2324,10 +2324,19 @@
     <value>Musik beim Abspielen speichern und Downloads und Speicherplatz verwalten.</value>
   </data>
   <data name="WebDavCacheToggleLabel" xml:space="preserve">
-    <value>Musik beim Abspielen zwischenspeichern</value>
+    <value>WebDAV-Audio bei der Wiedergabe automatisch speichern</value>
   </data>
-  <data name="WebDavCacheLimitLabel" xml:space="preserve">
-    <value>Cache-Größenlimit (GiB)</value>
+  <data name="DiskCacheLimitCard.Header" xml:space="preserve">
+    <value>Gesamtlimit für den Festplattencache</value>
+  </data>
+  <data name="DiskCacheLimitCard.Description" xml:space="preserve">
+    <value>Das Limit gilt für Cover, Audio und Analysedaten zusammen. Ohne Limit werden keine Dateien aufgrund ihrer Größe gelöscht.</value>
+  </data>
+  <data name="DiskCacheLimitToggleLabel" xml:space="preserve">
+    <value>Gesamtgröße des Festplattencaches begrenzen</value>
+  </data>
+  <data name="DiskCacheLimitLabel" xml:space="preserve">
+    <value>Gesamtlimit für den Festplattencache (GiB)</value>
   </data>
   <data name="WebDavCacheCleanupCard.Header" xml:space="preserve">
     <value>Heruntergeladene Audiodateien löschen</value>

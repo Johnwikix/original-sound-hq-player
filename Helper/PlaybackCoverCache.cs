@@ -58,14 +58,15 @@ internal static class PlaybackCoverCache
         return true;
     }
 
-    internal static bool TryEvict(FileInfo file, long length, DateTime written, int generation)
+    internal static bool TryEvict(FileInfo file, long length, DateTime written, int generation, Func<bool> current)
     {
         lock (Publication)
         {
             if (_clearing != 0 || generation != _generation) return false;
             file.Refresh();
             if (!file.Exists) return true;
-            if (file.Length != length || file.LastWriteTimeUtc != written || (file.Attributes & FileAttributes.ReparsePoint) != 0)
+            if (file.Length != length || file.LastWriteTimeUtc != written ||
+                (file.Attributes & FileAttributes.ReparsePoint) != 0 || !current())
                 return false;
             file.Delete();
             return true;

@@ -2287,13 +2287,13 @@
     <value>Üst klasör</value>
   </data>
 <data name="WebDavCacheTitle.Text" xml:space="preserve">
-    <value>WebDAV çalma önbelleği</value>
+    <value>WebDAV sesini çalarken otomatik olarak önbelleğe al</value>
   </data>
   <data name="WebDavCacheCard.Header" xml:space="preserve">
     <value>Çalarken önbelleğe al</value>
   </data>
 <data name="WebDavCacheHelp.Text" xml:space="preserve">
-    <value>Çalınan özgün sesi önbelleğe alır. Sınıra ulaşıldığında eski girdiler çıkarılır. Bunu kapatmak doldurmayı durdurur; tamamen önbelleğe alınmış parçalar çalınmaya devam eder.</value>
+    <value>Kapatıldığında otomatik indirmeler durur. Tamamen indirilmiş parçalar çalınabilir.</value>
   </data>
   <data name="WebDavClearCacheButton.Content" xml:space="preserve">
     <value>Oynatma önbelleğini temizle</value>
@@ -2324,10 +2324,19 @@
     <value>Çalarken müziği kaydedin; indirmeleri ve depolamayı yönetin.</value>
   </data>
   <data name="WebDavCacheToggleLabel" xml:space="preserve">
-    <value>Çalma sırasında müziği önbelleğe al</value>
+    <value>WebDAV sesini çalarken otomatik olarak önbelleğe al</value>
   </data>
-  <data name="WebDavCacheLimitLabel" xml:space="preserve">
-    <value>Önbellek boyutu sınırı (GiB)</value>
+  <data name="DiskCacheLimitCard.Header" xml:space="preserve">
+    <value>Toplam disk önbelleği sınırı</value>
+  </data>
+  <data name="DiskCacheLimitCard.Description" xml:space="preserve">
+    <value>Kapaklar, ses ve analiz verileri bu sınırı paylaşır. Kapatıldığında boyuta göre temizlik yapılmaz.</value>
+  </data>
+  <data name="DiskCacheLimitToggleLabel" xml:space="preserve">
+    <value>Toplam disk önbelleği boyutunu sınırla</value>
+  </data>
+  <data name="DiskCacheLimitLabel" xml:space="preserve">
+    <value>Toplam disk önbelleği sınırı (GiB)</value>
   </data>
   <data name="WebDavCacheCleanupCard.Header" xml:space="preserve">
     <value>İndirilen sesi temizle</value>

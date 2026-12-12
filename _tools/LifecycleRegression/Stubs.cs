@@ -69,6 +69,7 @@ namespace WinUIMusicPlayer.Services
         public Task PlayAtAsync(int index, int direction) => browse.PlayMusic(state.CurrentPlayingList[index]);
         public Task PlayAsync(Music music, long entryId) => browse.PlayMusic(music);
         public Task ResumeCurrentAsync() => state.CurrentPlayingMusic is { } music ? browse.PlayMusic(music) : Task.CompletedTask;
+        internal Task RunTransitionControlAsync(Func<Task> control) => control();
         public void CancelPendingSelection() => state.State.Playback.PendingSelection = null;
     }
     public sealed class RemotePlaybackService
@@ -124,7 +125,9 @@ namespace WinUIMusicPlayer.Utils
 {
     internal static class LocalCoverSource
     {
-        internal static void ClearCache() { }
+        internal static void BeginWatch(string root, bool trustExisting) { }
+        internal static void EndWatch(string root) { }
+        internal static void InvalidateTree(string directory) { }
         internal static void InvalidatePath(string path) { }
         private static readonly HashSet<string> CandidateNames = new(StringComparer.OrdinalIgnoreCase)
         {

@@ -2287,13 +2287,13 @@
     <value>上の階層</value>
   </data>
 <data name="WebDavCacheTitle.Text" xml:space="preserve">
-    <value>WebDAV 再生キャッシュ</value>
+    <value>WebDAV の音声を再生時に自動キャッシュ</value>
   </data>
   <data name="WebDavCacheCard.Header" xml:space="preserve">
     <value>再生中に自動キャッシュ</value>
   </data>
 <data name="WebDavCacheHelp.Text" xml:space="preserve">
-    <value>再生する元音源を保存します。上限に達すると古いキャッシュを削除します。オフにすると補完を停止し、保存済みの曲は再生できます。</value>
+    <value>オフにすると自動ダウンロードが停止します。保存済みの曲は引き続き再生できます。</value>
   </data>
   <data name="WebDavClearCacheButton.Content" xml:space="preserve">
     <value>再生キャッシュを削除</value>
@@ -2324,10 +2324,19 @@
     <value>再生中の音楽を保存し、ダウンロードと容量を管理します。</value>
   </data>
   <data name="WebDavCacheToggleLabel" xml:space="preserve">
-    <value>再生中にキャッシュする</value>
+    <value>WebDAV の音声を再生時に自動キャッシュ</value>
   </data>
-  <data name="WebDavCacheLimitLabel" xml:space="preserve">
-    <value>キャッシュ容量の上限（GiB）</value>
+  <data name="DiskCacheLimitCard.Header" xml:space="preserve">
+    <value>ディスクキャッシュの合計上限</value>
+  </data>
+  <data name="DiskCacheLimitCard.Description" xml:space="preserve">
+    <value>カバー、音声、解析データの合計に適用します。オフにすると容量による削除を行いません。</value>
+  </data>
+  <data name="DiskCacheLimitToggleLabel" xml:space="preserve">
+    <value>ディスクキャッシュの合計容量を制限する</value>
+  </data>
+  <data name="DiskCacheLimitLabel" xml:space="preserve">
+    <value>ディスクキャッシュの合計上限（GiB）</value>
   </data>
   <data name="WebDavCacheCleanupCard.Header" xml:space="preserve">
     <value>ダウンロードした音声を削除</value>

@@ -30,6 +30,7 @@ internal readonly record struct CoverRequest(
             return File.Exists(CoverOverridePath) && ImageHash == System.IO.Path.GetFileNameWithoutExtension(CoverOverridePath);
         if (IsRemote) return true;
         if (Path.Length == 0) return false;
+        if (LocalCoverSource.IsWatchedCacheCurrent(Path, CoverSourceStamp, CoverAudioWriteTicks, cache)) return true;
         var audio = LocalCoverSource.GetAudioState(Path);
         var folder = LocalCoverSource.GetDirectoryState(System.IO.Path.GetDirectoryName(Path) ?? "", false, token);
         return LocalCoverSource.IsCacheCurrent(audio, folder, CoverSourceStamp, CoverAudioWriteTicks, cache);

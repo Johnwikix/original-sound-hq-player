@@ -40,14 +40,165 @@ internal static class LocalCoverSource
     private static int IndexFor(string key, int length) =>
         (int)((uint)StringComparer.OrdinalIgnoreCase.GetHashCode(key) % length);
 
+    // Only a live pair of recursive file and directory watchers can vouch for a library root.
+    // At startup the existing cache is trusted. Store exceptions for changed paths and gaps in coverage.
+    // All access is serialized with snapshot publication. No file system calls under this lock.
+    private sealed class WatchedRoot(string root, bool trustExisting)
+    {
+        private readonly Dictionary<string, (long Epoch, long Ticks)> _audio = new(StringComparer.OrdinalIgnoreCase);
+        private readonly Dictionary<string, (long Epoch, string? Stamp)> _folders = new(StringComparer.OrdinalIgnoreCase);
+        private readonly Dictionary<string, long> _trees = new(StringComparer.OrdinalIgnoreCase);
+        private long _epoch = trustExisting ? 0 : 1;
+
+        // A directory move invalidates all its descendants without walking every known track
+        // in a watcher callback. The newest ancestor change wins, including a move back.
+        private long TreeEpoch(ReadOnlySpan<char> directory)
+        {
+            long epoch = trustExisting ? 0 : 1;
+            if (_trees.Count == 0) return epoch;
+            var trees = _trees.GetAlternateLookup<ReadOnlySpan<char>>();
+            for (var current = directory; current.Length > root.Length; current = Path.GetDirectoryName(current))
+                if (trees.TryGetValue(current, out long changed)) epoch = Math.Max(epoch, changed);
+            return epoch;
+        }
+
+        internal void InvalidateTree(string directory)
+        {
+            if (root.Equals(directory, StringComparison.OrdinalIgnoreCase))
+            {
+                trustExisting = false;
+                _trees.Clear();
+                _audio.Clear();
+                _folders.Clear();
+                _epoch = 1;
+            }
+            else _trees[directory] = ++_epoch;
+        }
+
+        internal void InvalidateAudio(string path)
+        {
+            if (TreeEpoch(Path.GetDirectoryName(path.AsSpan())) == 0) _audio[path] = default;
+            else _audio.Remove(path);
+        }
+
+        internal void InvalidateFolder(string directory)
+        {
+            if (TreeEpoch(directory) == 0) _folders[directory] = default;
+            else _folders.Remove(directory);
+        }
+
+        internal void ConfirmAudio(string path, long ticks)
+        {
+            long epoch = TreeEpoch(Path.GetDirectoryName(path.AsSpan()));
+            if (epoch != 0 || _audio.ContainsKey(path)) _audio[path] = (epoch, ticks);
+        }
+
+        internal void ConfirmFolder(string directory, string stamp)
+        {
+            long epoch = TreeEpoch(directory);
+            if (epoch != 0 || _folders.ContainsKey(directory)) _folders[directory] = (epoch, stamp);
+        }
+
+        internal bool CanReuse(string path, ReadOnlySpan<char> directory, string stamp, long ticks, out long written)
+        {
+            written = 0;
+            long epoch = TreeEpoch(directory);
+            if (_folders.GetAlternateLookup<ReadOnlySpan<char>>().TryGetValue(directory, out var folder))
+            {
+                if (folder.Epoch < epoch || folder.Stamp != stamp) return false;
+            }
+            else if (epoch != 0) return false;
+
+            if (!_audio.TryGetValue(path, out var audio)) return epoch == 0;
+            if (audio.Epoch < epoch || audio.Ticks == 0) return false;
+            written = audio.Ticks;
+            return ticks == written;
+        }
+    }
+
+    private static readonly Dictionary<string, WatchedRoot> Watches = new(StringComparer.OrdinalIgnoreCase);
+
+    private static bool IsWithin(string path, string root) =>
+        path.StartsWith(root, StringComparison.OrdinalIgnoreCase) && (path.Length == root.Length ||
+            Path.EndsInDirectorySeparator(root) || path[root.Length] == Path.DirectorySeparatorChar);
+
+    private static WatchedRoot? FindWatch(ReadOnlySpan<char> directory)
+    {
+        if (Watches.Count == 0 || !Path.IsPathFullyQualified(directory) ||
+            directory.Contains(Path.AltDirectorySeparatorChar) || directory.Contains(@"\..\", StringComparison.Ordinal) ||
+            directory.EndsWith(@"\..", StringComparison.Ordinal)) return null;
+        var roots = Watches.GetAlternateLookup<ReadOnlySpan<char>>();
+        for (var current = directory; !current.IsEmpty; current = Path.GetDirectoryName(current))
+            if (roots.TryGetValue(current, out var watch)) return watch;
+        return null;
+    }
+
+    internal static void BeginWatch(string root, bool trustExisting)
+    {
+        root = Path.TrimEndingDirectorySeparator(root);
+        lock (MetadataPublication)
+        {
+            if (Watches.TryAdd(root, new(root, trustExisting))) ResetSnapshots();
+        }
+    }
+
+    internal static void EndWatch(string root)
+    {
+        root = Path.TrimEndingDirectorySeparator(root);
+        lock (MetadataPublication)
+        {
+            if (!Watches.Remove(root)) return;
+            // Removing a nested watch must not expose unchecked entries in a parent watch.
+            FindWatch(root)?.InvalidateTree(root);
+            ResetSnapshots();
+        }
+    }
+
+    internal static void InvalidateTree(string directory)
+    {
+        directory = Path.TrimEndingDirectorySeparator(directory);
+        lock (MetadataPublication)
+        {
+            foreach (var (root, watch) in Watches)
+            {
+                if (IsWithin(directory, root)) watch.InvalidateTree(directory);
+                else if (IsWithin(root, directory)) watch.InvalidateTree(root);
+            }
+            ResetSnapshots();
+        }
+    }
+
+    internal static bool IsWatchedCacheCurrent(string path, string sourceStamp, long expectedAudioTicks, string? cache = null)
+    {
+        ReadOnlySpan<char> directory = Path.GetDirectoryName(path.AsSpan());
+        long epoch;
+        long written;
+        lock (MetadataPublication)
+        {
+            var watch = FindWatch(directory);
+            if (watch is null) return false;
+            if (watch.CanReuse(path, directory, sourceStamp, expectedAudioTicks, out written)) return true;
+            epoch = _cacheEpoch;
+        }
+        // Legacy rows have no audio stamp. Compare only against the cache volume, outside the lock.
+        return expectedAudioTicks == 0 && written != 0 && cache is not null && File.GetLastWriteTimeUtc(cache).Ticks > written &&
+            epoch == Volatile.Read(ref _cacheEpoch);
+    }
+
+    private static void ResetSnapshots()
+    {
+        Array.Clear(AudioSnapshots);
+        Array.Clear(DirectorySnapshots);
+        foreach (var slot in Slots) Volatile.Write(ref slot.Picture, null);
+        Interlocked.Increment(ref _cacheEpoch);
+    }
+
     internal static void ClearCache()
     {
         lock (MetadataPublication)
         {
-            Array.Clear(AudioSnapshots);
-            Array.Clear(DirectorySnapshots);
-            foreach (var slot in Slots) Volatile.Write(ref slot.Picture, null);
-            Interlocked.Increment(ref _cacheEpoch);
+            foreach (var (root, watch) in Watches) watch.InvalidateTree(root);
+            ResetSnapshots();
         }
     }
 
@@ -58,12 +209,14 @@ internal static class LocalCoverSource
             if (IsCandidate(path))
             {
                 string directory = Path.GetDirectoryName(path) ?? "";
+                FindWatch(directory)?.InvalidateFolder(directory);
                 ref var location = ref DirectorySnapshots[IndexFor(directory, DirectorySnapshots.Length)];
                 if (string.Equals(location?.Directory, directory, StringComparison.OrdinalIgnoreCase))
                     Volatile.Write(ref location, null);
             }
             else
             {
+                FindWatch(Path.GetDirectoryName(path.AsSpan()))?.InvalidateAudio(path);
                 ref var audioLocation = ref AudioSnapshots[IndexFor(path, AudioSnapshots.Length)];
                 if (string.Equals(audioLocation?.Path, path, StringComparison.OrdinalIgnoreCase))
                     Volatile.Write(ref audioLocation, null);
@@ -142,7 +295,10 @@ internal static class LocalCoverSource
                 verifyContent && latest is not null &&
                 string.Equals(latest.Directory, directory, StringComparison.OrdinalIgnoreCase) &&
                 latest.Metadata == metadata && latest.State.Revision == previous?.State.Revision))
+            {
                 Volatile.Write(ref location, inspected);
+                if (state.Exists) FindWatch(directory)?.ConfirmFolder(directory, state.Revision);
+            }
         }
         return state;
     }
@@ -171,7 +327,10 @@ internal static class LocalCoverSource
         lock (MetadataPublication)
         {
             if (epoch == _cacheEpoch && ReferenceEquals(location, snapshot))
+            {
                 Volatile.Write(ref location, new AudioSnapshot(path, state, Environment.TickCount64));
+                if (state.Exists) FindWatch(Path.GetDirectoryName(path.AsSpan()))?.ConfirmAudio(path, state.WrittenUtc.Ticks);
+            }
         }
         return state;
     }
@@ -179,6 +338,7 @@ internal static class LocalCoverSource
     internal static bool IsKnownCacheCurrent(string path, string sourceStamp, long expectedAudioTicks)
     {
         long epoch = Volatile.Read(ref _cacheEpoch);
+        if (IsWatchedCacheCurrent(path, sourceStamp, expectedAudioTicks)) return true;
         var audio = Volatile.Read(ref AudioSnapshots[IndexFor(path, AudioSnapshots.Length)]);
         if (audio is null || !string.Equals(audio.Path, path, StringComparison.OrdinalIgnoreCase) || !IsRecent(audio.Checked))
             return false;

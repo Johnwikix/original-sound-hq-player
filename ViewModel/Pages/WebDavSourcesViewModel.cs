@@ -36,7 +36,17 @@ public partial class WebDavSourcesViewModel : ObservableObject
     public bool IsSavingSource => _sourceSaves.Count != 0;
     public string SourceSaveError { get; private set => SetProperty(ref field, value); } = "";
     public bool CacheEnabled { get; set { if (SetProperty(ref field, value) && !_loading) SaveCache(); } }
-    public double CacheLimitGiB { get; set { if (SetProperty(ref field, value) && !_loading) SaveCache(); } } = 10;
+    public bool DiskLimitEnabled { get; set { if (SetProperty(ref field, value) && !_loading) SaveCache(); } }
+    public double CacheLimitGiB
+    {
+        get;
+        set
+        {
+            double normalized = double.IsFinite(value) ? Math.Clamp(Math.Truncate(value), 1, 1024) : field;
+            if (SetProperty(ref field, normalized) && !_loading) SaveCache();
+            if (normalized != value) OnPropertyChanged();
+        }
+    } = 10;
     public string CacheSize { get; private set => SetProperty(ref field, value); } = "";
     public MusicSourceChoice? SelectedSource
     {
@@ -96,6 +106,7 @@ public partial class WebDavSourcesViewModel : ObservableObject
                 if (_stopped) return;
                 _loading = true;
                 CacheEnabled = settings.Enabled;
+                DiskLimitEnabled = settings.DiskLimitEnabled;
                 CacheLimitGiB = settings.LimitGiB;
                 _loading = false;
                 _loaded = true;
@@ -233,14 +244,18 @@ public partial class WebDavSourcesViewModel : ObservableObject
     private void SaveCache()
     {
         if (_stopped || !_loaded) return;
-        var snapshot = new WebDavCacheSettings { Enabled = CacheEnabled,
-            LimitGiB = double.IsFinite(CacheLimitGiB) ? Math.Clamp((int)CacheLimitGiB, 1, 1024) : 10 };
+        var snapshot = new WebDavCacheSettings
+        {
+            Enabled = CacheEnabled,
+            DiskLimitEnabled = DiskLimitEnabled,
+            LimitGiB = (int)CacheLimitGiB
+        };
         _save = SaveAfterAsync(_save, snapshot);
     }
     private async Task SaveAfterAsync(Task previous, WebDavCacheSettings settings)
     {
         await previous;
-        try { await _library.ApplyCacheSettingsAsync(settings); await RefreshCacheSizeAsync(); }
+        try { await _library.ApplyCacheSettingsAsync(settings); }
         catch { Status = ToolUtils.GetString("WebDavCacheUnavailable"); }
     }
     [RelayCommand]

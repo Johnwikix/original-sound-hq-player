@@ -68,6 +68,12 @@ public sealed partial class TestApp : Application
             _window.Activate();
             await UntilAsync(() => host.XamlRoot is not null, "window root");
 
+            if (Environment.GetCommandLineArgs().Contains("--disk-cache"))
+            {
+                await CheckLibraryAndSourcesAsync(host);
+                File.WriteAllText(ResultPath, "PASS: SQLite legacy cache settings, independent switches, ordered saves, reload and source selection.");
+                return;
+            }
             if (Environment.GetCommandLineArgs().Contains("--slow-save"))
             {
                 await CheckSlowSaveAsync(host.XamlRoot);

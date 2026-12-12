@@ -2,6 +2,7 @@ using Microsoft.Extensions.Logging.Abstractions;
 using WinUIMusicPlayer.Model;
 using WinUIMusicPlayer.Services;
 using WinUIMusicPlayer.ViewModel;
+using WinUIMusicPlayer.Utils;
 
 internal static class WatcherRegression
 {
@@ -10,8 +11,99 @@ internal static class WatcherRegression
     [System.Runtime.InteropServices.DllImport("kernel32.dll", CharSet = System.Runtime.InteropServices.CharSet.Unicode, SetLastError = true)]
     private static extern bool MoveFileEx(string path, string destination, uint flags);
 
+    private static async Task CheckCoverWatchAsync(string fixture)
+    {
+        string root = Directory.CreateDirectory(Path.Combine(fixture, "cover-watch")).FullName;
+        string album = Directory.CreateDirectory(Path.Combine(root, "album")).FullName;
+        string path = Path.Combine(album, "track.mp3");
+        string sidecar = Path.Combine(album, "front.jpg");
+        File.WriteAllText(path, "track");
+        var database = new MusicDatabaseService(Path.Combine(fixture, "cover-watch.db"));
+        await database.InitializeAsync();
+        await database.Connection.InsertAsync(new Folder { Name = "root", Path = root, Type = Folder.TypeLocal });
+        var state = new AppViewModel { IsFolderWatchEnabled = true };
+        var watcher = new LibraryWatcherService(database, state, NullLogger<LibraryWatcherService>.Instance);
+        var music = new Music { Path = path, ImageHash = "1234567890ABCDEF", CoverAudioWriteTicks = File.GetLastWriteTimeUtc(path).Ticks };
+        await database.RescanFolderByPath(album, isUpdate: false);
+        File.SetLastWriteTimeUtc(path, DateTime.UtcNow.AddMinutes(-3));
+        bool Trusted() => LocalCoverSource.IsWatchedCacheCurrent(path, music.CoverSourceStamp, music.CoverAudioWriteTicks);
+        bool Validate() => CoverRequest.Capture(music).IsLocalCacheCurrent("", default);
+        try
+        {
+            await watcher.StartAsync();
+            Check(Trusted() && !LocalCoverSource.IsWatchedCacheCurrent(Path.Combine(root + "-other", "track.mp3"), "", 0),
+                "watch coverage must stop at directory boundaries");
+            await database.ScanChangedFolderAsync(root);
+            Check(!Trusted() && !Validate(), "startup scan missed an audio edit made before monitoring began");
+            music.CoverAudioWriteTicks = File.GetLastWriteTimeUtc(path).Ticks;
+            Check(Validate() && Trusted(), "startup scan did not allow reuse of the new audio version");
+            using (await LibraryOperationGate.EnterAsync())
+            {
+                File.SetLastWriteTimeUtc(path, DateTime.UtcNow.AddHours(1));
+                await WaitUntilAsync(() => !Trusted());
+                Check(!Validate(), "file event did not reject the previous audio stamp before the scan");
+                music.CoverAudioWriteTicks = File.GetLastWriteTimeUtc(path).Ticks;
+                Check(Validate() && Trusted(), "confirmed audio stamp did not restore trust");
+
+                string incoming = Path.Combine(fixture, "incoming.jpg");
+                File.WriteAllText(incoming, "album art");
+                File.Move(incoming, sidecar);
+                await WaitUntilAsync(() => !Trusted());
+                Check(!Validate(), "directory art did not invalidate the old revision");
+                music.CoverSourceStamp = LocalCoverSource.GetRevision(album, true, default);
+                Check(Validate() && Trusted(), "confirmed directory art did not restore trust");
+                File.Move(sidecar, Path.Combine(album, "retired.jpg"));
+                await WaitUntilAsync(() => !Trusted());
+                Check(!Validate(), "renaming a cover away did not invalidate its old name");
+                music.CoverSourceStamp = "";
+                Check(Validate() && Trusted(), "the empty directory revision was not reusable");
+            }
+
+            await database.RescanFolderByPath(album, isUpdate: false);
+            Check(!Trusted() && Validate() && Trusted(), "manual rescan failed to revalidate warm metadata");
+            string moved = Path.Combine(root, "moved");
+            Directory.Move(album, moved);
+            await WaitUntilAsync(() => !Trusted());
+            var movedRequest = CoverRequest.Capture(music) with { Path = Path.Combine(moved, "track.mp3") };
+            Check(!movedRequest.IsKnownLocalCacheCurrent() && movedRequest.IsLocalCacheCurrent("", default) &&
+                movedRequest.IsKnownLocalCacheCurrent(), "directory rename failed to revalidate the destination");
+            Directory.Move(moved, album);
+            await WaitUntilAsync(() => !movedRequest.IsKnownLocalCacheCurrent());
+            Check(Validate() && Trusted(), "restored directory did not recover after validation");
+
+            const System.Reflection.BindingFlags flags = System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance;
+            var watchers = (ICollection<FileSystemWatcher>)typeof(LibraryWatcherService).GetField("_watchers", flags)!.GetValue(watcher)!;
+            typeof(LibraryWatcherService).GetMethod("WatcherError", flags)!.Invoke(watcher,
+                [watchers.First(), new ErrorEventArgs(new InternalBufferOverflowException())]);
+            Check(!Trusted() && Validate() && !Trusted(), "lost events still allowed watch-based hits");
+            state.IsFolderWatchEnabled = false;
+            await WaitUntilAsync(() => watchers.Count == 0);
+            File.SetLastWriteTimeUtc(path, DateTime.UtcNow.AddHours(2));
+            state.IsFolderWatchEnabled = true;
+            await WaitUntilAsync(() => watchers.Count == 2);
+            Check(!Trusted() && !Validate(), "a watch gap hid an offline edit");
+            music.CoverAudioWriteTicks = File.GetLastWriteTimeUtc(path).Ticks;
+            await WaitUntilAsync(() => Validate() && Trusted());
+        }
+        finally { await watcher.StopAsync(); }
+        Check(!Trusted(), "stopped service continued to authorize cache hits");
+        Console.WriteLine("PASS: native cover invalidation, startup and manual rescan, watcher error, gap and shutdown.");
+
+        static async Task WaitUntilAsync(Func<bool> predicate)
+        {
+            using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+            while (!predicate()) await Task.Delay(20, timeout.Token);
+        }
+
+        static void Check(bool condition, string message)
+        {
+            if (!condition) throw new InvalidOperationException(message);
+        }
+    }
+
     internal static async Task RunAsync(string fixture)
     {
+        await CheckCoverWatchAsync(fixture);
         string root = Directory.CreateDirectory(Path.Combine(fixture, "watched")).FullName;
         var database = new MusicDatabaseService(Path.Combine(fixture, "watcher.db"));
         await database.InitializeAsync();

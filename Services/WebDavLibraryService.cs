@@ -64,7 +64,7 @@ public sealed partial class WebDavLibraryService(MusicDatabaseService database, 
     }
 
     private void ConfigureCache() => cache.Configure(_cacheSettings.Enabled, AppSettings.MusicCoverCache,
-        _cacheSettings.LimitGiB * 1024L * 1024 * 1024);
+        _cacheSettings.DiskLimitEnabled ? _cacheSettings.LimitGiB * 1024L * 1024 * 1024 : null);
 
     private void OnLibraryPropertyChanged(object? sender, PropertyChangedEventArgs e)
     {

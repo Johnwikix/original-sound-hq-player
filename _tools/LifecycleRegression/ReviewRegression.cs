@@ -64,6 +64,7 @@ internal static class ReviewRegression
         lifecycle.TransitionTo(AppPhase.Ready);
         var state = new AppViewModel { CurrentPlayingMusic = new(1), IsPlaybackEngineReady = true };
         using var services = new ServiceCollection().AddSingleton(state).AddSingleton<BassPlayerCommandService>()
+            .AddSingleton<MusicBrowseViewModel>().AddSingleton<PlaybackCoordinator>()
             .AddSingleton<RemotePlaybackService>().BuildServiceProvider();
         var player = services.GetRequiredService<BassPlayerCommandService>();
         using var commands = new PlaybackCommands(lifecycle, state, services);

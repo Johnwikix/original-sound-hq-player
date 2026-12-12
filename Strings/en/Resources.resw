@@ -2287,13 +2287,13 @@
     <value>Parent folder</value>
   </data>
 <data name="WebDavCacheTitle.Text" xml:space="preserve">
-    <value>WebDAV playback cache</value>
+    <value>Automatically cache WebDAV audio during playback</value>
   </data>
   <data name="WebDavCacheCard.Header" xml:space="preserve">
     <value>Cache while playing</value>
   </data>
 <data name="WebDavCacheHelp.Text" xml:space="preserve">
-    <value>Caches original audio being played. Old entries are evicted at the limit. Turning this off stops filling; complete cached tracks remain playable.</value>
+    <value>Turning this off stops automatic downloads. Fully cached tracks remain playable.</value>
   </data>
   <data name="WebDavClearCacheButton.Content" xml:space="preserve">
     <value>Clear playback cache</value>
@@ -2324,10 +2324,19 @@
     <value>Save music as you play and manage downloads and storage.</value>
   </data>
   <data name="WebDavCacheToggleLabel" xml:space="preserve">
-    <value>Cache music during playback</value>
+    <value>Automatically cache WebDAV audio during playback</value>
   </data>
-  <data name="WebDavCacheLimitLabel" xml:space="preserve">
-    <value>Cache size limit (GiB)</value>
+  <data name="DiskCacheLimitCard.Header" xml:space="preserve">
+    <value>Total disk cache limit</value>
+  </data>
+  <data name="DiskCacheLimitCard.Description" xml:space="preserve">
+    <value>Covers, audio and analysis share this limit. Turn it off to keep cached files regardless of size.</value>
+  </data>
+  <data name="DiskCacheLimitToggleLabel" xml:space="preserve">
+    <value>Limit total disk cache size</value>
+  </data>
+  <data name="DiskCacheLimitLabel" xml:space="preserve">
+    <value>Total disk cache limit (GiB)</value>
   </data>
   <data name="WebDavCacheCleanupCard.Header" xml:space="preserve">
     <value>Clear downloaded audio</value>

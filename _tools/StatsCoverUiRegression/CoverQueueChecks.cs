@@ -60,6 +60,7 @@ public sealed partial class App
             await CheckQueueDimensionsAsync();
             await CheckQueueFullAsync(png);
             await CheckQueueCacheDuringStalledReadsAsync(png);
+            await CheckWatchedThumbnailsAsync(png);
             await CheckQueueForegroundAsync(png);
             await CheckLegacyThumbnailAsync();
             await CheckArbitraryLegacyThumbnailAsync();
@@ -78,6 +79,37 @@ public sealed partial class App
             ToolUtils.TestRead = null;
             AppSettings.MusicCoverCache = oldRoot;
         }
+    }
+
+    private async Task CheckWatchedThumbnailsAsync(byte[] png)
+    {
+        string root = Directory.CreateDirectory(Path.Combine(AppSettings.MusicCoverCache, "album")).FullName;
+        var music = new Music { Id = 9150, Path = Path.Combine(root, "track.mp3"), ImageHash = "watch-fixture" };
+        File.WriteAllText(music.Path, "track");
+        File.SetLastWriteTimeUtc(music.Path, DateTime.UtcNow.AddMinutes(1));
+        int reads = 0;
+        ToolUtils.TestRead = (request, _) =>
+        {
+            Interlocked.Increment(ref reads);
+            return Task.FromResult<CoverData?>(new CoverData(png, request));
+        };
+        LocalCoverSource.BeginWatch(root, trustExisting: true);
+        try
+        {
+            Check(await CoverLoadQueue.EnqueueAsync(music, default) is WriteableBitmap && reads == 1,
+                "initial local read produced a thumbnail");
+            // This legacy row has no audio stamp. A source probe would reject the older BMP.
+            CoverLoadQueue.ClearMemoryCache();
+            Check(await CoverLoadQueue.EnqueueAsync(music, default) is WriteableBitmap && reads == 1,
+                "a watched disk thumbnail skipped the audio timestamp probe");
+            File.Delete(CoverLoadQueue.GetThumbCachePath(music.ImageHash, 150));
+            Check(await CoverLoadQueue.EnqueueAsync(music, default) is WriteableBitmap && reads == 1,
+                "a watched memory hit required neither the thumbnail file nor the source");
+            LocalCoverSource.InvalidatePath(music.Path);
+            Check(await CoverLoadQueue.EnqueueAsync(music, default) is WriteableBitmap && reads == 2,
+                "an audio notification stopped reuse of stale pixels");
+        }
+        finally { LocalCoverSource.EndWatch(root); }
     }
 
     private async Task CheckQueueDimensionsAsync()

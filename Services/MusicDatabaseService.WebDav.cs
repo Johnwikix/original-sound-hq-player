@@ -101,12 +101,21 @@ public partial class MusicDatabaseService
     public async Task<WebDavCacheSettings> GetWebDavCacheSettingsAsync()
     {
         await WhenInitialized;
-        return await _dbConnection.FindAsync<WebDavCacheSettings>(1) ?? new();
+        var rows = await _dbConnection.QueryAsync<WebDavCacheSettings>("SELECT * FROM WebDavCacheSettings WHERE Id IN (1,2)");
+        var playback = rows.Find(static row => row.Id == 1) ?? new WebDavCacheSettings();
+        // Until the first edit, both switches inherit the old playback preference.
+        var disk = rows.Find(static row => row.Id == 2) ?? playback;
+        playback.DiskLimitEnabled = disk.Enabled;
+        playback.LimitGiB = Math.Clamp(disk.LimitGiB, 1, 1024);
+        return playback;
     }
     public Task UpdateWebDavScanTimeAsync(int sourceId, DateTime scanned) =>
         _dbConnection.ExecuteAsync("UPDATE WebDavSource SET LastScanUtc=? WHERE Id=?", scanned, sourceId);
 
-    public Task SaveWebDavCacheSettingsAsync(WebDavCacheSettings settings) => _dbConnection.InsertOrReplaceAsync(settings);
+    // One atomic statement keeps both switches consistent and preserves the previous client's capacity field.
+    public Task SaveWebDavCacheSettingsAsync(WebDavCacheSettings settings) => _dbConnection.ExecuteAsync(
+        "INSERT OR REPLACE INTO WebDavCacheSettings (Id, Enabled, LimitGiB) VALUES (1, ?, ?), (2, ?, ?)",
+        settings.Enabled, settings.LimitGiB, settings.DiskLimitEnabled, settings.LimitGiB);
 
     private sealed class SourceTrackCount
     {
