@@ -16,6 +16,9 @@
     mc:Ignorable="d">
 
     <Page.Resources>
+        <TransitionCollection x:Key="StatsContentEntrance">
+            <PopupThemeTransition />
+        </TransitionCollection>
         <Style x:Key="StatsCardStyle" TargetType="Border">
             <Setter Property="Background" Value="{ThemeResource CardBackgroundFillColorDefaultBrush}" />
             <Setter Property="BorderBrush" Value="{ThemeResource CardStrokeColorDefaultBrush}" />
@@ -54,7 +57,8 @@
                     Margin="16,0,16,0"
                     AutomationProperties.AutomationId="ListeningReportEntry"
                     Header="{x:Bind tool:ToolUtils.GetString('ListeningReportTitle')}"
-                    Invoked="OpenListeningReport">
+                    Invoked="OpenListeningReport"
+                    Transitions="{StaticResource StatsContentEntrance}">
                     <viewControls:NavigationSettingsCard.HeaderIcon>
                         <FontIcon Glyph="&#xE9F9;" />
                     </viewControls:NavigationSettingsCard.HeaderIcon>
@@ -64,7 +68,8 @@
                 <controls:SettingsExpander
                     Grid.Row="2"
                     Margin="16,0,16,0"
-                    IsExpanded="{x:Bind ViewModel.IsCustomRangeSelected, Mode=OneWay}">
+                    IsExpanded="{x:Bind ViewModel.IsCustomRangeSelected, Mode=OneWay}"
+                    Transitions="{StaticResource StatsContentEntrance}">
                     <controls:SettingsExpander.HeaderIcon>
                         <FontIcon FontFamily="{ThemeResource SymbolThemeFontFamily}" Glyph="&#xE9D9;" />
                     </controls:SettingsExpander.HeaderIcon>
@@ -113,7 +118,8 @@
                 <ScrollViewer
                     x:Name="StatsScroll"
                     Grid.Row="3"
-                    Padding="16,0,16,0">
+                    Padding="16,0,16,0"
+                    Transitions="{StaticResource StatsContentEntrance}">
                     <Grid RowDefinitions="Auto,Auto,Auto,Auto,Auto">
 
                         <!--  顶部汇总卡片  -->
