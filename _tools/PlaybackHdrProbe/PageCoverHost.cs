@@ -111,16 +111,16 @@ namespace WinUIMusicPlayer.ViewModel.Pages
 
 namespace WinUIMusicPlayer.View
 {
-    public sealed partial class PlayingDetailPage : Page, IDisposable
+    public sealed partial class PlayingDetailControl : UserControl, IDisposable
     {
-        private readonly ILogger<PlayingDetailPage> _logger = App.GetLogger<PlayingDetailPage>();
+        private readonly ILogger<PlayingDetailControl> _logger = App.GetLogger<PlayingDetailControl>();
         private bool _isLoaded;
         private bool _disposed;
         private readonly PointerEventHandler _parallaxPointerMoved;
         private readonly PointerEventHandler _parallaxPointerExited;
         private static bool IsCoverMotionEnabled => true;
 
-        internal PlayingDetailPage(AppViewModel appViewModel)
+        internal PlayingDetailControl(AppViewModel appViewModel)
         {
             ViewModel = new PlayingDetailViewModel(appViewModel);
             _parallaxPointerMoved = PlaybackParallaxPointerMoved;

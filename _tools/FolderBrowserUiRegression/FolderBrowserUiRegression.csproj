@@ -9,6 +9,7 @@
     <DefineConstants>$(DefineConstants);DISABLE_XAML_GENERATED_MAIN</DefineConstants>
   </PropertyGroup>
   <ItemGroup>
+    <Compile Include="../../View/BrowseHost.cs" />
     <Compile Include="../../Helper/Animations/*.cs" />
     <Compile Include="../../View/Controls/FolderTreeMotion.cs" />
     <Compile Include="../../View/Controls/FolderTreeAnimations.cs" />

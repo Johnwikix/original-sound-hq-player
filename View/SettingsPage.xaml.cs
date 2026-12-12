@@ -4,7 +4,6 @@ using Microsoft.UI.Dispatching;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Media;
-using Microsoft.UI.Xaml.Navigation;
 using System;
 using System.Collections.Generic;
 using System.Runtime.CompilerServices;
@@ -14,7 +13,7 @@ using WinUIMusicPlayer.ViewModel;
 namespace WinUIMusicPlayer.View
 {
     /// <summary>设置页按需创建分区，返回时恢复上次选中的分区。</summary>
-    public sealed partial class SettingsPage : Page
+    public sealed partial class SettingsPage : Page, IBrowsePage
     {
         private readonly ConditionalWeakTable<FrameworkElement, SectionViewState> _sections = new();
         private int _visit;
@@ -32,29 +31,29 @@ namespace WinUIMusicPlayer.View
             ViewModel = App.Services.GetRequiredService<SettingsViewModel>();
             SectionSelector.SelectedItem = GetRememberedSection();
             DataContext = this;
-            NavigationCacheMode = NavigationCacheMode.Enabled;
         }
 
-        protected override void OnNavigatedTo(NavigationEventArgs e)
+        bool IBrowsePage.ReuseOnReturn => true;
+
+        void IBrowsePage.Enter(BrowseHost host, bool returning)
         {
-            base.OnNavigatedTo(e);
             _visit++;
             _activeVisit = true;
             _restoreSectionOnLoad = true;
             _ = ViewModel.AppViewModel.RefreshOutputDevicesAsync();
         }
 
-        protected override void OnNavigatingFrom(NavigatingCancelEventArgs e)
+        void IBrowsePage.Leave()
         {
-            base.OnNavigatingFrom(e);
             if (SectionSelector.SelectedItem?.Tag is string tag)
                 ViewModel.LastSectionTag = tag;
+            _activeVisit = false;
         }
 
-        protected override void OnNavigatedFrom(NavigationEventArgs e)
+        void IBrowsePage.Release()
         {
-            _activeVisit = false;
-            base.OnNavigatedFrom(e);
+            SectionSelector.SelectionChanged -= OnSectionSelectionChanged;
+            Bindings.StopTracking();
         }
 
         private SelectorBarItem GetRememberedSection()
@@ -74,7 +73,7 @@ namespace WinUIMusicPlayer.View
             int visit = _visit;
             var remembered = GetRememberedSection();
             var beforeRestore = SectionSelector.SelectedItem;
-            // The SelectorBar template can still reset highlights during Loaded, including after Frame cache eviction.
+            // The SelectorBar template can still reset highlights during Loaded, including after view reconstruction.
             DispatcherQueue.TryEnqueue(DispatcherQueuePriority.Low, () =>
             {
                 if (!_activeVisit || visit != _visit || !SectionSelector.IsLoaded) return;

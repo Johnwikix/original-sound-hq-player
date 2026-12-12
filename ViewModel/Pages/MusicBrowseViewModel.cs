@@ -29,6 +29,11 @@ namespace WinUIMusicPlayer.ViewModel
     {
         public WebDavSourcesViewModel RemoteSources => App.Services.GetRequiredService<WebDavSourcesViewModel>();
 
+        // Only values survive a cold return. Never keep a container, image, track or page here.
+        internal readonly record struct ScrollAnchor(double Offset, int ItemIndex, double Top);
+        internal readonly record struct TabPosition(ScrollAnchor List, bool ZoomedOut, ScrollAnchor Index, int? DetailId, ScrollAnchor Detail);
+        internal Dictionary<string, TabPosition> TabPositions { get; } = new(4);
+
         public string SelectedPageTag
         {
             get => field;

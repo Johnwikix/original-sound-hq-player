@@ -15,6 +15,7 @@
     <StatsViewModelSource Condition="'$(StatsViewModelSource)' == ''">../../ViewModel/StatsViewModel.cs</StatsViewModelSource>
   </PropertyGroup>
   <ItemGroup>
+    <Compile Include="../../View/BrowseHost.cs" />
     <PackageReference Include="Microsoft.WindowsAppSDK" Version="2.7.0" />
     <PackageReference Include="Microsoft.Windows.CsWinRT" Version="2.3.2-prerelease.261026.1-nogcpressure" />
     <PackageReference Include="Microsoft.Xaml.Behaviors.WinUI.Managed" Version="3.0.1" />

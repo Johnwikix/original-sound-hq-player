@@ -11,7 +11,7 @@ internal sealed partial class TestWindow
         await Task.Delay(500);
         var browser = _shell.CurrentLibraryPage!;
         int outerNavigations = 0;
-        void Navigated(object sender, Microsoft.UI.Xaml.Navigation.NavigationEventArgs args) => outerNavigations++;
+        void Navigated() => outerNavigations++;
         _shell.ShellFrame.Navigated += Navigated;
         try
         {

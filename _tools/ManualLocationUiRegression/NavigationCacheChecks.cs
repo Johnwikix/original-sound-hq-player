@@ -33,6 +33,14 @@ internal sealed partial class TestWindow
                 _shell.CurrentLibraryPage!.SelectBarItem(tag);
                 await Task.Delay(120);
                 ObserveCachePage((Page)ActiveTab);
+                if (Environment.GetEnvironmentVariable("LIBRARY_SCROLL_MEMORY") == "1")
+                {
+                    var name = tag switch { "album" => "AlbumGridView", "artist" => "ArtistsGridView", _ => "MusicListView" };
+                    var list = (ListViewBase)((Page)ActiveTab).FindName(name);
+                    var scroll = Find<ScrollViewer>(list);
+                    scroll.ChangeView(null, scroll.ScrollableHeight * (i + 1) / 5, null, true);
+                    await Task.Delay(110);
+                }
             }
         }
         _shell.ShellFrame.Navigate(typeof(FolderBrowsePage));
@@ -41,23 +49,21 @@ internal sealed partial class TestWindow
 
     private async Task CheckNavigationCacheMemory()
     {
-        string name = Environment.GetEnvironmentVariable("FRAME_CACHE_RUN") ?? "unknown";
-        string output = Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "../../../../../../../artifacts/frame-cache/" + name));
-        Directory.CreateDirectory(output);
-        for (int i = 0; i < 3; i++) await CycleLibrary();
-        for (int i = 0; i < 3; i++)
-        {
-            await Task.Run(() => { GC.Collect(GC.MaxGeneration, GCCollectionMode.Forced, true, true); GC.WaitForPendingFinalizers(); });
-            await Task.Delay(250);
-        }
         using var process = System.Diagnostics.Process.GetCurrentProcess();
-        var state = new { Created = _cacheCreated, Alive = _cachePages.Count(p => p.TryGetTarget(out _)),
-            Finalized = _cacheFinalized, Managed = GC.GetTotalMemory(false), Private = process.PrivateMemorySize64,
-            Handles = process.HandleCount, ForegroundViolations = _foregroundViolations,
-            Pages = _cachePages.Select(p => p.TryGetTarget(out var page) ? page.GetType().Name : null).Where(x => x is not null).ToArray() };
-        File.WriteAllText(Path.Combine(output, "memory.json"), JsonSerializer.Serialize(state, new JsonSerializerOptions { WriteIndented = true }));
+        int rounds = Environment.GetEnvironmentVariable("LIBRARY_SCROLL_MEMORY") == "1" ? 12 : 5;
+        File.WriteAllText(Path.Combine(Program.Output, "memory.jsonl"), "");
+        for (int i = 0; i < rounds; i++)
+        {
+            await CycleLibrary();
+            await Task.Delay(3300);
+            Check(!_shell.ShellFrame.HasPendingPage, "inactive browser expires without forced collection");
+            process.Refresh();
+            var state = new { Round = i, Created = _cacheCreated, Alive = _cachePages.Count(p => p.TryGetTarget(out _)),
+                Finalized = _cacheFinalized, Pages = _cachePages.Select(p => p.TryGetTarget(out var page) ? page.GetType().Name : null).Where(x => x is not null).ToArray(), Managed = GC.GetTotalMemory(false), Private = process.PrivateMemorySize64,
+                WorkingSet = process.WorkingSet64, Gen2 = GC.CollectionCount(2), Handles = process.HandleCount, ForegroundViolations = _foregroundViolations };
+            File.AppendAllText(Path.Combine(Program.Output, "memory.jsonl"), JsonSerializer.Serialize(state) + Environment.NewLine);
+        }
+        Check(_cacheCreated == rounds * 5, "each expired browser and its four tabs are reconstructed");
         Check(_foregroundViolations == 0, "cache probe stays outside the foreground");
-        Check(state.Created == 5 && state.Alive == state.Created && state.Finalized == 0,
-            "repeated navigation reuses one browser and four cached tab pages");
     }
 }

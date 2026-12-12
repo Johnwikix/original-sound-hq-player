@@ -94,7 +94,7 @@ public sealed partial class ProbeApp
                 PlaybackHdrEffectivePeakNits = 600, Is3DLyricsEnabled = true, IsAuto3DLyricsEnabled = true
             };
             App.MainWindow = window;
-            using var page = new PlayingDetailPage(vm);
+            using var page = new PlayingDetailControl(vm);
             page.AddSpatialProbeTitle();
             if (fluid)
             {
@@ -123,17 +123,17 @@ public sealed partial class ProbeApp
                 if (!replay) await FindPointerPlacementAsync(page.ActualWidth, page.ActualHeight);
                 object host = fluid ? page.BackgroundCanvas! : page.StandaloneLyrics;
                 object coordinator = host.GetType().GetField("_coordinator", fields)!.GetValue(host)!;
-                var pointer = typeof(PlayingDetailPage).GetField("_spatialPointer", fields)!;
+                var pointer = typeof(PlayingDetailControl).GetField("_spatialPointer", fields)!;
                 var projection = coordinator.GetType().GetField("_lyricsProjection", fields)!;
-                var spatialClock = typeof(PlayingDetailPage).GetField("_spatialClock", fields)!;
-                var pageProjection = typeof(PlayingDetailPage).GetField("_spatialProjection", fields)!;
+                var spatialClock = typeof(PlayingDetailControl).GetField("_spatialClock", fields)!;
+                var pageProjection = typeof(PlayingDetailControl).GetField("_spatialProjection", fields)!;
                 UILyricsBus.Publish([]);
                 SetReplayPointer(new Vector2(.7f, -.6f));
                 await WaitUntilAsync(() => pageProjection.GetValue(page) is Matrix4x4 m && !m.IsIdentity
                     && page.Cover.Projection is not null && page.IsSpatialProbeTitleReady, $"{label} foreground tilt without lyrics");
                 page.CheckSpatialVisuals();
-                var tracksLayout = typeof(PlayingDetailPage).GetField("_trackingSpatialLayout", fields)!;
-                var tracksPointer = typeof(PlayingDetailPage).GetField("_trackingSpatialPointer", fields)!;
+                var tracksLayout = typeof(PlayingDetailControl).GetField("_trackingSpatialLayout", fields)!;
+                var tracksPointer = typeof(PlayingDetailControl).GetField("_trackingSpatialPointer", fields)!;
                 vm.IsPlayingDetailVisible = false;
                 await WaitUntilAsync(() => spatialClock.GetValue(page) is null && pointer.GetValue(page) is null
                     && tracksLayout.GetValue(page) is false && tracksPointer.GetValue(page) is false,
@@ -203,7 +203,7 @@ public sealed partial class ProbeApp
                     $"{label} unload clears the projection and releases its frame subscription");
 
                 void SetReplayPointer(Vector2? position)
-                    => typeof(PlayingDetailPage).GetMethod("SetSpatialPointer", fields)!.Invoke(page, [position]);
+                    => typeof(PlayingDetailControl).GetMethod("SetSpatialPointer", fields)!.Invoke(page, [position]);
             }
             finally
             {
@@ -256,7 +256,7 @@ public sealed partial class ProbeApp
         static string FormatInk(Dictionary<int, (int Primary, int Translation)> values)
             => string.Join(", ", values.Select(pair => $"row {pair.Key}={pair.Value.Primary}/{pair.Value.Translation}"));
 
-        Dictionary<int, (int Primary, int Translation)> CountRowInk(PlayingDetailPage page, LyricsRenderCoordinator render, bool hdr, bool fluid)
+        Dictionary<int, (int Primary, int Translation)> CountRowInk(PlayingDetailControl page, LyricsRenderCoordinator render, bool hdr, bool fluid)
         {
             var renderType = typeof(LyricsRenderCoordinator);
             var lines = ((List<RenderLyricsLine>)renderType.GetField("_renderLines", fields)!.GetValue(render)!).ToArray();

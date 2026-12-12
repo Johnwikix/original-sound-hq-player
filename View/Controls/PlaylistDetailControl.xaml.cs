@@ -44,8 +44,16 @@ namespace WinUIMusicPlayer.View.Controls
 
         internal void ResetScrollPosition() => ListViewCentering.ResetScrollPosition(MusicListView);
 
+        internal void ReleaseView()
+        {
+            Bindings.StopTracking();
+            MusicListView.ItemsSource = null;
+            Content = null;
+        }
+
         private void OnLoaded(object sender, RoutedEventArgs e)
         {
+            Bindings.Initialize();
             ViewModel.Activate();
             ViewModel.RefreshFromAppState();
         }
@@ -64,6 +72,7 @@ namespace WinUIMusicPlayer.View.Controls
         {
             if (IsLoaded) return;
             _centering.Cancel();
+            Bindings.StopTracking();
             ViewModel.Dispose();
         }
 

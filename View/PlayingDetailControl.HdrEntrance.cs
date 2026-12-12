@@ -6,7 +6,7 @@ using System.Threading.Tasks;
 
 namespace WinUIMusicPlayer.View;
 
-public sealed partial class PlayingDetailPage
+public sealed partial class PlayingDetailControl
 {
     private bool _canvasNavigationTransition;
     private bool _hdrEntranceWindowPaused;

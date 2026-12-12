@@ -5,7 +5,7 @@ using WinUIMusicPlayer.ViewModel;
 
 namespace WinUIMusicPlayer.View;
 
-public sealed partial class PlayingDetailPage
+public sealed partial class PlayingDetailControl
 {
     private Windows.Foundation.Size _playbackViewport;
     private bool _isPortraitLayout;
@@ -76,7 +76,8 @@ public sealed partial class PlayingDetailPage
         if (LyricsView is not { } lyrics || LyricsRegionHost.ActualWidth <= 0 || LyricsRegionHost.ActualHeight <= 0)
             return;
 
-        Grid.SetColumnSpan(lyrics, _isPortraitLayout ? 1 : 2);
+        int span = _isPortraitLayout ? 1 : 2;
+        if (Grid.GetColumnSpan(lyrics) != span) Grid.SetColumnSpan(lyrics, span);
         var origin = LyricsRegionHost.TransformToVisual(PlayingDetail).TransformPoint(default);
         var bounds = new Windows.Foundation.Rect(origin.X, origin.Y,
             LyricsRegionHost.ActualWidth, LyricsRegionHost.ActualHeight);

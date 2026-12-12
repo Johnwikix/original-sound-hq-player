@@ -185,6 +185,7 @@ namespace WinUIMusicPlayer.View.Controls
     public sealed partial class MusicGroupDetailControl : UserControl
     {
         internal void ResetScrollPosition() { }
+        internal void ReleaseView() => Content = null;
         public SongCommands ViewModel { get; } = new();
         public string DetailKind { get; set; } = "";
         public string PlaySourceTag { get; set; } = "";

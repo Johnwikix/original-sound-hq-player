@@ -25,7 +25,7 @@
             IsHitTestVisible="False"
             Opacity="0.8"
             Visibility="{x:Bind tool:BindUtils.BoolToVisibilityConverter(WindowBackground.HasImage), Mode=OneWay}" />
-        <Frame CacheSize="0" x:Name="ShellFrame" />
+        <ContentControl x:Name="ShellFrame" HorizontalContentAlignment="Stretch" VerticalContentAlignment="Stretch" />
         <!--  托盘随主窗口显式创建；命令可用性由生命周期控制。  -->
         <Grid x:Name="TrayHost" />
     </Grid>

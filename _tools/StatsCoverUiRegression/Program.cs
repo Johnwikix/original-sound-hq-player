@@ -90,7 +90,11 @@ public sealed partial class App : Application
                 ListeningReportChecks.ReadSettings, ListeningReportChecks.PickPathAsync);
             Services = new ServiceCollection().AddSingleton(app).AddSingleton(stats).AddSingleton(reports)
                 .AddSingleton(remote).AddSingleton(matcher).BuildServiceProvider();
-            var frame = new Frame();
+            var frame = new BrowseHost
+            {
+                CreatePage = type => type == typeof(StatsPage) ? new StatsPage() :
+                    type == typeof(ListeningReportPage) ? new ListeningReportPage() : new Page()
+            };
             MainWindow = new Window { Content = frame };
             MainWindow.AppWindow.ResizeClient(new Windows.Graphics.SizeInt32(1000, 720));
             MainWindow.AppWindow.Move(new Windows.Graphics.PointInt32(-10000, -10000));
@@ -200,7 +204,7 @@ public sealed partial class App : Application
         }
     }
 
-    private async Task CheckHeatmapAsync(Frame frame, SQLiteAsyncConnection db, StatsViewModel stats, PlaybackStatsService service, Music track)
+    private async Task CheckHeatmapAsync(BrowseHost frame, SQLiteAsyncConnection db, StatsViewModel stats, PlaybackStatsService service, Music track)
     {
         frame.Navigate(typeof(StatsPage));
         var page = (StatsPage)frame.Content;
@@ -498,7 +502,7 @@ public sealed partial class App : Application
         _checks.Add("PASS: " + message);
     }
 
-    private async Task CheckRankingTemplatesAsync(Frame frame, SQLiteAsyncConnection db, AppViewModel app,
+    private async Task CheckRankingTemplatesAsync(BrowseHost frame, SQLiteAsyncConnection db, AppViewModel app,
         StatsViewModel stats, string cover)
     {
         var songs = Enumerable.Range(100, 6).Select(id => new Music

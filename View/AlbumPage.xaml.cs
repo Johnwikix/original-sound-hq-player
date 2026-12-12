@@ -21,6 +21,16 @@ namespace WinUIMusicPlayer.View
             DataContext = this;
         }
 
+        LibraryTabViews ILibraryTab.Views => new(AlbumGridView, BrowseZoom, ZoomedOutGridView, DetailView, ViewModel.AppViewModel.CurrentAlbumObj?.Id);
+
+        void ILibraryTab.Release()
+        {
+            Bindings.StopTracking();
+            AlbumGridView.ItemsSource = null;
+            DetailView.ReleaseView();
+            ZoomedOutGridView.ItemsSource = null;
+        }
+
         void ILibraryTab.Activate()
         {
             DetailView.ViewModel.IsClosingForTransition = false;

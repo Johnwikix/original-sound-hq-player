@@ -1,6 +1,5 @@
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
-using Microsoft.UI.Xaml.Media.Animation;
 using System;
 using WinUIMusicPlayer.Helper;
 using WinUIMusicPlayer.Model;
@@ -27,19 +26,18 @@ public sealed partial class MainPage
         ViewModel.AppViewModel.IsBackBtnEnable = _backBeforeMusicDetails;
     }
 
-    private bool NavigateTo(Type pageType, object? parameter = null, NavigationTransitionInfo? navigationTransitionInfo = null)
+    private bool NavigateTo(Type pageType)
     {
         PrepareForBrowseNavigation();
+        WinUIMusicPlayer.Services.UiLayoutDiagnostics.SetContext(pageType.FullName ?? pageType.Name);
+        if (!MainFrame.Navigate(pageType)) return false;
         if (pageType == typeof(HomePage))
         {
             AppData.CurrentPage = typeof(HomePage);
             ViewModel.AppViewModel.IsBackBtnEnable = false;
         }
-        WinUIMusicPlayer.Services.UiLayoutDiagnostics.SetContext(pageType.FullName ?? pageType.Name);
-        if (!MainFrame.Navigate(pageType, parameter, navigationTransitionInfo)) return false;
         if (MainFrame.Content is PlayListPage playlist)
             ViewModel.AppViewModel.IsBackBtnEnable = playlist.ViewModel.IsInDetailMode;
-        MainFrame.BackStack.Clear();
         return true;
     }
 
@@ -53,12 +51,12 @@ public sealed partial class MainPage
                 break;
             }
         if (MainFrame.Content is not FolderBrowsePage)
-            NavigateTo(typeof(FolderBrowsePage), null, new EntranceNavigationTransitionInfo());
+            NavigateTo(typeof(FolderBrowsePage));
     }
 
     public void NavigateToMusicBrowsePage()
     {
-        // 即便主 Frame 已在曲库，底栏仍可能要切换曲库页签；先释放临时详情及旧返回回调。
+        // 即便主视图已在曲库，底栏仍可能要切换曲库页签；先释放临时详情及旧返回回调。
         PrepareForBrowseNavigation();
         if (MainFrame.Content is not MusicBrowsePage)
         {
@@ -68,15 +66,14 @@ public sealed partial class MainPage
                     NavigationViewControl.SelectedItem = navigationItem;
                     break;
                 }
-            NavigateTo(typeof(MusicBrowsePage), null, new EntranceNavigationTransitionInfo());
+            NavigateTo(typeof(MusicBrowsePage));
         }
     }
 
     public void ShowMusicDetails(MusicDetailsRequest request, FrameworkElement? sourceCover = null, FrameworkElement? sourceTitle = null)
     {
         if (!ViewModel.AppViewModel.CanPublishState) return;
-        CurrentPlayListTeachingTip.IsOpen = false;
-        if (PlayingFrame.Content is PlayingDetailPage playing) playing.CloseQueuePopup();
+        CloseQueue();
         if (_isPageTransitioning)
         {
             _pendingMusicDetails = request;
@@ -84,7 +81,7 @@ public sealed partial class MainPage
                 NavigatebackToMusicBrowsePage();
             return;
         }
-        if (PlayingFrame.Visibility == Visibility.Visible)
+        if (PlaybackHost.Visibility == Visibility.Visible)
         {
             _returnPlayingAfterDetails = true;
             _pendingMusicDetails = request;

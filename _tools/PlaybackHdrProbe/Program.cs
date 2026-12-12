@@ -75,6 +75,12 @@ public sealed partial class ProbeApp : Application
         try
         {
             VerifyPublishedControls();
+            if (Environment.GetCommandLineArgs().Contains("--check-playback-overlay"))
+            {
+                window = new Window { Title = "Isolated playback overlay" };
+                await CheckPlaybackOverlayAsync(window);
+                return;
+            }
             if (taskbarHostCheck)
             {
                 await CheckTaskbarHostAsync();

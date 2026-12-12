@@ -41,7 +41,7 @@ internal static class ListeningReportChecks
     internal static Task<string?> PickPathAsync(string name, CancellationToken token) =>
         _picker?.Invoke(name, token) ?? Task.FromResult<string?>(null);
 
-    internal static async Task RunAsync(Frame frame, SQLiteAsyncConnection db, AppViewModel shell, ListeningReportViewModel vm,
+    internal static async Task RunAsync(BrowseHost frame, SQLiteAsyncConnection db, AppViewModel shell, ListeningReportViewModel vm,
         string directory, string cover, Action<bool, string> check, Action<string> record)
     {
         directory = Path.Combine(directory, "listening-reports-" + Guid.NewGuid().ToString("N"));
@@ -88,15 +88,10 @@ internal static class ListeningReportChecks
             entry.ActualWidth >= statistics.ActualWidth - 56 &&
             entry.TransformToVisual(timeRange).TransformPoint(new(0, entry.ActualHeight)).Y <= 1,
             "report entry spans the statistics column above the time filter and exposes its navigation icon");
-        int rootDepth = frame.BackStackDepth;
-        NavigationEventArgs? navigation = null;
-        void RecordNavigation(object sender, NavigationEventArgs args) => navigation = args;
-        frame.Navigated += RecordNavigation;
+        check(!frame.CanGoBack, "the statistics root has no return route");
         var page = await OpenReportAsync();
-        check(shell.IsBackBtnEnable && page.CanNavigateBack && frame.BackStackDepth == rootDepth + 1 &&
-            navigation?.NavigationMode == NavigationMode.New &&
-            navigation.NavigationTransitionInfo is SlideNavigationTransitionInfo { Effect: SlideNavigationTransitionEffect.FromRight },
-            "report entry adds one history entry and slides the report in from the right");
+        check(shell.IsBackBtnEnable && page.CanNavigateBack && frame.CanGoBack,
+            "report entry keeps a return route to statistics");
         var reportTitle = Find<BreadcrumbBar>(page)!;
         var parentCrumb = Find<BreadcrumbBarItem>(reportTitle, item => Equals(item.Content, "Statistics"))!;
         var reportCrumb = Find<BreadcrumbBarItem>(reportTitle, item => Equals(item.Content, "Listening reports"))!;
@@ -109,8 +104,7 @@ internal static class ListeningReportChecks
         Invoke(parentCrumb);
         await UntilAsync(() => frame.Content is StatsPage back &&
             Math.Abs(((ScrollViewer)back.FindName("StatsScroll")).VerticalOffset - statisticsOffset) < 1);
-        frame.Navigated -= RecordNavigation;
-        check(navigation?.NavigationMode == NavigationMode.Back && frame.BackStackDepth == rootDepth && !shell.IsBackBtnEnable &&
+        check(!frame.CanGoBack && !shell.IsBackBtnEnable &&
             ((StatsPage)frame.Content).ViewModel.SelectedTimeRangeIndex == statisticsRange,
             "parent breadcrumb traverses history back to the original statistics range and scroll position");
         page = await OpenReportAsync();
@@ -220,13 +214,13 @@ internal static class ListeningReportChecks
         Invoke(FindButton(page, "View latest period with records")!);
         await UntilAsync(() => !vm.IsLoading && vm.Presentation?.PlayCount == "2");
 
-        // Substitute only the path picker. Frame history, compiled bindings, capture and encoding use production code.
+        // Substitute only the path picker. Browse history, compiled bindings, capture and encoding use production code.
         string png = Path.Combine(directory, "listening-report.png");
         int pickerCalls = 0;
         string? pickedPath = null;
         string? suggested = null;
         bool controlsLockedDuringSave = false;
-        int reportBackStackDepth = frame.BackStackDepth;
+        bool reportHasParent = frame.CanGoBack;
 
         var standardDialog = new ContentDialog
         {
@@ -281,7 +275,7 @@ internal static class ListeningReportChecks
             posterCover.CornerRadius.TopLeft == 12 && posterCover.Background is ImageBrush coverBrush &&
             vm.PreviewCover is not null && ReferenceEquals(coverBrush.ImageSource, vm.PreviewCover),
             "constrained preview fits the entire centered poster and binds the rounded cover brush");
-        check(ReferenceEquals(frame.Content, page) && frame.BackStackDepth == reportBackStackDepth &&
+        check(ReferenceEquals(frame.Content, page) && frame.CanGoBack == reportHasParent &&
             Equals(preview.Title, "Summary image preview") && preview.CloseButtonText == "Close",
             "export opens a localized modal over the same report without adding navigation history");
         await CheckDialogLayoutAsync("Close");
@@ -378,7 +372,7 @@ internal static class ListeningReportChecks
         shaderPicker.SelectedIndex = (int)BackgroundShaderMode.RotatingMesh;
         page.NavigateBack();
         await UntilAsync(() => page.PreviewDialog is null && !vm.IsPreview);
-        check(ReferenceEquals(page, frame.Content) && frame.BackStackDepth == reportBackStackDepth &&
+        check(ReferenceEquals(page, frame.Content) && frame.CanGoBack == reportHasParent &&
             Math.Abs(reportScroll.VerticalOffset - reportOffset) < 1 &&
             shell.IsBackBtnEnable && ReferenceEquals(reportSnapshot, vm.Presentation) && vm.ModeIndex == 1 &&
             vm.PreviewCover is null && vm.PreviewBackground is null,

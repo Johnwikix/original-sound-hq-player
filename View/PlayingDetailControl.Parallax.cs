@@ -11,7 +11,7 @@ using SceneTitle = AnimatedWin2dControls.Controls.AnimatedTextBlock.AnimatedText
 
 namespace WinUIMusicPlayer.View;
 
-public sealed partial class PlayingDetailPage
+public sealed partial class PlayingDetailControl
 {
     private const float AutomaticTiltAngle = 10;
     private const float AutomaticTiltDepth = 800;

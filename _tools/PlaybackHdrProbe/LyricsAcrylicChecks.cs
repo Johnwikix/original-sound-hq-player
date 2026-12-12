@@ -22,12 +22,13 @@ public sealed partial class ProbeApp
     {
         var vm = new AppViewModel();
         WinUIMusicPlayer.App.MainWindow = window;
-        using var page = new PlayingDetailPage(vm);
+        using var page = new PlayingDetailControl(vm);
         window.Content = page;
         window.SystemBackdrop = new CustomAcrylicSystemBackdrop(window) { TintOpacity = 0, LuminosityOpacity = .4 };
         if (layoutOnly) window.AppWindow.Move(new PointInt32(-30000, -30000));
         else if (window.AppWindow.Presenter is OverlappedPresenter presenter) presenter.IsAlwaysOnTop = true;
-        window.Activate();
+        if (layoutOnly) window.AppWindow.Show(false);
+        else window.Activate();
         nint hwnd = WinRT.Interop.WindowNative.GetWindowHandle(window);
         if (!layoutOnly)
         {

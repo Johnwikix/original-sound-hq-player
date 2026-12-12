@@ -88,7 +88,7 @@ public sealed class ListViewCentering
             viewer.ChangeView(0, 0, null, disableAnimation: true);
     }
 
-    private static ScrollViewer? FindScrollViewer(DependencyObject root)
+    internal static ScrollViewer? FindScrollViewer(DependencyObject root)
     {
         if (root is ScrollViewer viewer) return viewer;
         for (int i = 0; i < VisualTreeHelper.GetChildrenCount(root); i++)

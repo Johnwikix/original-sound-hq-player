@@ -3,7 +3,6 @@ using Microsoft.Extensions.Logging;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Hosting;
-using Microsoft.UI.Xaml.Navigation;
 using System;
 using System.ComponentModel;
 using Windows.UI.ViewManagement;
@@ -13,11 +12,12 @@ using WinUIMusicPlayer.ViewModel;
 
 namespace WinUIMusicPlayer.View;
 
-public sealed partial class ListeningReportPage : Page
+public sealed partial class ListeningReportPage : Page, IBrowsePage
 {
     private readonly AppViewModel _shell = App.Services.GetRequiredService<AppViewModel>();
     private readonly UISettings _motionSettings = new();
     private bool _previousBackEnabled;
+    private BrowseHost? _host;
     internal ListeningReportPreviewDialog? PreviewDialog { get; private set; }
 
     public ListeningReportViewModel ViewModel { get; } = App.Services.GetRequiredService<ListeningReportViewModel>();
@@ -26,32 +26,30 @@ public sealed partial class ListeningReportPage : Page
 
     public ListeningReportPage() => InitializeComponent();
 
-    protected override void OnNavigatedTo(NavigationEventArgs e)
+    void IBrowsePage.Enter(BrowseHost host, bool returning)
     {
-        base.OnNavigatedTo(e);
         _previousBackEnabled = _shell.IsBackBtnEnable;
-        Frame.Navigated += FrameNavigated;
+        _host = host;
+        Bindings.Initialize();
         ViewModel.PropertyChanged += ReportPropertyChanged;
         ViewModel.Activate();
         UpdateShellBack();
     }
 
-    protected override void OnNavigatingFrom(NavigatingCancelEventArgs e)
-    {
-        base.OnNavigatingFrom(e);
-        if (PreviewDialog is not null) e.Cancel = true;
-    }
+    bool IBrowsePage.CanLeave => PreviewDialog is null;
 
-    protected override void OnNavigatedFrom(NavigationEventArgs e)
+    void IBrowsePage.Release() => Bindings.StopTracking();
+
+    void IBrowsePage.Leave()
     {
-        Frame.Navigated -= FrameNavigated;
+        _host = null;
+        Bindings.StopTracking();
         ViewModel.PropertyChanged -= ReportPropertyChanged;
         ViewModel.Deactivate();
         _shell.IsBackBtnEnable = _previousBackEnabled;
-        base.OnNavigatedFrom(e);
     }
 
-    internal bool CanNavigateBack => Frame?.CanGoBack == true;
+    internal bool CanNavigateBack => _host?.CanGoBack == true;
 
     internal void NavigateBack()
     {
@@ -60,16 +58,13 @@ public sealed partial class ListeningReportPage : Page
             if (!ViewModel.IsSaving) dialog.Hide();
             return;
         }
-        // Frame reverses the slide transition recorded when the report was opened.
-        if (CanNavigateBack) Frame.GoBack();
+        _host?.GoBack();
     }
 
     private void Breadcrumb_ItemClicked(BreadcrumbBar sender, BreadcrumbBarItemClickedEventArgs args)
     {
         if (args.Index == 0) NavigateBack();
     }
-
-    private void FrameNavigated(object sender, NavigationEventArgs e) => UpdateShellBack();
 
     private void UpdateShellBack() => _shell.IsBackBtnEnable = CanNavigateBack;
 

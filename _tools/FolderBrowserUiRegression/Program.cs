@@ -64,7 +64,7 @@ internal sealed partial class RegressionApp : Application, IXamlMetadataProvider
         for (int i = 0; i < 200; i++) { if (ready()) return; await Task.Delay(20); }
         throw new TimeoutException("UI did not settle");
     }
-    private async Task CheckIncrementalCollectionsAsync(Frame frame)
+    private async Task CheckIncrementalCollectionsAsync(BrowseHost frame)
     {
         var first = new Music { Title = "First" };
         var selected = new Music { Title = "Selected" };
@@ -116,7 +116,7 @@ internal sealed partial class RegressionApp : Application, IXamlMetadataProvider
     {
         UnhandledException += (_, args) => File.WriteAllText(Path.Combine(AppContext.BaseDirectory, "unhandled.txt"), args.Exception.ToString());
     }
-    private async Task CheckEmptyLibraryAsync(Frame frame, AppViewModel app, MusicDatabaseService db, FolderViewModel vm)
+    private async Task CheckEmptyLibraryAsync(BrowseHost frame, AppViewModel app, MusicDatabaseService db, FolderViewModel vm)
     {
         frame.Navigate(typeof(Page));
         app.State.Browse.SourceFilterId = -1;
@@ -218,7 +218,7 @@ internal sealed partial class RegressionApp : Application, IXamlMetadataProvider
         Check(vm.Error.Length == 0 && empty.Visibility == Visibility.Visible, "Successful retry restores the empty library");
     }
 
-    private async Task CheckCachedNavigationAsync(Frame frame, FolderViewModel vm, LibraryProjectionService projection, MusicDatabaseService db)
+    private async Task CheckCachedNavigationAsync(BrowseHost frame, FolderViewModel vm, LibraryProjectionService projection, MusicDatabaseService db)
     {
         frame.Navigate(typeof(FolderBrowsePage));
         await Wait(() => frame.Content is FolderBrowsePage { IsLoaded: true } && !vm.IsBusy && vm.SelectedNode is not null);
@@ -282,7 +282,11 @@ internal sealed partial class RegressionApp : Application, IXamlMetadataProvider
             var projection = services.GetRequiredService<LibraryProjectionService>();
             _window = new Window { Title = "Folder browser regression" };
             App.MainWindow = _window;
-            var frame = new Frame { CacheSize = 4, RequestedTheme = ElementTheme.Dark, Background = new SolidColorBrush(Windows.UI.Color.FromArgb(255, 32, 32, 32)) };
+            var frame = new BrowseHost
+            {
+                CreatePage = type => type == typeof(FolderBrowsePage) ? new FolderBrowsePage() :
+                    type == typeof(AddFolderPage) ? new AddFolderPage() : new Page(),
+                RequestedTheme = ElementTheme.Dark, Background = new SolidColorBrush(Windows.UI.Color.FromArgb(255, 32, 32, 32)) };
             _window.Content = frame;
             _window.AppWindow.Resize(new(1320, 900));
             if (Environment.GetCommandLineArgs().Contains("--empty-library"))
@@ -867,7 +871,7 @@ internal sealed partial class RegressionApp : Application, IXamlMetadataProvider
     private const int BackgroundBrightness = 96;
 
     // 真实工况：同名根、深层嵌套、二十多个同级目录；逐层展开后逐行检查是否真的画出来。
-    private async Task CheckDeepTreeRenderAsync(Frame frame, AppViewModel app, MusicDatabaseService db,
+    private async Task CheckDeepTreeRenderAsync(BrowseHost frame, AppViewModel app, MusicDatabaseService db,
         FolderViewModel vm, LibraryProjectionService projection)
     {
         _window.AppWindow.Resize(new(1320, 900));
@@ -1120,7 +1124,7 @@ internal sealed partial class RegressionApp : Application, IXamlMetadataProvider
         await Task.Yield();
     }
 
-    private async Task CheckSiblingSelectionAsync(Frame frame, AppViewModel app, MusicDatabaseService db,
+    private async Task CheckSiblingSelectionAsync(BrowseHost frame, AppViewModel app, MusicDatabaseService db,
         FolderViewModel vm, LibraryProjectionService projection)
     {
         string[] names = ["2018 - Vessels", "20200415", "超时空辉夜姬", "Girls Band Cry", "Life Awaits - Butterflies", "Life Awaits - Call", "Life Awaits - Flux"];

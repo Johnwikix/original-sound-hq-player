@@ -21,7 +21,6 @@ using WinUIMusicPlayer.DesktopLyrics;
 using WinUIMusicPlayer.Helper;
 using WinUIMusicPlayer.Model;
 using WinUIMusicPlayer.Services;
-using WinUIMusicPlayer.Services.NavigationService;
 using WinUIMusicPlayer.Utils;
 using WinUIMusicPlayer.View;
 using WinUIMusicPlayer.ViewModel;
@@ -140,18 +139,10 @@ namespace WinUIMusicPlayer
                  services.AddSingleton<AudioSettingsSynchronizer>();
                  services.AddSingleton<AudioConversionViewModel>();
                  services.AddHostedService<MetadataWriteService>();
-                 services.AddTransient<INavigationService, NavigationService>();
                  services.AddSingleton(sp => new LibraryNavigationService(
                      () => sp.GetRequiredService<MainPage>(), sp.GetRequiredService<ILogger<LibraryNavigationService>>()));
-                 services.AddSingleton<INavigationServiceFactory, NavigationServiceFactory>();
                  services.AddSingleton<MainWindow>();
                  services.AddSingleton<MainPage>();
-                 services.AddSingleton<PlayingDetailPage>(sp =>
-                 {
-                     var page = new PlayingDetailPage(sp.GetRequiredService<PlayingDetailViewModel>());
-                     sp.GetRequiredService<ShutdownCoordinator>().RegisterCleanup(page.Dispose);
-                     return page;
-                 });
                  services.AddSingleton<MainViewModel>();
                  services.AddSingleton<AppViewModel>();
                  services.AddSingleton<MusicBrowseViewModel>();
@@ -182,7 +173,7 @@ namespace WinUIMusicPlayer
                  services.AddSingleton<FolderViewModel>();
                  services.AddSingleton<PlayListViewModel>();
                  services.AddSingleton<SongListViewModel>();
-                 services.AddSingleton<PlayingDetailViewModel>();
+                 services.AddTransient<PlayingDetailViewModel>();
                  services.AddSingleton<StatsViewModel>();
                  services.AddSingleton<ListeningReportQuery>();
                  services.AddSingleton(sp =>

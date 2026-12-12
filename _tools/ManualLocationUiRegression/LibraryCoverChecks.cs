@@ -183,9 +183,18 @@ internal sealed partial class TestWindow
         await VerifyFirstCoverRows(list, "favorites after deferred scope clear on collapse");
 
         var beforeLeave = CoverImage(list, 0)?.Source;
-        _shell.NavigateToFoldersPage();
-        Check(beforeLeave is not null && favoritesPage.IsLoaded &&
-            ReferenceEquals(CoverImage(list, 0)?.Source, beforeLeave),
+        bool retainedAtDeactivation = false;
+        var scope = LibraryCoverScope.Find(favoritesPage)!;
+        void CheckLeaving()
+        {
+            if (!scope.IsActive && favoritesPage.IsLoaded)
+                retainedAtDeactivation = beforeLeave is not null && ReferenceEquals(CoverImage(list, 0)?.Source, beforeLeave);
+        }
+        // ContentControl may unload synchronously, so observe the boundary while the view is still attached.
+        scope.Changed += CheckLeaving;
+        try { _shell.NavigateToFoldersPage(); }
+        finally { scope.Changed -= CheckLeaving; }
+        Check(retainedAtDeactivation && (!favoritesPage.IsLoaded || ReferenceEquals(CoverImage(list, 0)?.Source, beforeLeave)),
             "navigating away from library browse keeps displayed covers until Unloaded");
         await Wait(() => !favoritesPage.IsLoaded && CoverImage(list, 0)?.Source is null);
         Check(true, "leaving library browse clears covers after the page unloads");
@@ -263,7 +272,6 @@ internal sealed partial class TestWindow
         vm.Projection.Add(other, [new Music { Id = 4200, Title = folderSongs[0].Title, FolderPath = other.Path }]);
         vm.VisibleNodes.Add(folder);
         vm.VisibleNodes.Add(other);
-        _shell.ShellFrame.CacheSize = 4;
         _shell.NavigateToFoldersPage();
         var folderPage = (FolderBrowsePage)_shell.ShellFrame.Content;
         var tree = (ListView)folderPage.FindName("FolderTree");

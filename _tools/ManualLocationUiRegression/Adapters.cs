@@ -164,7 +164,6 @@ namespace WinUIMusicPlayer.Services
     public sealed class ApplicationTasks { public Task RunCommittedAsync(Func<Task> operation) => operation(); }
     public static class OffsetMsBus { public static void Publish(int value) { } }
 }
-namespace WinUIMusicPlayer.Services.NavigationService { public interface INavigatable { void ReceiveNavigationParameter(object parameter); } }
 namespace WinUIMusicPlayer.ViewModel
 {
     public sealed class AppViewModel : ObservableObject

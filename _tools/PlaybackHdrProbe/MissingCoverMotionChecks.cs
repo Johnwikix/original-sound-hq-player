@@ -40,7 +40,7 @@ public sealed partial class ProbeApp
                 PlaybackHdrWhiteNits = 200,
                 PlaybackHdrEffectivePeakNits = 600
             };
-            using var page = new PlayingDetailPage(app);
+            using var page = new PlayingDetailControl(app);
             window.Content = page;
             try
             {

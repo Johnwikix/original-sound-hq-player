@@ -16,7 +16,7 @@ namespace WinUIMusicPlayer.View
     /// <summary>
     /// An empty page that can be used on its own or navigated to within a Frame.
     /// </summary>
-    public sealed partial class AddFolderPage : Page
+    public sealed partial class AddFolderPage : Page, IBrowsePage
     {
         private static ILogger<AddFolderPage> _logger = App.GetLogger<AddFolderPage>();
         public AddFolderViewModel ViewModel { get; }
@@ -27,8 +27,9 @@ namespace WinUIMusicPlayer.View
             ViewModel = App.Services.GetRequiredService<AddFolderViewModel>();
             Loaded += (_, _) => ViewModel.Activate();
             Unloaded += (_, _) => ViewModel.Deactivate();
-            NavigationCacheMode = Microsoft.UI.Xaml.Navigation.NavigationCacheMode.Disabled;
         }
+
+        void IBrowsePage.Release() => Bindings.StopTracking();
 
         private async void AddWebDav_Click(object sender, RoutedEventArgs e) => await RemoteSources.ShowAddAsync(RemoteSourceKind.WebDav);
         private async void AddJellyfin_Click(object sender, RoutedEventArgs e) => await RemoteSources.ShowAddAsync(RemoteSourceKind.Jellyfin);

@@ -1,5 +1,4 @@
 using AnimatedWin2dControls.Controls;
-using AnimatedWin2dControls.Controls.AnimatedLyricsLineControl;
 using AnimatedWin2dControls.Controls.AnimatedTextBlock.Effects;
 using AnimatedWin2dControls.Controls.AnimatedTextBlock.Enums;
 using AnimatedWin2dControls.Messages;
@@ -7,15 +6,10 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
-using Microsoft.UI.Xaml.Controls.Primitives;
 using Microsoft.UI.Xaml.Input;
 using Microsoft.UI.Windowing;
-using Microsoft.UI.Dispatching;
 using System;
-using System.Diagnostics;
-using System.Threading.Tasks;
 using WinUIMusicPlayer.Helper;
-using WinUIMusicPlayer.Behaviors;
 using WinUIMusicPlayer.Model;
 using WinUIMusicPlayer.Services;
 using WinUIMusicPlayer.Utils;
@@ -28,50 +22,40 @@ using ZLinq;
 
 namespace WinUIMusicPlayer.View
 {
-    /// <summary>
-    /// An empty page that can be used on its own or navigated to within a Frame.
-    /// </summary>
-    public sealed partial class PlayingDetailPage : Page, IDisposable
+    /// <summary>按需创建的播放详情。外壳持有队列，控件只拥有当前演示所需的资源。</summary>
+    public sealed partial class PlayingDetailControl : UserControl, IDisposable
     {
         public PlayingDetailViewModel ViewModel { get; }
-        public MainViewModel QueueViewModel { get; }
+        private readonly Action<Button> _openQueue;
         private readonly Windows.UI.ViewManagement.UISettings _motionSettings = new();
         private readonly PointerEventHandler _parallaxPointerMoved;
         private readonly PointerEventHandler _parallaxPointerExited;
         private AnimatedTextEffect? _appliedTextEffect;
         private bool IsCoverMotionEnabled => _motionSettings.AnimationsEnabled;
-        private readonly ListViewCentering _queueCentering;
-        private readonly PlaybackSelectionTracker _playbackSelection;
-        private ILogger<PlayingDetailPage> _logger;
-        public PlayingDetailPage(PlayingDetailViewModel viewModel)
+        private readonly ILogger<PlayingDetailControl> _logger;
+        internal PlayingDetailControl(PlayingDetailViewModel viewModel, PlaybackBarInput input, Action<Button> openQueue)
         {
             ViewModel = viewModel;
-            QueueViewModel = App.Services.GetRequiredService<MainViewModel>();
+            _openQueue = openQueue;
             _parallaxPointerMoved = PlaybackParallaxPointerMoved;
             _parallaxPointerExited = PlaybackParallaxPointerExited;
             this.InitializeComponent();
             _spatialTitleAnchor = TitleSpatialAnchor;
             _spatialTitleContent = AnimatedPlayingDetailTextBlock;
             InitializeSceneCover();
-            NavigationCacheMode = Microsoft.UI.Xaml.Navigation.NavigationCacheMode.Disabled;
-            DataContext = this;
-            _queueCentering = new ListViewCentering(CurrentPlayListViewPlayingDetail);
-            _playbackSelection = new PlaybackSelectionTracker(CurrentPlayListViewPlayingDetail, ViewModel.AppViewModel, queue: true);
-            Loaded += PlayingDetailPage_Loaded;
-            Unloaded += PlayingDetailPage_Unloaded;
-            _logger = App.GetLogger<PlayingDetailPage>();
+            input.Attach(ProgressSliderPlayingDetail, VolumePlayingDetailBtn, VolumeSliderPlayingDetail);
+            Loaded += PlayingDetailControl_Loaded;
+            Unloaded += PlayingDetailControl_Unloaded;
+            _logger = App.GetLogger<PlayingDetailControl>();
         }
-
-        public void CloseQueuePopup() => CurrentPlayListTeachingTipPlayingDetail.IsOpen = false;
 
         private bool _isLoaded;
         private bool _disposed;
         private XamlRoot? _hdrXamlRoot;
         private double _hdrRasterizationScale;
         private bool _sceneRegionsQueued;
-        public bool IsLoaded => _isLoaded;
 
-        private void PlayingDetailPage_Loaded(object sender, RoutedEventArgs e)
+        private void PlayingDetailControl_Loaded(object sender, RoutedEventArgs e)
         {
             if (_isLoaded || _disposed) return;
             _isLoaded = true;
@@ -96,7 +80,7 @@ namespace WinUIMusicPlayer.View
             UpdateWindowRendering(App.MainWindow.AppWindow);
         }
 
-        private void PlayingDetailPage_Unloaded(object sender, RoutedEventArgs e) => DetachPresentationEvents();
+        private void PlayingDetailControl_Unloaded(object sender, RoutedEventArgs e) => DetachPresentationEvents();
 
         private void DetachPresentationEvents()
         {
@@ -301,135 +285,37 @@ namespace WinUIMusicPlayer.View
             ViewModel.AppViewModel.ControlsStackOpacity = 0.0f;
         }
 
-        private void ProgressSlider_PointerEntered(object sender, PointerRoutedEventArgs e)
-        {
-            ViewModel.AppViewModel.IsMouseOverProgressBar = true;
-        }
-
-        private void ProgressSlider_PointerExited(object sender, PointerRoutedEventArgs e)
-        {
-            ViewModel.AppViewModel.IsMouseOverProgressBar = false;
-        }       
-
-        private void ProgressSliderPlayingDetail_Loaded(object sender, RoutedEventArgs e)
-        {
-            var thumb = ToolUtils.FindVisualChild<Thumb>(ProgressSliderPlayingDetail);
-            if (thumb is not null)
-            {
-                thumb.DragStarted += Thumb_DragStarted;
-                thumb.DragCompleted += Thumb_DragCompleted;
-            }
-        }
-
-        private void Thumb_DragStarted(object sender, DragStartedEventArgs e)
-        {
-            if (ViewModel.AppViewModel.CanSeekDisplayedPlayback)
-                ViewModel.AppViewModel.IsUserDraggingProgressSlider = true;
-        }
-
-        private void Thumb_DragCompleted(object sender, DragCompletedEventArgs e)
-        {
-            var playback = ViewModel.AppViewModel;
-            bool wasDragging = playback.IsUserDraggingProgressSlider;
-            playback.IsUserDraggingProgressSlider = false;
-            if (!wasDragging || e.Canceled || !playback.CanSeekDisplayedPlayback) return;
-            var (_, totalMs) = playback.GetDisplayedTimeProgressCache();
-            long newPosMs = Math.Max(0, Math.Min((long)(ViewModel.AppViewModel.ProgressSlider * 1000), totalMs));
-            ViewModel.AppViewModel.IsManualSelect = true;
-            try
-            {
-                App.Services.GetRequiredService<BassPlayerCommandService>().ChangeWaveChannelTime(newPosMs);
-            }
-            finally { ViewModel.AppViewModel.IsManualSelect = false; }
-        }
-
-        private void CurrentPlayListButtonPlayingDetail_Click(object sender, RoutedEventArgs e)
-        {
-            CurrentPlayListTeachingTipPlayingDetail.IsOpen = true;
-        }
-        private async void LocateCurrentTrackButton_Click(object sender, RoutedEventArgs e)
-        {
-            if (!CurrentPlayListTeachingTipPlayingDetail.IsOpen) return;
-            int index = QueueViewModel.LocateCurrentTrack();
-            if (index < 0 || index >= CurrentPlayListViewPlayingDetail.Items.Count) return;
-            CurrentPlayListViewPlayingDetail.SelectedIndex = index;
-            await _queueCentering.LocateIndexAsync(index);
-        }
-
-        private void CurrentPlayListTeachingTipPlayingDetail_Closed(TeachingTip sender, TeachingTipClosedEventArgs args)
-        {
-            // 弹层可能在拖拽未完成时关闭，提交兜底避免队列一直冻结在重排中。
-            ViewModel.AppViewModel.State.Queue.EndReorder(CurrentPlayListViewPlayingDetail);
-            _queueCentering.Cancel();
-        }
-
-        private void CurrentPlayListViewPlayingDetail_DoubleTapped(object sender, DoubleTappedRoutedEventArgs e)
-        {
-            if (ListViewInteraction.IsAction(e.OriginalSource as DependencyObject, CurrentPlayListViewPlayingDetail)) return;
-            int index = ListViewInteraction.IndexFromSource(e.OriginalSource as DependencyObject, CurrentPlayListViewPlayingDetail);
-            if (index < 0 || index >= CurrentPlayListViewPlayingDetail.Items.Count) return;
-            e.Handled = true;
-            _ = App.Services.GetRequiredService<PlaybackCoordinator>().PlayAtAsync(index);
-        }
-
-        private void CurrentPlayListViewPlayingDetail_DragItemsStarting(object sender, DragItemsStartingEventArgs args)
-            => ViewModel.AppViewModel.State.Queue.BeginReorder(CurrentPlayListViewPlayingDetail);
-
-        private void CurrentPlayListViewPlayingDetail_DragItemsCompleted(ListViewBase sender, DragItemsCompletedEventArgs args)
-            => ViewModel.AppViewModel.State.Queue.EndReorder(CurrentPlayListViewPlayingDetail);
-
-        private void VolumeSlider_PointerEntered(object sender, PointerRoutedEventArgs e)
-        {
-            ViewModel.AppViewModel.IsMouseOverVolumeSlider = true;
-        }
-
-        private void VolumeButton_PointerWheelChanged(object sender, PointerRoutedEventArgs e)
-        {
-            var delta = e.GetCurrentPoint(VolumePlayingDetailBtn).Properties.MouseWheelDelta;
-            if (delta > 0)
-            {
-                ViewModel.AppViewModel.AdjustVolume(5);
-            }
-            else if (delta < 0)
-            {
-                ViewModel.AppViewModel.AdjustVolume(-5);
-            }
-            e.Handled = true;
-        }
-
-        private void VolumeSlider_PointerExited(object sender, PointerRoutedEventArgs e)
-        {
-            ViewModel.AppViewModel.IsMouseOverVolumeSlider = false;
-        }
-
-        private void CurrentPlayListTeachingTipPlayingDetailCloseButton_Click(object sender, RoutedEventArgs e)
-        {
-            CurrentPlayListTeachingTipPlayingDetail.IsOpen = false;
-        }
-
-        private void VolumeSlider_PointerWheelChanged(object sender, PointerRoutedEventArgs e)
-        {
-            if (ViewModel.AppViewModel.IsMouseOverVolumeSlider)
-            {
-                var delta = e.GetCurrentPoint(VolumeSliderPlayingDetail).Properties.MouseWheelDelta;
-                if (delta > 0)
-                {
-                    ViewModel.AppViewModel.AdjustVolume(1);
-                }
-                else if (delta < 0)
-                {
-                    ViewModel.AppViewModel.AdjustVolume(-1);
-                }
-                e.Handled = true;
-            }
-        }
+        private void CurrentPlayListButtonPlayingDetail_Click(object sender, RoutedEventArgs args)
+            => _openQueue(CurrentPlayListButtonPlayingDetail);
 
         public void Dispose()
         {
             if (_disposed) return;
             _disposed = true;
-            Dispose(true);
-            GC.SuppressFinalize(this);
+            Loaded -= PlayingDetailControl_Loaded;
+            Unloaded -= PlayingDetailControl_Unloaded;
+            Cleanup(DetachPresentationEvents);
+            Cleanup(DisposeSceneCover);
+            Cleanup(Bindings.StopTracking);
+            if (LyricsView is { } lyrics)
+            {
+                lyrics.LyricLineClicked -= LyricsView_LyricInteracted;
+                lyrics.RenderError -= LyricsView_ExceptionInteracted;
+                Cleanup(lyrics.PrepareForShutdown);
+            }
+            if (NowPlaying is { } scene)
+            {
+                scene.HdrPresentationChanged -= PlaybackHdrPresentationChanged;
+                Cleanup(scene.Dispose);
+            }
+            Cleanup(AnimatedPlayingDetailTextBlock.PrepareForShutdown);
+            Content = null;
+
+            void Cleanup(Action release)
+            {
+                try { release(); }
+                catch (Exception error) { _logger.LogError(error, "释放播放控件资源失败"); }
+            }
         }
 
         public void PauseCanvasRendering()
@@ -441,11 +327,21 @@ namespace WinUIMusicPlayer.View
             SetTitleScenePreparation(false);
             StopSceneCoverRendering();
             LyricsView?.PauseRendering();
+            Bindings.StopTracking();
         }
 
         public void ResumeCanvasRendering(bool prepareHdr = false)
         {
-            _spatialPagePaused = false;
+            if (_spatialPagePaused)
+            {
+                _spatialPagePaused = false;
+                ViewModel.RefreshPresentation();
+                Bindings.Initialize();
+                UpdateWindowRendering(App.MainWindow.AppWindow);
+                UpdateSceneCoverBounds();
+                RefreshSceneCover();
+                ScheduleLyricsRegionUpdate();
+            }
             RefreshSpatialProjection();
             SetTitleScenePreparation(prepareHdr);
             AnimatedPlayingDetailTextBlock.IsActive = true;
@@ -454,22 +350,6 @@ namespace WinUIMusicPlayer.View
         }
 
         private void SetTitleScenePreparation(bool preparing) => AnimatedPlayingDetailTextBlock.PrepareScenePresentation(preparing);
-
-        private void Dispose(bool dispose)
-        {
-            if (dispose)
-            {
-                // 页面先于队列弹层关闭时也要提交拖拽，避免队列冻结在重排中。
-                ViewModel?.AppViewModel?.State.Queue.EndReorder(CurrentPlayListViewPlayingDetail);
-                DetachPresentationEvents();
-                DisposeSceneCover();
-                LyricsView?.LyricLineClicked -= LyricsView_LyricInteracted;
-                LyricsView?.RenderError -= LyricsView_ExceptionInteracted;
-                LyricsView?.PrepareForShutdown();
-                NowPlaying?.Dispose();
-                AnimatedPlayingDetailTextBlock?.PrepareForShutdown();
-            }
-        }
 
         private void BackGround_ThemeResolved(object sender, bool isDark)
         {
@@ -524,14 +404,14 @@ namespace WinUIMusicPlayer.View
 
         private void ScheduleLyricsRegionUpdate()
         {
-            if (!_sceneRegionsQueued)
+            if (!_sceneRegionsQueued && !_disposed && !_spatialPagePaused)
                 _sceneRegionsQueued = DispatcherQueue.TryEnqueue(UpdateSceneRegions);
         }
 
         private void UpdateSceneRegions()
         {
             _sceneRegionsQueued = false;
-            if (!_isLoaded || _disposed) return;
+            if (!_isLoaded || _disposed || _spatialPagePaused) return;
             UpdateLyricsRegion();
             UpdateHdrTitleRegion();
             UpdateSpatialLayout(force: true);
@@ -539,7 +419,7 @@ namespace WinUIMusicPlayer.View
 
         private void UpdateLyricsRegion()
         {
-            if (LyricsRegionHost is null || LyricsRegionHost.ActualWidth <= 0 || LyricsRegionHost.ActualHeight <= 0)
+            if (_disposed || _spatialPagePaused || LyricsRegionHost is null || LyricsRegionHost.ActualWidth <= 0 || LyricsRegionHost.ActualHeight <= 0)
                 return;
 
             try
@@ -553,8 +433,9 @@ namespace WinUIMusicPlayer.View
                     var paneWidth = LyricsRegionHost.ActualWidth;
                     var left = Math.Clamp(margin.Left, 0, Math.Max(0, paneWidth - 1));
                     var right = Math.Clamp(margin.Right, 0, Math.Max(0, paneWidth - left - 1));
-                    scene.LyricsRegion = new Windows.Foundation.Rect(origin.X + left, origin.Y,
+                    var region = new Windows.Foundation.Rect(origin.X + left, origin.Y,
                         paneWidth - left - right, LyricsRegionHost.ActualHeight);
+                    if (scene.LyricsRegion != region) scene.LyricsRegion = region;
                 }
             }
             catch(Exception ex)

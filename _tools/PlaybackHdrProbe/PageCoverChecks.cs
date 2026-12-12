@@ -112,7 +112,7 @@ public sealed partial class ProbeApp
                 PlaybackHdrEffectivePeakNits = peak,
                 PlaybackHdrDisplayId = output.DisplayId.Value
             };
-            using var page = new PlayingDetailPage(vm);
+            using var page = new PlayingDetailControl(vm);
             (Rect Slot, bool Portrait)? first = null;
             int previewReveals = 0;
             long observer = page.Cover.RegisterPropertyChangedCallback(UIElement.OpacityProperty, (_, _) =>
@@ -196,7 +196,7 @@ public sealed partial class ProbeApp
                 PlaybackHdrEffectivePeakNits = peak,
                 PlaybackHdrDisplayId = output.DisplayId.Value
             };
-            using var page = new PlayingDetailPage(vm);
+            using var page = new PlayingDetailControl(vm);
             window.Content = page;
             try
             {
@@ -241,7 +241,7 @@ public sealed partial class ProbeApp
                 IsFluidBackgroundEnabled = true,
                 LyricPageBackgroundHash = Path.Combine(AppContext.BaseDirectory, "Assets", "default_cover_white.png")
             };
-            using var page = new PlayingDetailPage(vm) { Width = 1000, Height = 1320 };
+            using var page = new PlayingDetailControl(vm) { Width = 1000, Height = 1320 };
             var host = new Canvas();
             host.Children.Add(page);
             window.Content = host;
@@ -268,7 +268,7 @@ public sealed partial class ProbeApp
             // The Canvas measures an explicit page viewport even when its bottom is outside the test window.
             // This reaches the portrait text/cover breakpoint on both short and tall test displays.
             var vm = new AppViewModel { LyricPageBackgroundHash = coverPath };
-            using var page = new PlayingDetailPage(vm) { Width = 1000, Height = 1320 };
+            using var page = new PlayingDetailControl(vm) { Width = 1000, Height = 1320 };
             var host = new Canvas();
             host.Children.Add(page);
             window.Content = host;

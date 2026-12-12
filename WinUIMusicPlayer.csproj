@@ -47,7 +47,7 @@
     <None Remove="View\FolderBrowsePage.xaml" />
     <None Remove="View\MainPage.xaml" />
     <None Remove="View\MusicBrowsePage.xaml" />
-    <None Remove="View\PlayingDetailPage.xaml" />
+    <None Remove="View\PlayingDetailControl.xaml" />
     <None Remove="View\PlayListPage.xaml" />
     <None Remove="View\PlayListSongPage.xaml" />
     <None Remove="View\SettingsPage.xaml" />
@@ -199,7 +199,7 @@
     <Page Update="View\MainPage.xaml">
       <Generator>MSBuild:Compile</Generator>
     </Page>
-    <Page Update="View\PlayingDetailPage.xaml">
+    <Page Update="View\PlayingDetailControl.xaml">
       <Generator>MSBuild:Compile</Generator>
     </Page>
     <Page Update="View\SongFolderListPage.xaml">

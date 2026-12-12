@@ -48,7 +48,7 @@ public sealed partial class App
         return stream.ToArray();
     }
 
-    private async Task CheckQueueLifecycleAsync(Frame frame)
+    private async Task CheckQueueLifecycleAsync(ContentControl frame)
     {
         var png = await MakeArtwork(150, 150, 128);
         var otherPng = await MakeArtwork(150, 150, 64);
@@ -196,7 +196,7 @@ public sealed partial class App
             "full-queue backpressure eventually serves every visible and background request exactly once");
     }
 
-    private async Task CheckVisibleCoversAsync(Frame frame, ListViewBase list, byte[] png, byte[] replacement)
+    private async Task CheckVisibleCoversAsync(ContentControl frame, ListViewBase list, byte[] png, byte[] replacement)
     {
         var tracks = Enumerable.Range(list is GridView ? 5000 : 4000, 250).Select(id => QueuedCover(id)).ToArray();
         var first = tracks[0];
@@ -288,7 +288,7 @@ public sealed partial class App
         list.ContainerContentChanging -= PopulateArtwork;
     }
 
-    private async Task CheckNestedScrollViewItemsRepeaterAsync(Frame frame, byte[] png)
+    private async Task CheckNestedScrollViewItemsRepeaterAsync(ContentControl frame, byte[] png)
     {
         var tracks = Enumerable.Range(5500, 12).Select(id => QueuedCover(id)).ToArray();
         ToolUtils.TestRead = (request, _) => Task.FromResult<CoverData?>(new CoverData(png, request));
@@ -387,7 +387,7 @@ public sealed partial class App
         else if (!args.InRecycleQueue && args.Phase < 3) args.RegisterUpdateCallback(PopulateArtwork);
     }
 
-    private async Task CheckFixedArtworkAsync(Frame frame, byte[] png)
+    private async Task CheckFixedArtworkAsync(ContentControl frame, byte[] png)
     {
         var host = new Grid();
         frame.Content = host;
@@ -457,7 +457,7 @@ public sealed partial class App
         frame.Content = null;
     }
 
-    private async Task CheckWindowResizeRetryAfterFailureAsync(Frame frame, byte[] png)
+    private async Task CheckWindowResizeRetryAfterFailureAsync(ContentControl frame, byte[] png)
     {
         var originalSize = MainWindow.AppWindow.ClientSize;
         var host = new Grid

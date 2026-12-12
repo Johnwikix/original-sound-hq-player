@@ -26,7 +26,7 @@ public sealed partial class ProbeApp
             PlaybackHdrWhiteNits = white,
             PlaybackHdrEffectivePeakNits = peak
         };
-        using var page = new PlayingDetailPage(app);
+        using var page = new PlayingDetailControl(app);
         var marker = new Border { Background = new SolidColorBrush(Colors.Blue), Width = 20, Height = 20,
             HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Top };
         var root = new Grid();

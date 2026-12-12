@@ -15,7 +15,7 @@
     mc:Ignorable="d">
 
     <Grid>
-        <Grid RowDefinitions="*,Auto">
+        <Grid x:Name="BrowseSurface" RowDefinitions="*,Auto">
             <Grid Grid.Row="0" Margin="0,32,0,0">
                 <NavigationView
                     x:Name="NavigationViewControl"
@@ -67,8 +67,7 @@
                             </NavigationViewItem.Content>
                         </NavigationViewItem>
                     </NavigationView.MenuItems>
-                    <!-- The library, folders, playlists and settings each use one cache entry. -->
-                    <Frame CacheSize="4" x:Name="MainFrame" Background="Transparent" />
+                    <local:BrowseHost x:Name="MainFrame" Background="Transparent" />
                 </NavigationView>
             </Grid>
             <Grid
@@ -92,11 +91,8 @@
                             x:Name="ProgressSlider"
                             IsEnabled="{x:Bind ViewModel.AppViewModel.CanSeekDisplayedPlayback, Mode=OneWay}"
                             VerticalAlignment="Center"
-                            Loaded="ProgressSlider_Loaded"
                             Maximum="{x:Bind ViewModel.AppViewModel.ProgressSliderMax, Mode=TwoWay}"
                             Minimum="0"
-                            PointerEntered="ProgressSlider_PointerEntered"
-                            PointerExited="ProgressSlider_PointerExited"
                             Style="{StaticResource PlaybackSliderStyle}"
                             ThumbToolTipValueConverter="{StaticResource AdvancedThumbToolTipValueConverter}"
                             Value="{x:Bind ViewModel.AppViewModel.ProgressSlider, Mode=TwoWay}" />
@@ -400,7 +396,6 @@
                             Background="Transparent"
                             BorderBrush="Transparent"
                             BorderThickness="0"
-                            PointerWheelChanged="VolumeButton_PointerWheelChanged"
                             Style="{StaticResource MenuButtonStyle}">
                             <FontIcon
                                 x:Name="VolumeSliderIcon"
@@ -434,9 +429,6 @@
                                             VerticalAlignment="Center"
                                             Maximum="100"
                                             Minimum="0"
-                                            PointerEntered="VolumeSlider_PointerEntered"
-                                            PointerExited="VolumeSlider_PointerExited"
-                                            PointerWheelChanged="VolumeSlider_PointerWheelChanged"
                                             Value="{x:Bind ViewModel.AppViewModel.Volume, Mode=TwoWay}" />
                                         <TextBlock
                                             Width="30"
@@ -486,68 +478,6 @@
                                 Opacity="{x:Bind tools:BindUtils.DesktopLyricsButtonOpacity(ViewModel.DesktopLyrics.IsEnabled), Mode=OneWay}"
                                 TextAlignment="Center" />
                         </Button>
-                        <TeachingTip
-                            x:Name="CurrentPlayListTeachingTip"
-                            Closed="CurrentPlayListTeachingTip_Closed"
-                            IsLightDismissEnabled="True"
-                            Target="{x:Bind CurrentPlayListButton}">
-                            <TeachingTip.Content>
-                                <Grid Width="290" RowDefinitions="Auto,*">
-                                    <ListView
-                                        x:Name="CurrentPlayListView"
-                                        Grid.Row="1"
-                                        Width="290"
-                                        MaxHeight="400"
-                                        Margin="0,4,0,0"
-                                        AllowDrop="True"
-                                        CanDragItems="True"
-                                        CanReorderItems="True"
-                                        DoubleTapped="CurrentPlayListView_DoubleTapped"
-                                        DragItemsCompleted="CurrentPlayListView_DragItemsCompleted"
-                                        DragItemsStarting="CurrentPlayListView_DragItemsStarting"
-                                        ItemsSource="{x:Bind ViewModel.AppViewModel.CurrentPlayingList, Mode=OneWay}">
-                                        <ListView.ItemTemplate>
-                                            <DataTemplate x:DataType="model:Music">
-                                                <TextBlock
-                                                    Margin="5"
-                                                    VerticalAlignment="Center"
-                                                    Text="{x:Bind Title, Mode=OneWay}"
-                                                    TextTrimming="CharacterEllipsis" />
-                                            </DataTemplate>
-                                        </ListView.ItemTemplate>
-                                    </ListView>
-
-                                    <Border Style="{StaticResource FloatingLocateSurfaceStyle}" Grid.Row="1">
-                                        <Button
-                                            x:Name="LocateCurrentTrackButton"
-                                            x:Uid="LocateCurrentTrackButton"
-                                            Style="{StaticResource FloatingLocateButtonStyle}"
-                                            Click="LocateCurrentTrackButton_Click"
-                                            IsEnabled="{x:Bind ViewModel.CanLocateCurrentTrack(ViewModel.AppViewModel.SelectedPlaybackMusic, ViewModel.AppViewModel.CurrentPlayingList.Count, ViewModel.State.Queue.Version), Mode=OneWay}">
-                                            <BitmapIcon Style="{StaticResource LocateCurrentTrackIconStyle}" />
-                                        </Button>
-                                    </Border>
-                                    <Button
-                                        x:Name="CloseButton"
-                                        Width="24"
-                                        Height="24"
-                                        Margin="0,0,4,0"
-                                        Padding="0"
-                                        HorizontalAlignment="Right"
-                                        VerticalAlignment="Top"
-                                        Background="Transparent"
-                                        BorderThickness="0"
-                                        Canvas.ZIndex="999"
-                                        Click="CurrentPlayListTeachingTipCloseButton_Click">
-                                        <FontIcon
-                                            FontFamily="Segoe MDL2 Assets"
-                                            FontSize="12"
-                                            Foreground="{ThemeResource SystemControlForegroundBaseMediumBrush}"
-                                            Glyph="&#xE711;" />
-                                    </Button>
-                                </Grid>
-                            </TeachingTip.Content>
-                        </TeachingTip>
                         <Button
                             x:Name="PlayModeButton"
                             Margin="10"
@@ -565,7 +495,69 @@
                 </Grid>
             </Grid>
         </Grid>
-        <Frame CacheSize="0" x:Name="PlayingFrame" Visibility="Collapsed" />
+        <ContentControl x:Name="PlaybackHost" Visibility="Collapsed"
+            HorizontalContentAlignment="Stretch" VerticalContentAlignment="Stretch" />
+        <TeachingTip
+            x:Name="CurrentPlayListTeachingTip"
+            Closed="CurrentPlayListTeachingTip_Closed"
+            IsLightDismissEnabled="True">
+            <TeachingTip.Content>
+                <Grid Width="290" RowDefinitions="Auto,*">
+                    <ListView
+                        x:Name="CurrentPlayListView"
+                        Grid.Row="1"
+                        Width="290"
+                        MaxHeight="400"
+                        Margin="0,4,0,0"
+                        AllowDrop="True"
+                        CanDragItems="True"
+                        CanReorderItems="True"
+                        DoubleTapped="CurrentPlayListView_DoubleTapped"
+                        DragItemsCompleted="CurrentPlayListView_DragItemsCompleted"
+                        DragItemsStarting="CurrentPlayListView_DragItemsStarting"
+                        ItemsSource="{x:Bind ViewModel.AppViewModel.CurrentPlayingList, Mode=OneWay}">
+                        <ListView.ItemTemplate>
+                            <DataTemplate x:DataType="model:Music">
+                                <TextBlock
+                                    Margin="5"
+                                    VerticalAlignment="Center"
+                                    Text="{x:Bind Title, Mode=OneWay}"
+                                    TextTrimming="CharacterEllipsis" />
+                            </DataTemplate>
+                        </ListView.ItemTemplate>
+                    </ListView>
+
+                    <Border Style="{StaticResource FloatingLocateSurfaceStyle}" Grid.Row="1">
+                        <Button
+                            x:Name="LocateCurrentTrackButton"
+                            x:Uid="LocateCurrentTrackButton"
+                            Style="{StaticResource FloatingLocateButtonStyle}"
+                            Click="LocateCurrentTrackButton_Click"
+                            IsEnabled="{x:Bind ViewModel.CanLocateCurrentTrack(ViewModel.AppViewModel.SelectedPlaybackMusic, ViewModel.AppViewModel.CurrentPlayingList.Count, ViewModel.State.Queue.Version), Mode=OneWay}">
+                            <BitmapIcon Style="{StaticResource LocateCurrentTrackIconStyle}" />
+                        </Button>
+                    </Border>
+                    <Button
+                        x:Name="CloseButton"
+                        Width="24"
+                        Height="24"
+                        Margin="0,0,4,0"
+                        Padding="0"
+                        HorizontalAlignment="Right"
+                        VerticalAlignment="Top"
+                        Background="Transparent"
+                        BorderThickness="0"
+                        Canvas.ZIndex="999"
+                        Click="CurrentPlayListTeachingTipCloseButton_Click">
+                        <FontIcon
+                            FontFamily="Segoe MDL2 Assets"
+                            FontSize="12"
+                            Foreground="{ThemeResource SystemControlForegroundBaseMediumBrush}"
+                            Glyph="&#xE711;" />
+                    </Button>
+                </Grid>
+            </TeachingTip.Content>
+        </TeachingTip>
         <trackControls:FavoriteM3u8Notice Margin="16,44,16,0" MaxWidth="720" VerticalAlignment="Top" />
         <Grid
             x:Name="AppTitleBar"

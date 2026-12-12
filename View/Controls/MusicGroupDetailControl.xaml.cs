@@ -86,6 +86,7 @@ namespace WinUIMusicPlayer.View.Controls
 
         private void OnLoaded(object sender, RoutedEventArgs e)
         {
+            Bindings.Initialize();
             ViewModel.Activate();
             ViewModel.SetPageKind(DetailKind);
             ViewModel.RefreshFromAppState();
@@ -93,7 +94,15 @@ namespace WinUIMusicPlayer.View.Controls
 
         private void OnUnloaded(object sender, RoutedEventArgs e)
         {
+            if (IsLoaded) DispatcherQueue.TryEnqueue(DetachIfUnloaded);
+            else DetachIfUnloaded();
+        }
+
+        private void DetachIfUnloaded()
+        {
+            if (IsLoaded) return;
             _centering.Cancel();
+            Bindings.StopTracking();
             ViewModel.Dispose();
         }
 

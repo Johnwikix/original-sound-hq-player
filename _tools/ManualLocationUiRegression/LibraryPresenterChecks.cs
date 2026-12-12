@@ -84,6 +84,25 @@ internal sealed partial class TestWindow
         Check(_app.RefreshCount > refreshesBeforeReentry, "sidebar reentry refreshes the active source");
     }
 
+    private async Task CheckColdReturn()
+    {
+        var song = await Open("song");
+        double top = await Position(Songs(song), 520);
+        await Open("album");
+        await Task.Delay(8600);
+        Check(song.Content is null, "inactive song tab is released while the library stays open");
+        var replacement = await Open("song");
+        Check(!ReferenceEquals(song, replacement), "return after idle creates a fresh tab");
+        CheckTop(Songs(replacement), 520, top, "song list after idle");
+        _shell.NavigateToFoldersPage();
+        await Task.Delay(3000);
+        Check(replacement.Content is null, "leaving the library clears the old tree");
+        _shell.NavigateToMusicBrowsePage();
+        await Wait(() => ActiveTab is SongListPage { IsLoaded: true });
+        await Task.Delay(500);
+        CheckTop(Songs(ActiveTab!), 520, top, "song list after browser expiry");
+    }
+
     private async Task CheckSelectorLayoutStressAsync()
     {
         var navigation = _shell.ShellNavigation;
@@ -91,6 +110,11 @@ internal sealed partial class TestWindow
         var sizes = new List<Windows.Foundation.Size>();
         var originalPosition = AppWindow.Position;
         var originalSize = AppWindow.Size;
+        // The manual test toolbar can occupy the entire client area when testing
+        // fractional scaling at 420x300, starving the virtualizing list of a viewport.
+        var toolbar = _root.Children[0];
+        var previousVisibility = toolbar.Visibility;
+        toolbar.Visibility = Visibility.Collapsed;
         double scale = await SelectorStress.PreferFractionalDisplayAsync(this, root);
         _shell.Content = null;
         navigation.Content = _shell.ShellFrame;
@@ -133,6 +157,7 @@ internal sealed partial class TestWindow
             _shell.Content = _shell.ShellFrame;
             AppWindow.Move(originalPosition);
             AppWindow.Resize(originalSize);
+            toolbar.Visibility = previousVisibility;
         }
     }
 
@@ -151,7 +176,7 @@ internal sealed partial class TestWindow
     private async Task CheckEmptyAndFavourite()
     {
         var browser = _shell.CurrentLibraryPage!;
-        var placeholder = (Grid)browser.FindName("EmptyLibraryGrid");
+        var placeholder = (FrameworkElement)browser.FindName("EmptyLibraryGrid");
         try
         {
             _app.LibraryEmptyVisibility = Visibility.Visible;

@@ -172,12 +172,19 @@ internal sealed partial class TestWindow : Window
                 DispatcherQueue.TryEnqueue(Close);
                 return;
             }
+            if (Environment.GetEnvironmentVariable("LIBRARY_EXPIRY_CHECK") == "1")
+            {
+                await CheckColdReturn();
+                DispatcherQueue.TryEnqueue(Close);
+                return;
+            }
             if (Environment.GetEnvironmentVariable("LIBRARY_PRESENTER_CHECK") == "1")
             {
                 await CheckTabPresenter();
                 await CheckNavigation();
                 await CheckCrossDetailsNavigation();
                 await CheckBrowsePositions();
+                await CheckColdReturn();
                 await CheckEmptyAndFavourite();
                 await CheckSelectorLayoutStressAsync();
                 await UiLayoutDiagnostics.StopAsync();
@@ -435,7 +442,7 @@ internal sealed partial class TestWindow : Window
         vm.SelectedPageTag = "folder";
         await Task.Delay(150);
         Check(_shell.ShellFrame.Content is FolderBrowsePage && _shell.CurrentLibraryPage is null,
-            "folder navigation uses the main shell Frame and updates the active browser");
+            "folder navigation uses the browse host and updates the active browser");
         _app.PageType = "folder";
         _app.IsBackBtnEnable = true;
         _shell.NavigateToMusicBrowsePage();
@@ -448,8 +455,7 @@ internal sealed partial class TestWindow : Window
         vm.AlbumButtonCommand.Execute(_all[0].Album);
         await Task.Delay(150);
         Check(ReferenceEquals(browser, _shell.CurrentLibraryPage), "cross-link reuses the cached outer browser");
-        Check(browser.NavigationCacheMode == Microsoft.UI.Xaml.Navigation.NavigationCacheMode.Enabled,
-            "outer browser opts into navigation caching");
+        Check(_shell.ShellFrame.HasPendingPage, "short returns retain at most the last inactive view");
         Check(ActiveTab is AlbumPage { ViewModel.IsInDetailMode: true } && vm.SelectedPageTag == "album"
             && ReferenceEquals(_app.CurrentAlbumObj, _all[0]), "playbar cross-link opens the requested album detail");
         Check(Equals(Selector.SelectedItem?.Tag, "album")

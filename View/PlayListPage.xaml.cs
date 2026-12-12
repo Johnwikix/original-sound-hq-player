@@ -7,20 +7,18 @@ using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Input;
 using Microsoft.UI.Xaml.Media;
 using Microsoft.UI.Xaml.Media.Animation;
-using Microsoft.UI.Xaml.Navigation;
 using System;
 using System.Collections.Generic;
 using WinRT;
 using WinUIMusicPlayer.Behaviors;
 using WinUIMusicPlayer.Helper;
 using WinUIMusicPlayer.Model;
-using WinUIMusicPlayer.Services.NavigationService;
 using WinUIMusicPlayer.Utils;
 using WinUIMusicPlayer.ViewModel;
 
 namespace WinUIMusicPlayer.View
 {
-    public sealed partial class PlayListPage : Page, INavigatable
+    public sealed partial class PlayListPage : Page, IBrowsePage
     {
         private readonly ConnectedAnimationScope _coverAnimation;
         private readonly CoverGridItemHover.Tracker _hover;
@@ -39,7 +37,6 @@ namespace WinUIMusicPlayer.View
             _coverAnimation = new ConnectedAnimationScope(this, "PlaylistCover");
             _hover = CoverGridItemHover.For(PlayListGridView);
             DataContext = this;
-            NavigationCacheMode = NavigationCacheMode.Enabled;
             Loaded += OnLoaded;
             Unloaded += OnUnloaded;
         }
@@ -118,15 +115,19 @@ namespace WinUIMusicPlayer.View
             }
         }
 
-        public void ReceiveNavigationParameter(object parameter)
+        void IBrowsePage.Release()
         {
-            ViewModel.ReceiveNavigation();
+            Bindings.StopTracking();
+            PlayListGridView.ItemsSource = null;
+            DetailView.ReleaseView();
         }
 
-        protected override void OnNavigatedTo(NavigationEventArgs e)
+        bool IBrowsePage.ReuseOnReturn => true;
+
+        void IBrowsePage.Enter(BrowseHost host, bool returning)
         {
-            base.OnNavigatedTo(e);
             _isCurrent = true;
+            Bindings.Initialize();
             DetailView.ViewModel.IsClosingForTransition = false;
             ViewModel.ReceiveNavigation();
             ViewModel.SetEditMode(false);
@@ -321,12 +322,12 @@ namespace WinUIMusicPlayer.View
             DetailView.ViewModel.RefreshFromAppState();
         }
 
-        protected override void OnNavigatedFrom(NavigationEventArgs e)
+        void IBrowsePage.Leave()
         {
             _isCurrent = false;
             _resetScrollOnEntry = true;
             DetachViewHandlers();
-            base.OnNavigatedFrom(e);
+            Bindings.StopTracking();
         }
 
         public void RefreshDetailView() { }

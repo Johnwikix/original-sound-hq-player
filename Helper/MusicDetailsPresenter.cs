@@ -12,10 +12,10 @@ using WinUIMusicPlayer.View.Controls;
 
 namespace WinUIMusicPlayer.Helper;
 
-/// <summary>当前页面拥有的临时详情层。Frame、来源页面和列表始终保留，不创建返回导航。</summary>
+/// <summary>当前页面拥有的临时详情层。宿主、来源页面和列表始终保留，不创建返回导航。</summary>
 public sealed class MusicDetailsPresenter : IDisposable
 {
-    private readonly Frame _frame;
+    private readonly ContentControl _frame;
     private readonly ConnectedAnimationScope _cover;
     private readonly ConnectedAnimationScope _title;
     private readonly UISettings _settings = new();
@@ -34,12 +34,12 @@ public sealed class MusicDetailsPresenter : IDisposable
     public MusicDetailsPanel? CurrentDetails => _host?.Content as MusicDetailsPanel;
     public bool IsOpen => CurrentDetails is not null;
 
-    public MusicDetailsPresenter(Frame frame)
+    public MusicDetailsPresenter(ContentControl frame)
     {
         _frame = frame;
         _cover = new ConnectedAnimationScope(frame, "MusicDetailsCover");
         _title = new ConnectedAnimationScope(frame, "MusicDetailsTitle");
-        frame.Navigating += FrameNavigating;
+        if (frame is Frame native) native.Navigating += FrameNavigating;
         frame.Unloaded += FrameUnloaded;
     }
     public bool Show(MusicDetailsRequest request, FrameworkElement? sourceCover = null, FrameworkElement? sourceTitle = null)
@@ -289,7 +289,7 @@ public sealed class MusicDetailsPresenter : IDisposable
     public void Dispose()
     {
         Dismiss();
-        _frame.Navigating -= FrameNavigating;
+        if (_frame is Frame native) native.Navigating -= FrameNavigating;
         _frame.Unloaded -= FrameUnloaded;
         _cover.Dispose();
         _title.Dispose();

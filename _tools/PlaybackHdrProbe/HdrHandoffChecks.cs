@@ -38,7 +38,7 @@ public sealed partial class ProbeApp
         bool animationsEnabled = new Windows.UI.ViewManagement.UISettings().AnimationsEnabled;
         root.Background = new SolidColorBrush(Colors.Black);
         var previousPage = new Border { Background = new SolidColorBrush(Colors.Blue) };
-        var frame = new Frame { Visibility = Visibility.Collapsed };
+        var frame = new ContentControl { Visibility = Visibility.Collapsed, HorizontalContentAlignment = HorizontalAlignment.Stretch, VerticalContentAlignment = VerticalAlignment.Stretch };
         root.Children.Add(previousPage);
         root.Children.Add(frame);
         WinUIMusicPlayer.App.MainWindow = window;
@@ -51,7 +51,7 @@ public sealed partial class ProbeApp
             PlaybackHdrWhiteNits = white,
             PlaybackHdrEffectivePeakNits = peak
         };
-        using var page = new PlayingDetailPage(model);
+        using var page = new PlayingDetailControl(model);
         CanvasSolidColorBrush? marker = null;
         CanvasDevice? markerDevice = null;
         bool failFirstDraw = false;
@@ -90,13 +90,10 @@ public sealed partial class ProbeApp
                 sdr.Draw += (_, e) => e.DrawingSession.Clear(Colors.Red);
             }
         };
-        using var services = new ServiceCollection().AddSingleton(page).BuildServiceProvider();
-        var navigation = new NavigationService(services, NullLogger<NavigationService>.Instance);
-        navigation.Initialize(frame);
-        navigation.RegisterPage<PlayingDetailPage>();
+        using var navigation = new PlaybackOverlay(frame, () => page, NullLogger<PlaybackOverlay>.Instance);
         long opacityToken = frame.RegisterPropertyChangedCallback(UIElement.OpacityProperty, (_, _) =>
         {
-            if (navigation.IsPreparingShow && frame.Opacity == 1 && frame.RenderTransform is TranslateTransform)
+            if (navigation.IsPreparingShow && frame.Opacity == 1 && navigation.IsMoving)
                 slideStartedAt = Stopwatch.GetTimestamp();
         });
         var uiTimer = root.DispatcherQueue.CreateTimer();
@@ -346,7 +343,7 @@ public sealed partial class ProbeApp
                 }]);
                 long start = frame.RegisterPropertyChangedCallback(UIElement.OpacityProperty, (_, _) =>
                 {
-                    if (navigation.IsPreparingShow && frame.Opacity == 1 && frame.RenderTransform is TranslateTransform)
+                    if (navigation.IsPreparingShow && frame.Opacity == 1 && navigation.IsMoving)
                     {
                         startedAt = Progress();
                         lastSubmitted = startedAt;
@@ -437,7 +434,7 @@ public sealed partial class ProbeApp
 
             void OnRendering(object? sender, object args)
             {
-                if (navigation.IsPreparingShow && frame.Opacity == 1 && frame.RenderTransform is TranslateTransform)
+                if (navigation.IsPreparingShow && frame.Opacity == 1 && navigation.IsMoving)
                 {
                     sceneDrawsDuringSlide = hdrSubmissions;
                     lyricTimeDuringSlide = readLyricTime!();
@@ -456,10 +453,10 @@ public sealed partial class ProbeApp
             previousPage.Visibility = Visibility.Visible;
             model.IsPlayingDetailVisible = true;
             slideStartedAt = 0;
-            navigation.Show(typeof(PlayingDetailPage), duration, onCompleted: () => completionCount++, onRevealing: () =>
+            navigation.Show(duration, onCompleted: () => completionCount++, onRevealing: () =>
             {
                 revealCount++;
-                bool animated = frame.ReadLocalValue(UIElement.RenderTransformProperty) != DependencyProperty.UnsetValue;
+                bool animated = navigation.IsMoving;
                 if (model.PlaybackHdrActive && hdrReadyAt != 0)
                 {
                     revealMilliseconds = Stopwatch.GetElapsedTime(hdrReadyAt).TotalMilliseconds;
@@ -483,11 +480,11 @@ public sealed partial class ProbeApp
                 onCompleted?.Invoke();
             });
             await WaitUntilAsync(() => closed && frame.Visibility == Visibility.Collapsed && frame.Opacity == 1
-                && frame.ReadLocalValue(UIElement.RenderTransformProperty) == DependencyProperty.UnsetValue, "navigation dismissal");
+                && !navigation.IsMoving, "navigation dismissal");
         }
 
         Task WaitForSlideAsync() => WaitUntilAsync(() => navigation.IsPreparingShow && frame.Opacity == 1
-            && frame.RenderTransform is TranslateTransform && previousPage.Visibility == Visibility.Visible,
+            && navigation.IsMoving && previousPage.Visibility == Visibility.Visible,
             "active HDR slide");
 
         async Task VerifySdrFallbackAsync(int expectedCompletions, bool requireReportedFailure = true)

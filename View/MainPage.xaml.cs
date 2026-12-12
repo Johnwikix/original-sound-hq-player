@@ -1,12 +1,11 @@
 using WinUIMusicPlayer.Controls;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
 using Microsoft.UI.Dispatching;
 using Microsoft.UI.Windowing;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
-using Microsoft.UI.Xaml.Controls.Primitives;
 using Microsoft.UI.Xaml.Input;
-using Microsoft.UI.Xaml.Media.Animation;
 using System;
 using System.Threading.Tasks;
 using Windows.Foundation;
@@ -41,27 +40,34 @@ namespace WinUIMusicPlayer.View
         public AddPlayListDialog AddPlayListDialog { get => field ??= new AddPlayListDialog(); set; }
         /// <summary>系统文本缩放绑定根：ActualHeight 无变更通知，经此 INPC 服务随系统设置联动。</summary>
         public TextScaleService TextScale => TextScaleService.Instance;
-        private readonly INavigationService _playingNavigation;
+        private readonly PlaybackOverlay _playingNavigation;
         private bool _isPageTransitioning = false;
 
         private readonly ListViewCentering _queueCentering;
         private readonly PlaybackSelectionTracker _playbackSelection;
         internal MusicBrowsePage? CurrentLibraryPage => MainFrame.Content as MusicBrowsePage;
 
-        public bool IsPlayingDetailVisible => PlayingFrame.Visibility == Visibility.Visible;
-        //private ToolTip _progressToolTip = new();
+        public bool IsPlayingDetailVisible => PlaybackHost.Visibility == Visibility.Visible;
         public MainPage(MainViewModel viewModel)
         {
             InitializeComponent();
             WinUIMusicPlayer.Services.UiLayoutDiagnostics.Track(this);
             WinUIMusicPlayer.Services.UiLayoutDiagnostics.TrackShell(NavigationViewControl);
-            NavigationCacheMode = Microsoft.UI.Xaml.Navigation.NavigationCacheMode.Disabled;
             ViewModel = viewModel;
             DataContext = this;
-            var navigationServiceFactory = App.Services.GetRequiredService<INavigationServiceFactory>();
-            _playingNavigation = navigationServiceFactory.CreateNavigationService(PlayingFrame);
-            _playingNavigation.RegisterPage<PlayingDetailPage>();
+            var input = new PlaybackBarInput(viewModel);
+            input.Attach(ProgressSlider, VolumeButton, VolumeSlider);
+            _playingNavigation = new PlaybackOverlay(PlaybackHost,
+                () => new PlayingDetailControl(App.Services.GetRequiredService<PlayingDetailViewModel>(), input, OpenQueue),
+                App.GetLogger<PlaybackOverlay>(), BrowseSurface);
+            MainFrame.CreatePage = CreateBrowsePage;
+            MainFrame.ReportError = static error => App.GetLogger<BrowseHost>().LogWarning(error, "浏览导航动画或清理失败");
             _detailsPresenter = new MusicDetailsPresenter(MainFrame);
+            MainFrame.Navigating += _detailsPresenter.Dismiss;
+            var shutdown = App.Services.GetRequiredService<ShutdownCoordinator>();
+            shutdown.RegisterCleanup(MainFrame.Shutdown);
+            shutdown.RegisterCleanup(_detailsPresenter.Dispose);
+            shutdown.RegisterCleanup(_playingNavigation.Dispose);
             _queueCentering = new ListViewCentering(CurrentPlayListView);
             _playbackSelection = new PlaybackSelectionTracker(CurrentPlayListView, ViewModel.AppViewModel, queue: true);
             Loaded += MainPage_Loaded;
@@ -128,6 +134,19 @@ namespace WinUIMusicPlayer.View
             return dialog;
         }
 
+        private static Page CreateBrowsePage(Type type)
+        {
+            if (type == typeof(HomePage)) return new HomePage();
+            if (type == typeof(AddFolderPage)) return new AddFolderPage();
+            if (type == typeof(MusicBrowsePage)) return new MusicBrowsePage();
+            if (type == typeof(FolderBrowsePage)) return new FolderBrowsePage();
+            if (type == typeof(PlayListPage)) return new PlayListPage();
+            if (type == typeof(StatsPage)) return new StatsPage();
+            if (type == typeof(ListeningReportPage)) return new ListeningReportPage();
+            if (type == typeof(SettingsPage)) return new SettingsPage();
+            throw new ArgumentOutOfRangeException(nameof(type));
+        }
+
         private void NavigateToStartupEntry(string entry)
         {
             foreach (var item in NavigationViewControl.MenuItems)
@@ -147,23 +166,17 @@ namespace WinUIMusicPlayer.View
                 "Stats" => typeof(StatsPage),
                 _ => typeof(HomePage)
             };
-            if (!NavigateTo(pageType, null, new EntranceNavigationTransitionInfo()))
-                throw new InvalidOperationException($"Frame navigation to {pageType.Name} failed.");
+            if (!NavigateTo(pageType))
+                throw new InvalidOperationException($"Navigation to {pageType.Name} failed.");
         }
 
         public void NavigateToSettingsPage()
         {
-            if (PlayingFrame.Visibility is Visibility.Visible)
-            {
-                NavigationViewControl.Visibility = Visibility.Visible;
-                ViewModel.AppViewModel.IsPlayingDetailVisible = false;
-                ViewModel.AppViewModel.IsPointerOverTitleBar = true;
-                _playingNavigation.Dismiss(300);
-            }
+            if (IsPlayingDetailVisible) NavigatebackToMusicBrowsePage();
             if (MainFrame.Content is not SettingsPage)
             {
                 NavigationViewControl.SelectedItem = NavigationViewControl.SettingsItem;
-                NavigateTo(typeof(SettingsPage), null, new EntranceNavigationTransitionInfo());
+                NavigateTo(typeof(SettingsPage));
             }
         }
 
@@ -198,7 +211,7 @@ namespace WinUIMusicPlayer.View
 
             if (targetType is not null && MainFrame.Content?.GetType() != targetType)
             {
-                NavigateTo(targetType, null, new EntranceNavigationTransitionInfo());
+                NavigateTo(targetType);
             }
         }
 
@@ -216,13 +229,14 @@ namespace WinUIMusicPlayer.View
             if (_isPageTransitioning) return;
             _isPageTransitioning = true;
 
-            if (PlayingFrame.Visibility is Visibility.Collapsed)
+            if (PlaybackHost.Visibility is Visibility.Collapsed)
             {
+                CloseQueue();
                 var app = ViewModel.AppViewModel;
                 void OnShowCompleted()
                 {
                     app.ResumeBrowsePublication();
-                    if (PlayingFrame.Visibility == Visibility.Collapsed)
+                    if (PlaybackHost.Visibility == Visibility.Collapsed)
                     {
                         NavigationViewControl.Visibility = Visibility.Visible;
                         ViewModel.AppViewModel.IsPlayingDetailVisible = false;
@@ -233,7 +247,7 @@ namespace WinUIMusicPlayer.View
                 }
                 app.IsPlayingDetailVisible = true;
                 app.IsPointerOverTitleBar = false;
-                _playingNavigation.Show(typeof(PlayingDetailPage), 300, onCompleted: OnShowCompleted,
+                _playingNavigation.Show(280, onCompleted: OnShowCompleted,
                     onRevealing: () => NavigationViewControl.Visibility = Visibility.Collapsed,
                     onEntranceStarted: app.ResumeBrowsePublication, onPreparingHdr: app.PauseBrowsePublication);
             }
@@ -243,13 +257,23 @@ namespace WinUIMusicPlayer.View
             }
         }
 
+        private void CloseQueue()
+        {
+            if (!CurrentPlayListTeachingTip.IsOpen && CurrentPlayListTeachingTip.Target is null) return;
+            CurrentPlayListTeachingTip.IsOpen = false;
+            CurrentPlayListTeachingTip.Target = null;
+            _queueCentering.Cancel();
+            ViewModel.AppViewModel.State.Queue.EndReorder(CurrentPlayListView);
+        }
+
         public void NavigatebackToMusicBrowsePage()
         {
+            CloseQueue();
             bool cancellingEntrance = _playingNavigation.IsPreparingShow;
             if (_isPageTransitioning && !cancellingEntrance) return;
             _isPageTransitioning = true;
 
-            if (PlayingFrame.Visibility is Visibility.Visible)
+            if (PlaybackHost.Visibility is Visibility.Visible)
             {
                 void OnDismissed()
                 {
@@ -259,7 +283,7 @@ namespace WinUIMusicPlayer.View
                 NavigationViewControl.Visibility = Visibility.Visible;
                 ViewModel.AppViewModel.IsPlayingDetailVisible = false;
                 ViewModel.AppViewModel.IsPointerOverTitleBar = true;
-                _playingNavigation.Dismiss(300, onCompleted: cancellingEntrance ? null : OnDismissed);
+                _playingNavigation.Dismiss(200, onCompleted: cancellingEntrance ? null : OnDismissed);
             }
             else
             {
@@ -307,96 +331,6 @@ namespace WinUIMusicPlayer.View
             HandleBackNavigation();
         }
 
-        private void ProgressSlider_Loaded(object sender, RoutedEventArgs e)
-        {
-            var thumb = FindVisualChild<Thumb>(ProgressSlider);
-            if (thumb is not null)
-            {
-                thumb.DragStarted += Thumb_DragStarted;
-                thumb.DragCompleted += Thumb_DragCompleted;
-                //thumb.DragDelta += (s, e) =>
-                //{
-                //    _progressToolTip?.Content = ViewModel.AppViewModel.ProgressSliderThumbTipText;
-                //};
-                //ToolTipService.SetToolTip(thumb, _progressToolTip);
-                //_progressToolTip.Opened += (s, e) =>
-                //    _progressToolTip.Content = ViewModel.AppViewModel.ProgressSliderThumbTipText;
-            }
-        }
-
-        private void ProgressSlider_PointerEntered(object sender, PointerRoutedEventArgs e)
-        {
-            ViewModel.AppViewModel.IsMouseOverProgressBar = true;
-        }
-
-        private void ProgressSlider_PointerExited(object sender, PointerRoutedEventArgs e)
-        {
-            ViewModel.AppViewModel.IsMouseOverProgressBar = false;
-        }
-
-        private void VolumeSlider_PointerEntered(object sender, PointerRoutedEventArgs e)
-        {
-            ViewModel.AppViewModel.IsMouseOverVolumeSlider = true;
-        }
-
-        private void VolumeButton_PointerWheelChanged(object sender, PointerRoutedEventArgs e)
-        {
-            var delta = e.GetCurrentPoint(VolumeButton).Properties.MouseWheelDelta;
-            if (delta > 0)
-            {
-                ViewModel.AppViewModel.AdjustVolume(5);
-            }
-            else if (delta < 0)
-            {
-                ViewModel.AppViewModel.AdjustVolume(-5);
-            }
-            e.Handled = true;
-        }
-
-        private void VolumeSlider_PointerExited(object sender, PointerRoutedEventArgs e)
-        {
-            ViewModel.AppViewModel.IsMouseOverVolumeSlider = false;
-        }
-
-        private void VolumeSlider_PointerWheelChanged(object sender, PointerRoutedEventArgs e)
-        {
-            if (ViewModel.AppViewModel.IsMouseOverVolumeSlider)
-            {
-                var delta = e.GetCurrentPoint(VolumeSlider).Properties.MouseWheelDelta;
-                if (delta > 0)
-                {
-                    ViewModel.AppViewModel.AdjustVolume(1);
-                }
-                else if (delta < 0)
-                {
-                    ViewModel.AppViewModel.AdjustVolume(-1);
-                }
-                e.Handled = true;
-            }
-        }
-
-        private void Thumb_DragStarted(object sender, DragStartedEventArgs e)
-        {
-            if (ViewModel.AppViewModel.CanSeekDisplayedPlayback)
-                ViewModel.AppViewModel.IsUserDraggingProgressSlider = true;
-        }
-
-        private void Thumb_DragCompleted(object sender, DragCompletedEventArgs e)
-        {
-            var playback = ViewModel.AppViewModel;
-            bool wasDragging = playback.IsUserDraggingProgressSlider;
-            playback.IsUserDraggingProgressSlider = false;
-            if (!wasDragging || e.Canceled || !playback.CanSeekDisplayedPlayback) return;
-            var (_, totalMs) = playback.GetDisplayedTimeProgressCache();
-            long newPosMs = Math.Max(0, Math.Min((long)(ViewModel.AppViewModel.ProgressSlider * 1000), totalMs));
-            ViewModel.AppViewModel.IsManualSelect = true;
-            try
-            {
-                ViewModel.PlayerCommandService.ChangeWaveChannelTime(newPosMs);
-            }
-            finally { ViewModel.AppViewModel.IsManualSelect = false; }
-        }
-
         private void CurrentPlayListView_DoubleTapped(object sender, DoubleTappedRoutedEventArgs e)
         {
             if (ListViewInteraction.IsAction(e.OriginalSource as DependencyObject, CurrentPlayListView)) return;
@@ -436,8 +370,11 @@ namespace WinUIMusicPlayer.View
             }
         }
 
-        private void CurrentPlayListButton_Click(object sender, RoutedEventArgs e)
+        private void CurrentPlayListButton_Click(object sender, RoutedEventArgs e) => OpenQueue(CurrentPlayListButton);
+
+        private void OpenQueue(Button target)
         {
+            CurrentPlayListTeachingTip.Target = target;
             CurrentPlayListTeachingTip.IsOpen = true;
         }
 
@@ -457,6 +394,7 @@ namespace WinUIMusicPlayer.View
 
         private void CurrentPlayListTeachingTip_Closed(TeachingTip sender, TeachingTipClosedEventArgs args)
         {
+            CurrentPlayListTeachingTip.Target = null;
             // 弹层可能在拖拽未完成时关闭，提交兜底避免队列一直冻结在重排中。
             ViewModel.AppViewModel.State.Queue.EndReorder(CurrentPlayListView);
             _queueCentering.Cancel();

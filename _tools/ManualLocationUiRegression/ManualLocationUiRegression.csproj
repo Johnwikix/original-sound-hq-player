@@ -16,6 +16,7 @@
     <DefineConstants>$(DefineConstants);LIBRARY_COVER_CHECK</DefineConstants>
   </PropertyGroup>
   <ItemGroup>
+    <Compile Include="../../View/BrowseHost.cs;../../View/Controls/MusicGroupDetailControl.Lifetime.cs" />
     <Compile Include="../../Services/UiLayoutDiagnostics.cs;../SettingsNavigationUiRegression/SelectorStress.cs" />
     <Compile Include="../../Helper/Animations/*.cs" />
     <PackageReference Include="Microsoft.WindowsAppSDK" Version="2.5.1" Condition="'$(LibraryCoverCheck)' != 'true'" />

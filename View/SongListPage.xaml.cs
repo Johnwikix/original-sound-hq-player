@@ -35,6 +35,14 @@ namespace WinUIMusicPlayer.View
             _playbackSelection = new PlaybackSelectionTracker(MusicListView, ViewModel.AppViewModel);
         }
 
+        LibraryTabViews ILibraryTab.Views => new(MusicListView);
+
+        void ILibraryTab.Release()
+        {
+            Bindings.StopTracking();
+            MusicListView.ItemsSource = null;
+        }
+
         void ILibraryTab.Activate()
         {
             ViewModel.ReceiveNavigation();

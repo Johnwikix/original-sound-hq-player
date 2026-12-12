@@ -2,7 +2,6 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Input;
-using Microsoft.UI.Xaml.Navigation;
 using System.Threading.Tasks;
 using System.Windows.Input;
 using Windows.System;
@@ -14,7 +13,7 @@ using WinUIMusicPlayer.ViewModel;
 namespace WinUIMusicPlayer.View;
 
 /// <summary>目录浏览视图；页面管理激活生命周期，目录状态与交互命令由会话 ViewModel 所有。</summary>
-public sealed partial class FolderBrowsePage : Page
+public sealed partial class FolderBrowsePage : Page, IBrowsePage
 {
     private bool _isCurrent;
     private bool _ownsActivation;
@@ -30,7 +29,6 @@ public sealed partial class FolderBrowsePage : Page
         {
             InitializeComponent();
             motion.Attach(FolderTree, FolderMotionOverlay);
-            NavigationCacheMode = NavigationCacheMode.Enabled;
             Loaded += Page_Loaded;
             Unloaded += Page_Unloaded;
             _treeMotion = motion;
@@ -42,9 +40,10 @@ public sealed partial class FolderBrowsePage : Page
         }
     }
     public bool HasText(string text) => !string.IsNullOrEmpty(text);
-    protected override async void OnNavigatedTo(NavigationEventArgs args)
+    bool IBrowsePage.ReuseOnReturn => true;
+
+    async void IBrowsePage.Enter(BrowseHost host, bool returning)
     {
-        base.OnNavigatedTo(args);
         _isCurrent = true;
         if (IsLoaded) await ActivateViewAsync();
     }
@@ -135,11 +134,17 @@ public sealed partial class FolderBrowsePage : Page
         _ownsActivation = false;
         ViewModel.Deactivate();
     }
-    protected override void OnNavigatedFrom(NavigationEventArgs args)
+    void IBrowsePage.Release()
+    {
+        ReleaseView();
+        FolderTree.ItemsSource = null;
+        DetailView.ReleaseView();
+    }
+
+    void IBrowsePage.Leave()
     {
         _isCurrent = false;
         _resetScrollOnEntry = true;
-        DeactivateView();
-        base.OnNavigatedFrom(args);
+        ReleaseView();
     }
 }

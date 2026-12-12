@@ -12,7 +12,7 @@ using WinUIMusicPlayer.ViewModel;
 
 namespace WinUIMusicPlayer.View;
 
-public sealed partial class PlayingDetailPage
+public sealed partial class PlayingDetailControl
 {
     private const uint CoverDecodeStep = 128;
     private NowPlayingCanvas? _sceneCoverCanvas;
@@ -212,6 +212,7 @@ public sealed partial class PlayingDetailPage
 
     private void OnSceneLayoutUpdated(object? sender, object e)
     {
+        if (_spatialPagePaused || _disposed) return;
         UpdateSceneCoverBounds();
         // Adding the metadata row can move the title while leaving its dimensions intact.
         if (ViewModel.UseHdrPresentation) UpdateHdrTitleRegion();
@@ -219,7 +220,7 @@ public sealed partial class PlayingDetailPage
 
     private void UpdateSceneCoverBounds()
     {
-        if (_sceneCoverCanvas is not { IsLoaded: true } canvas || !_coverAttached || !DetailCoverSwitcher.IsLoaded)
+        if (_spatialPagePaused || _disposed || _sceneCoverCanvas is not { IsLoaded: true } canvas || !_coverAttached || !DetailCoverSwitcher.IsLoaded)
             return;
         bool wasReady = CanPresentHdrCover;
         var slot = CoverSpatialAnchor.TransformToVisual(canvas).TransformBounds(

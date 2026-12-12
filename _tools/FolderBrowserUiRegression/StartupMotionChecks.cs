@@ -14,7 +14,7 @@ using WinUIMusicPlayer.View.Controls;
 internal sealed partial class RegressionApp
 {
     [DynamicDependency(DynamicallyAccessedMemberTypes.NonPublicFields, typeof(FolderTreeAnimations))]
-    private async Task CheckStartupMotionAsync(Frame frame)
+    private async Task CheckStartupMotionAsync(BrowseHost frame)
     {
         App.MainWindow = _window;
         var window = _window.AppWindow;
@@ -61,7 +61,7 @@ namespace WinUIMusicPlayer.View
         private readonly Grid AppTitleBar = new() { Height = 40, VerticalAlignment = VerticalAlignment.Top };
         private readonly NavigationView NavigationViewControl = new() { Visibility = Visibility.Collapsed };
         private readonly ListViewCentering _queueCentering = new(new ListView());
-        private readonly Frame _frame = new();
+        private readonly BrowseHost _frame = new() { CreatePage = type => type == typeof(FolderBrowsePage) ? new FolderBrowsePage() : new Page() };
         private ShellState ViewModel { get; } = new();
 
         internal List<string> Attempts { get; } = [];
@@ -91,7 +91,7 @@ namespace WinUIMusicPlayer.View
                 return;
             }
 
-            // 缺少 FolderViewModel 时，真实目录页构造失败，异常经 WinRT Frame.Navigate 返回。
+            // 缺少 FolderViewModel 时，真实目录页构造失败，同步抛出异常。
             var services = App.Services;
             using var empty = new ServiceCollection().BuildServiceProvider();
             try
