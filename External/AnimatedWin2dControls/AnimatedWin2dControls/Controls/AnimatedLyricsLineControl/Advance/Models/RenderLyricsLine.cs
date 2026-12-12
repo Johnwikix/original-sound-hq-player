@@ -299,6 +299,8 @@ namespace AnimatedWin2dControls.Controls.AnimatedLyricsLineControl.Advance
         public void DisposeTextLayout()
         {
             DisposeGlyphClusterMasks();
+            PrimaryCanvasGeometry?.Dispose();
+            PrimaryCanvasGeometry = null;
             var primary = PrimaryTextLayout;
             PrimaryTextLayout = null;
             PrimaryTextRegions = null;
@@ -489,6 +491,8 @@ namespace AnimatedWin2dControls.Controls.AnimatedLyricsLineControl.Advance
         {
             if (CachedStroke != null && CachedFill != null) return;
 
+            // The playback coordinator measures the whole song but outlines only the draw range.
+            if ((int)strokeWidth > 0 && PrimaryCanvasGeometry is null) RecreateTextGeometry();
             CachedPrimaryPosition = PrimaryPosition;
 
             CachedFill = new CanvasCommandList(resourceCreator);

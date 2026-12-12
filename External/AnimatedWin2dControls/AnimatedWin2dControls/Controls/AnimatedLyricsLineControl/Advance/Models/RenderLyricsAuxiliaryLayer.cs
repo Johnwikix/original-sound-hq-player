@@ -18,8 +18,9 @@ public sealed class RenderLyricsAuxiliaryLayer
     public Vector2 Position { get; set; }
     public ValueTransition<double> Reveal { get; } = new(0,
         EasingHelper.GetInterpolatorByEasingType<double>(EasingType.Sine), 0.2);
-    public double Height => (Layout?.LayoutBounds.Height ?? 0) * Reveal.Value;
-    public double SlotHeight(double spacing) => Layout is null ? 0 : (Layout.LayoutBounds.Height + spacing) * Reveal.Value;
+    private Rect _bounds;
+    public double Height => _bounds.Height * Reveal.Value;
+    public double SlotHeight(double spacing) => Layout is null ? 0 : (_bounds.Height + spacing) * Reveal.Value;
 
     private bool _initialized;
     private bool _useFloatPrecision;
@@ -52,6 +53,8 @@ public sealed class RenderLyricsAuxiliaryLayer
         {
             Layout.HorizontalAlignment = alignment;
             Layout.Options = CanvasDrawTextOptions.NoPixelSnap;
+            // Resolve DirectWrite shaping in the measurement batch, before the final arrange.
+            _bounds = Layout.LayoutBounds;
         }
         catch
         {
@@ -96,7 +99,7 @@ public sealed class RenderLyricsAuxiliaryLayer
             _opacity!.BufferPrecision = precision;
             _useFloatPrecision = hdr.IsEnabled;
         }
-        var bounds = Layout.LayoutBounds;
+        var bounds = _bounds;
         var source = new Rect(bounds.X - 10, bounds.Y - 5, bounds.Width + 20, Height + 10);
         _crop!.SourceRectangle = source;
         _blur!.BlurAmount = (float)blur;
@@ -149,5 +152,6 @@ public sealed class RenderLyricsAuxiliaryLayer
         DisposeGeometry();
         Layout?.Dispose();
         Layout = null;
+        _bounds = default;
     }
 }

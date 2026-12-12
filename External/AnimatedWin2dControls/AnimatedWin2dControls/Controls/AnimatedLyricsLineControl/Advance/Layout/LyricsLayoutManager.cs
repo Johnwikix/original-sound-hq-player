@@ -2,6 +2,7 @@ using Microsoft.Graphics.Canvas;
 using Microsoft.Graphics.Canvas.Text;
 using System;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.Numerics;
 using Windows.Foundation;
 
@@ -30,36 +31,51 @@ namespace AnimatedWin2dControls.Controls.AnimatedLyricsLineControl.Advance
         {
             if (lines == null || resourceCreator == null) return;
 
-            double horizontalPadding = GetHorizontalPadding(lyricsWidth);
-            double layoutWidth = Math.Max(0, lyricsWidth - horizontalPadding * 2);
-
-            using var sharedFormat = new CanvasTextFormat();
-            sharedFormat.FontFamily = fontFamily;
-            sharedFormat.FontWeight = new Windows.UI.Text.FontWeight((ushort)fontWeight);
-            sharedFormat.VerticalAlignment = CanvasVerticalAlignment.Top;
-            sharedFormat.WordWrapping = CanvasWordWrapping.WholeWord;
-
-            foreach (var line in lines)
+            var layout = new TextLayout(originalFontSize, translatedFontSize, fontFamily, horizontalAlignment,
+                lyricsWidth, lyricsHeight, fontWeight, showTranslation, showPronunciation);
+            layout.Measure(resourceCreator, lines);
+            if (strokeWidth > 0 || !deferRenderChars)
             {
-                if (line == null) continue;
-
-                line.ApplyDisplayOptions(showTranslation, showPronunciation);
-
-                line.RecreateTextLayout(
-                    resourceCreator,
-                    originalFontSize, translatedFontSize,
-                    fontFamily,
-                    layoutWidth, lyricsHeight,
-                    horizontalAlignment,
-                    sharedFormat);
-
-                if (strokeWidth > 0)
-                    line.RecreateTextGeometry();
-                line.DisposeCaches();
-                if (!deferRenderChars)
-                    line.RecreateRenderChars(strokeWidth, preserveFloatTransitions);
+                foreach (var line in lines)
+                {
+                    if (line is null) continue;
+                    if (strokeWidth > 0) line.RecreateTextGeometry();
+                    if (!deferRenderChars) line.RecreateRenderChars(strokeWidth, preserveFloatTransitions);
+                }
             }
-            ArrangeCurrentHeights(lines, originalFontSize, horizontalAlignment, lyricsWidth, horizontalPadding);
+            ArrangeCurrentHeights(lines, originalFontSize, horizontalAlignment, lyricsWidth);
+        }
+
+        // A batch shares one format. Only a fully measured snapshot may be arranged or hit-tested.
+        internal readonly record struct TextLayout(int FontSize, int TranslationSize, string Family,
+            CanvasHorizontalAlignment Alignment, double Width, double Height, int Weight,
+            bool ShowTranslation, bool ShowPronunciation)
+        {
+            internal int Measure(ICanvasResourceCreator creator, IList<RenderLyricsLine> lines,
+                int start = 0, double budgetMs = 0)
+            {
+                long begin = budgetMs > 0 ? Stopwatch.GetTimestamp() : 0;
+                double layoutWidth = Math.Max(0, Width - GetHorizontalPadding(Width) * 2);
+                using var format = new CanvasTextFormat
+                {
+                    FontFamily = Family,
+                    FontWeight = new Windows.UI.Text.FontWeight((ushort)Weight),
+                    VerticalAlignment = CanvasVerticalAlignment.Top,
+                    WordWrapping = CanvasWordWrapping.WholeWord
+                };
+                for (int i = start; i < lines.Count; i++)
+                {
+                    var line = lines[i];
+                    if (line is null) continue;
+                    line.ApplyDisplayOptions(ShowTranslation, ShowPronunciation);
+                    line.RecreateTextLayout(creator, FontSize, TranslationSize, Family, layoutWidth, Height,
+                        Alignment, format);
+                    line.DisposeCaches();
+                    if (budgetMs > 0 && Stopwatch.GetElapsedTime(begin).TotalMilliseconds >= budgetMs)
+                        return i + 1;
+                }
+                return lines.Count;
+            }
         }
 
         public static void ArrangeCurrentHeights(

@@ -75,6 +75,12 @@ public sealed partial class ProbeApp : Application
         try
         {
             VerifyPublishedControls();
+            if (Environment.GetCommandLineArgs().Contains("--check-track-switch"))
+            {
+                window = new Window { Title = "Isolated playback track switch" };
+                await CheckTrackSwitchAsync(window);
+                return;
+            }
             if (Environment.GetCommandLineArgs().Contains("--check-playback-overlay"))
             {
                 window = new Window { Title = "Isolated playback overlay" };

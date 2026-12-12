@@ -89,6 +89,10 @@ namespace AnimatedWin2dControls.Controls.AnimatedLyricsLineControl
         private bool _pendingClear;
         private bool _fadingOut;
         private bool _preparingEntrance;
+        // Owned exclusively by the render loop, even if the UI replaces _pendingLines.
+        private List<RenderLyricsLine>? _measuringLines;
+        private LyricsLayoutManager.TextLayout _measurement;
+        private int _measuredCount;
         private float _lyricsOpacity = 1;
         private const float LyricFadeOutMs = 150;
         private const float LyricFadeInMs = 200;
@@ -228,6 +232,7 @@ namespace AnimatedWin2dControls.Controls.AnimatedLyricsLineControl
                 UnsubscribeFromBuses();
                 if (_presentationDetached || _shutdown) return;
                 _presentationDetached = true;
+                DiscardMeasurement();
 
                 // This host can stay loaded while the other lyric presentation runs.
                 // Retain layout and playback state, and rebuild transient drawing resources on demand.
@@ -257,6 +262,7 @@ namespace AnimatedWin2dControls.Controls.AnimatedLyricsLineControl
             lock (_renderGate)
             {
                 if (_shutdown) return;
+                DiscardMeasurement();
                 ResetEdgeFadeMask();
                 ReleaseLyricsPerspective();
                 _layoutDirty = true;
@@ -286,7 +292,7 @@ namespace AnimatedWin2dControls.Controls.AnimatedLyricsLineControl
                     _fadingOut = false;
                     _preparingEntrance = false;
                     _lyricsOpacity = 1;
-                    _pendingLines = null; // Unconsumed snapshots have no native resources.
+                    _pendingLines = null;
                 }
                 UnsubscribeFromBuses();
                 DisposeRenderLines();
@@ -427,13 +433,55 @@ namespace AnimatedWin2dControls.Controls.AnimatedLyricsLineControl
             lock (_pendingGate)
             {
                 if (_shutdown) return;
-                // A newer snapshot can replace an unconsumed one without disposing Win2D objects.
+                // The render loop retires any partially measured snapshot on its next tick.
                 _lastSource = newLyrics;
                 _pendingLines = newLines;
                 _pendingAnimate = animate;
                 _pendingClear = animate && (_pendingClear || newLines.Count == 0);
             }
             InvalidateHost();
+        }
+
+        private LyricsLayoutManager.TextLayout CurrentLayout() => new(
+            (int)_cachedLyricsFontSize, (int)(_cachedLyricsFontSize * 0.7), _cachedFontFamilyName,
+            _cachedLyricsTextAlignment, RegionW, RegionH, FontWeightOverride ?? _cachedFontWeight,
+            _cachedShowTranslation, _cachedShowPronunciation);
+
+        // Use the outgoing fade to shape the next track on the owning Win2D thread.
+        // Never hold the publisher lock across DirectWrite work.
+        private void MeasureIncomingLyrics(ICanvasResourceCreator sender)
+        {
+            if (_measuringLines is null && Volatile.Read(ref _pendingLines) is null) return;
+            List<RenderLyricsLine>? next;
+            lock (_pendingGate)
+            {
+                next = _pendingAnimate && _pendingLines is { Count: > 0 } ? _pendingLines : null;
+            }
+            if (!ReferenceEquals(next, _measuringLines))
+            {
+                DiscardMeasurement();
+                _measuringLines = next;
+            }
+            if (next is null) return;
+            var layout = CurrentLayout();
+            if (layout != _measurement)
+            {
+                _measurement = layout;
+                _measuredCount = 0;
+            }
+            if (_measuredCount >= next.Count) return;
+            // Allow more work when a late lyric arrives after the old track is gone.
+            double frameMs = 1000 / Math.Max(1, _cachedTargetFrameRate);
+            double share = _renderLines.Count > 0 && _lyricsOpacity > 0 ? 0.12 : 0.22;
+            double budgetMs = Math.Clamp(frameMs * share, 0.75, 4);
+            _measuredCount = layout.Measure(sender, next, _measuredCount, budgetMs);
+        }
+
+        private void DiscardMeasurement()
+        {
+            if (_measuringLines is { } stale) DisposeLineList(stale);
+            _measuringLines = null;
+            _measuredCount = 0;
         }
 
         // Called only at a render callback boundary while holding _renderGate.
@@ -458,7 +506,9 @@ namespace AnimatedWin2dControls.Controls.AnimatedLyricsLineControl
                     _lyricsOpacity = Math.Max(0, _lyricsOpacity - (float)(elapsed.TotalMilliseconds / LyricFadeOutMs));
                     if (_lyricsOpacity > 0) return false;
                 }
-                bool entering = next.Count != 0 && (_renderLines.Count == 0 || _fadingOut);
+                bool entering = next.Count != 0 && (_renderLines.Count == 0 || _pendingClear || _fadingOut);
+                if (_pendingAnimate && next.Count > 0 &&
+                    (!ReferenceEquals(next, _measuringLines) || _measuredCount < next.Count)) return false;
                 _preparingEntrance = _pendingAnimate && entering;
                 if (!_pendingAnimate || next.Count == 0) _lyricsOpacity = 1;
                 else if (entering) _lyricsOpacity = 0;
@@ -469,6 +519,13 @@ namespace AnimatedWin2dControls.Controls.AnimatedLyricsLineControl
 
             var previous = _renderLines;
             _renderLines = next;
+            if (ReferenceEquals(next, _measuringLines) && _measuredCount == next.Count)
+            {
+                _measuringLines = null;
+                _measuredCount = 0;
+                _preparedLayout = _measurement;
+            }
+            else DiscardMeasurement();
             ClearDrawTracking();
             DisposeLineList(previous);
             _currentLineIndex = -1;
@@ -511,6 +568,7 @@ namespace AnimatedWin2dControls.Controls.AnimatedLyricsLineControl
 
         private double _lastLayoutWidth;
         private double _lastLayoutHeight;
+        private LyricsLayoutManager.TextLayout? _preparedLayout;
 
         private void EnsureLayout(ICanvasResourceCreator resourceCreator)
         {
@@ -526,28 +584,13 @@ namespace AnimatedWin2dControls.Controls.AnimatedLyricsLineControl
             _lastLayoutWidth = regionW;
             _lastLayoutHeight = regionH;
 
-            int originalFontSize = (int)_cachedLyricsFontSize;
-            int translatedFontSize = (int)(_cachedLyricsFontSize * 0.7);
-            // 桌面歌词等宿主可覆盖描边宽度与字重（null = 跟随总线值）
-            int effectiveStrokeWidth = (int)_cachedStrokeWidth;
-            int fontWeight = FontWeightOverride ?? _cachedFontWeight;
-
             try
             {
-                LyricsLayoutManager.MeasureAndArrange(
-                    resourceCreator,
-                    layoutLines,
-                    originalFontSize,
-                    translatedFontSize,
-                    _cachedFontFamilyName,
-                    _cachedLyricsTextAlignment,
-                    regionW,
-                    regionH,
-                    effectiveStrokeWidth,
-                    fontWeight,
-                    _cachedShowTranslation,
-                    _cachedShowPronunciation,
-                    _cachedCharFloatAmount > 0, deferRenderChars: true);
+                var layout = CurrentLayout();
+                if (_preparedLayout != layout)
+                    layout.Measure(resourceCreator, layoutLines);
+                _preparedLayout = null;
+                LyricsLayoutManager.ArrangeCurrentHeights(layoutLines, layout.FontSize, layout.Alignment, layout.Width);
 
                 if (_currentLineIndex >= 0)
                 {
@@ -581,6 +624,7 @@ namespace AnimatedWin2dControls.Controls.AnimatedLyricsLineControl
             lock (_renderGate)
             {
                 if (_shutdown || _presentationDetached) return;
+                MeasureIncomingLyrics(sender);
                 AdvanceLyricsTransition(elapsedTime);
                 if (!_fadingOut) UpdateCore(sender, elapsedTime);
             }
@@ -601,11 +645,10 @@ namespace AnimatedWin2dControls.Controls.AnimatedLyricsLineControl
                 // newly settled reveal values before opacity distance is sampled.
                 isSecondaryLayoutAnimating |= line.IsSecondaryLayoutTransitioning;
             }
-            LyricsLayoutManager.ArrangeCurrentHeights(
-                lines,
-                (int)_cachedLyricsFontSize,
-                _cachedLyricsTextAlignment,
-                RegionW);
+            // Measured rows keep their positions until a reveal actually changes height.
+            if (isSecondaryLayoutAnimating)
+                LyricsLayoutManager.ArrangeCurrentHeights(lines, (int)_cachedLyricsFontSize,
+                    _cachedLyricsTextAlignment, RegionW);
 
             // 单调自增，每帧一格。LyricsAnimator 内部用 animationVersion - 1
             // 来识别"上一帧不在动画范围内"的行，强制重算距离效果。
@@ -739,8 +782,7 @@ namespace AnimatedWin2dControls.Controls.AnimatedLyricsLineControl
             // only needed for the same three overscan lines on either side as the draw pass.
             int first = Math.Max(0, visibleRange.Start - 3);
             int last = Math.Min(lines.Count - 1, visibleRange.End + 3);
-            if (!_preparingEntrance || !_layoutDirty)
-                PrepareVisibleLines(sender, first, last);
+            PrepareVisibleLines(sender, first, last);
 
             // 动画范围需与 DrawLyricsContent 的绘制范围一致（[visibleStart-3, visibleEnd+3]），
             // 否则处于缓冲区、但仍被绘制出来的行会脱离动画器：它们携带的 transition 残留值
@@ -943,6 +985,7 @@ namespace AnimatedWin2dControls.Controls.AnimatedLyricsLineControl
             // While the lyric layer is still transparent, spread native cache construction
             // across frames. Once visible, newly exposed rows are ready for this very draw.
             long start = _preparingEntrance ? Stopwatch.GetTimestamp() : 0;
+            double budgetMs = _preparingEntrance ? Math.Clamp(100 / Math.Max(1, _cachedTargetFrameRate), 0.75, 2) : 0;
             if ((_currentLineIndex < first || _currentLineIndex > last) && (uint)_currentLineIndex < (uint)_renderLines.Count)
                 EnsureChars(_renderLines[_currentLineIndex]);
             for (int i = first; i <= last; i++)
@@ -951,7 +994,7 @@ namespace AnimatedWin2dControls.Controls.AnimatedLyricsLineControl
                 EnsureChars(line);
                 if (!_preparingEntrance || line.CachedFill is not null) continue;
                 line.EnsureCaches(sender, _cachedStrokeWidth);
-                if (i < last && Stopwatch.GetElapsedTime(start).TotalMilliseconds >= 0.75) return;
+                if (i < last && Stopwatch.GetElapsedTime(start).TotalMilliseconds >= budgetMs) return;
             }
             _preparingEntrance = false;
 
@@ -1190,6 +1233,7 @@ namespace AnimatedWin2dControls.Controls.AnimatedLyricsLineControl
 
         private void DisposeRenderLines()
         {
+            DiscardMeasurement();
             ClearDrawTracking();
             DisposeLineList(_renderLines);
         }

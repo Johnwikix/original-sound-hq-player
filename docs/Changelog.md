@@ -1,3 +1,9 @@
+## 2026-12-12 减少播放详情切歌时的歌词绘制长帧
+
+- `LyricsRenderCoordinator`、`LyricsLayoutManager` 在渲染线程分帧测量新歌词，沿用原有淡入淡出时长。连续切歌时丢弃未完成的旧排版，字号和区域变化时重新测量。
+- `RenderLyricsLine`、`RenderLyricsAuxiliaryLayer` 按绘制范围创建描边，复用译文和注音的测量结果，行高不变时跳过逐帧重排。
+- `PlaybackHdrProbe --check-track-switch` 记录切歌后的 Win2D 绘制间隔、GC 暂停与新歌词首次绘制时间。支持 `--stroke` 和 `--fast-handoff`。
+
 ## 2026-12-12 减少曲库浏览时的常驻控件和屏外缓存
 
 - `AlbumPage`、`ArtistPage` 首次进入详情或恢复选中项时创建详情控件，随页签释放。两处网格与歌曲、收藏、分组及歌单详情列表的 `CacheLength` 统一设为 1。
