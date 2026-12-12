@@ -512,6 +512,16 @@ internal sealed partial class TestWindow
         await Wait(() => Math.Abs(scroll.VerticalOffset - 1610) < 1);
         int firstVisible = await VerifyCoverTiles(grid, $"{tag} distant grid");
         Check(firstVisible >= 16, $"{tag} validates recycled grid containers");
+
+        // Repeated viewport-sized jumps must resume the final visible covers even if no
+        // further layout, scroll, or navigation event fires after the burst.
+        foreach (double offset in new[] { 0d, 1610d, 0d, 1610d })
+        {
+            Check(scroll.ChangeView(null, offset, null, true), $"{tag} accepts a rapid jump to {offset}");
+            await Wait(() => Math.Abs(scroll.VerticalOffset - offset) < 1);
+            await Task.Delay(32);
+        }
+        await VerifyCoverTiles(grid, $"{tag} after a burst of rapid jumps");
         await SelectCoverTab<SongListPage>("song");
         await Wait(() => !page.IsLoaded);
         Check(ReferenceEquals(page, await SelectCoverTab<T>(tag)), $"{tag} detaches and reattaches the same scrolled page");

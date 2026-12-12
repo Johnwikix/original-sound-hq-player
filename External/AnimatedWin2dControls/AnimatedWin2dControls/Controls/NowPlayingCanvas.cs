@@ -1010,10 +1010,16 @@ namespace AnimatedWin2dControls.Controls
             _coordinator.PrepareForShutdown();
             lock (_cacheGate)
                 ReleaseBackgroundResources();
+            var sdrDevice = _sdrDevice;
             _sdrDevice = null;
             _canvasResourcesReady = false;
             _lastPalette = null;
             _lastArtwork = null;
+
+            // Win2D can cache full-size surfaces beyond the lifetime of this control.
+            // Trim only on final teardown, outside the draw lock. Win2D owns the device.
+            try { sdrDevice?.Trim(); }
+            catch (Exception ex) { Log.ForContext<NowPlayingCanvas>().Debug(ex, "Failed to trim retired SDR device"); }
         }
 
         public void Dispose()

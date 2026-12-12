@@ -1,3 +1,12 @@
+## 2026-12-12 降低播放页过期重建时的图形内存占用
+
+- `NowPlayingCanvas.cs` 在播放页最终销毁、释放渲染资源后清理 SDR 设备缓存。保留原有 2.5 秒快速返回复用，播放和切歌时不触发清理。
+
+## 2026-12-12 减少曲库连续快速滚动时的封面加载
+
+- `LibraryCoverScope.cs`、`VisibleCoverLoader.cs`、`CoverScrollViewport.cs` 合并连续大幅滚动时的封面请求，停止约 120 毫秒后按当前可见项和封面版本加载。持续快速滚动时每批最多等待 300 毫秒，首次跳转和普通滚动仍立即加载，切页取消待处理的刷新。
+- `LibraryCoverChecks.cs` 验证专辑和艺人列表连续跳屏后，无需再次滚动即可显示正确的封面。
+
 ## 2026-12-12 降低曲库切页和滚动的内存峰值，修复返回时列表跳动
 
 - `SongListPage.xaml`、`FavouritePlayListPage.xaml`、`AlbumPage.xaml`、`ArtistPage.xaml` 将屏外缓存长度从 1 调至 0.3，减少同时保留的歌曲行和封面卡片。

@@ -92,6 +92,7 @@ internal sealed class CoverScrollViewport
     private Rect _cachedClipBounds;
 
     internal FrameworkElement ClipElement { get; }
+    internal ScrollViewer? Viewer => _scrollViewer;
     internal bool IsSettling => _waitingForLayout && _settleMode;
 
     internal bool AreAncestorsVisible

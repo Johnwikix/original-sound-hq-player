@@ -661,6 +661,8 @@ internal sealed class VisibleCoverLoader
                 })) return;
         }
         Cancel();
+        if (_usesCoverSize && !_prioritize && _scope is { } scope && _scrollViewport?.Viewer is { } viewer &&
+            scope.DeferDuringFastScroll(viewer, _scheduleRefresh)) return;
         _attempted = version;
         _attemptedSize = size;
         _ = LoadAsync(version, size);
