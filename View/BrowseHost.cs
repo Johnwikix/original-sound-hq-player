@@ -108,14 +108,15 @@ public sealed partial class BrowseHost : ContentControl
         ElementCompositionPreview.SetIsTranslationEnabled(this, true);
         var visual = ElementCompositionPreview.GetElementVisual(this);
         var compositor = visual.Compositor;
+        var duration = TimeSpan.FromMilliseconds(450);
         using var easing = compositor.CreateCubicBezierEasingFunction(new(.1f, .85f), new(.25f, 1));
         using var move = compositor.CreateVector3KeyFrameAnimation();
-        move.Duration = TimeSpan.FromMilliseconds(190);
+        move.Duration = duration;
         move.InsertKeyFrame(0, direction == 0 ? new Vector3(0, 16, 0) : new Vector3(48 * direction, 0, 0));
         move.InsertKeyFrame(1, Vector3.Zero, easing);
         visual.StartAnimation("Translation", move);
         using var fade = compositor.CreateScalarKeyFrameAnimation();
-        fade.Duration = TimeSpan.FromMilliseconds(125);
+        fade.Duration = duration;
         fade.InsertKeyFrame(0, .35f);
         fade.InsertKeyFrame(1, 1);
         visual.StartAnimation(nameof(visual.Opacity), fade);

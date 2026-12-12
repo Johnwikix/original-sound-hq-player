@@ -84,6 +84,10 @@ internal static class ListeningReportChecks
         check(!shell.IsBackBtnEnable, "statistics root leaves the shell back button disabled");
         var entry = ReportEntry(statistics);
         var timeRange = Find<SettingsExpander>(statistics)!;
+        check(timeRange.Parent is Grid { Transitions.Count: 1 } body &&
+            ReferenceEquals(entry.Parent, body) && ReferenceEquals(statisticsScroll.Parent, body) &&
+            entry.Transitions.Count == 0 && timeRange.Transitions.Count == 0 && statisticsScroll.Transitions.Count == 0,
+            "report entry, time filter and results move together with a single parent transition");
         check(entry.IsClickEnabled && entry.IsActionIconVisible && entry.HeaderIcon is not null &&
             entry.ActualWidth >= statistics.ActualWidth - 56 &&
             entry.TransformToVisual(timeRange).TransformPoint(new(0, entry.ActualHeight)).Y <= 1,
