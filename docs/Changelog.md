@@ -1,3 +1,9 @@
+## 2026-12-12 降低曲库切页和滚动的内存峰值，修复返回时列表跳动
+
+- `SongListPage.xaml`、`FavouritePlayListPage.xaml`、`AlbumPage.xaml`、`ArtistPage.xaml` 将屏外缓存长度从 1 调至 0.3，减少同时保留的歌曲行和封面卡片。
+- `MusicBrowsePage.xaml.cs` 重建页签时先对齐上次可见项，再显示列表并加载对应封面。中途切页保留原位置，快速返回仍复用已有视图。
+- `LibraryPresenterChecks.cs` 逐帧检查四个页签的恢复位置，并验证跳过列表顶部的临时封面请求。
+
 ## 2026-12-12 减少浏览曲库时的音源磁盘访问
 
 - `LibraryWatcherService`、`LocalCoverSource`、`CoverRequest` 和 `ToolUtils.Covers` 在文件和目录监视均正常时直接复用缩略图和已缓存的原图。音频、同目录封面或目录变更时按路径失效。

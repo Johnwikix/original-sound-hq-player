@@ -2,7 +2,9 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Dispatching;
+using Microsoft.UI.Xaml.Media;
 using System;
+using System.Collections.Generic;
 using System.ComponentModel;
 using WinUIMusicPlayer.Behaviors;
 using WinUIMusicPlayer.View.Controls;
@@ -35,59 +37,114 @@ namespace WinUIMusicPlayer.View
                 return new(scroll.VerticalOffset, index, element.TransformToVisual(scroll).TransformPoint(default).Y);
             return new(scroll.VerticalOffset, -1, 0);
         }
+    }
 
-        internal void Restore(MusicBrowseViewModel.TabPosition position)
+    // A recreated tab can arrange at the top before the virtualizing panel realizes
+    // the saved item. Reveal only the lists being restored, once their coordinates settle.
+    internal sealed class LibraryScrollRestore
+    {
+        private const int MaxFrames = 8;
+        private readonly List<Target> _targets = new(3);
+        private Page? _page;
+        private int _frames;
+
+        internal bool Pending => _page is not null;
+
+        internal void Start(Page page, MusicBrowseViewModel.TabPosition position, bool interrupted)
         {
-            if (Zoom is not null && position.ZoomedOut) Zoom.IsZoomedInViewActive = false;
-            Scroll(List, position.List);
-            if (position.ZoomedOut) Scroll(Index, position.Index);
-            if (DetailId is not null && DetailId == position.DetailId) Scroll(Detail?.TrackList, position.Detail);
+            var views = ((ILibraryTab)page).Views;
+            if (views.Zoom is not null && position.ZoomedOut) views.Zoom.IsZoomedInViewActive = false;
+            Add(views.List, position.List);
+            if (position.ZoomedOut) Add(views.Index, position.Index);
+            if (views.DetailId is not null && views.DetailId == position.DetailId)
+                Add(views.Detail?.TrackList, position.Detail);
+            if (_targets.Count == 0) return;
+
+            _page = page;
+            _frames = 0;
+            // The first realized batch belongs to the top of the list. Don't decode
+            // its artwork while bringing a different viewport into view.
+            LibraryCoverScope.SetActive(page, false);
+            CompositionTarget.Rendering += OnRendering;
+
+            void Add(ListViewBase? list, ScrollAnchor anchor)
+            {
+                if (list is null || anchor.Offset <= 0) return;
+                _targets.Add(new Target(list, anchor, interrupted));
+                list.Opacity = 0;
+            }
         }
 
-        private static void Scroll(ListViewBase? list, ScrollAnchor anchor)
+        private void OnRendering(object? sender, object args)
         {
-            if (anchor.Offset <= 0 || list is not { IsLoaded: true } ||
-                ListViewCentering.FindScrollViewer(list) is not { VerticalOffset: 0, ScrollableHeight: > 0 } scroll)
-                return;
-            if (anchor.ItemIndex < 0 || anchor.ItemIndex >= list.Items.Count)
+            // Empty/changed collections, a collapsed zoom view or an unrealized
+            // container must never keep the tab transparent or subscribed indefinitely.
+            if (_page is not { } page) return;
+            if (++_frames <= MaxFrames)
             {
-                scroll.ChangeView(null, Math.Min(anchor.Offset, scroll.ScrollableHeight), null, true);
-                return;
+                for (int i = _targets.Count - 1; i >= 0; i--)
+                {
+                    var target = _targets[i];
+                    if (!target.TryAlign()) continue;
+                    _targets.RemoveAt(i);
+                    target.Show();
+                }
+                if (_targets.Count > 0) return;
             }
+            Stop();
+            LibraryCoverScope.SetActive(page, true);
+        }
 
-            // Virtualization estimates the extent of unrealized rows. The same absolute
-            // offset can be several songs off when a new panel measures its first batch.
-            if (list.ContainerFromIndex(anchor.ItemIndex) is FrameworkElement { ActualHeight: > 0 })
+        internal void Stop()
+        {
+            if (!Pending) return;
+            _page = null;
+            CompositionTarget.Rendering -= OnRendering;
+            foreach (var target in _targets) target.Show();
+            _targets.Clear();
+        }
+
+        private sealed class Target(ListViewBase list, ScrollAnchor anchor, bool interrupted)
+        {
+            private ScrollViewer? _viewer;
+            private object? _item;
+            private bool _adjusted;
+
+            internal void Show() => list.ClearValue(UIElement.OpacityProperty);
+
+            internal bool TryAlign()
             {
-                Align();
-                return;
-            }
-            scroll.ViewChanged += OnScrolled;
-            list.Unloaded += Cancel;
-            list.ScrollIntoView(list.Items[anchor.ItemIndex], ScrollIntoViewAlignment.Leading);
+                if (!list.IsLoaded) return false;
+                int index = anchor.ItemIndex;
+                if (_viewer is null)
+                {
+                    // SemanticZoom realizes its inner viewer after the page's Loaded event.
+                    if (ListViewCentering.FindScrollViewer(list) is not { ScrollableHeight: > 0 } viewer)
+                        return false;
+                    // An interrupted ScrollIntoView can leave an intermediate offset on a reused tab.
+                    if (!interrupted && viewer.VerticalOffset != 0) return true;
+                    _viewer = viewer;
+                    if (index < 0 || index >= list.Items.Count)
+                    {
+                        viewer.ChangeView(null, Math.Min(anchor.Offset, viewer.ScrollableHeight), null, true);
+                        _adjusted = true;
+                        return false;
+                    }
+                    _item = list.Items[index];
+                    list.ScrollIntoView(_item, ScrollIntoViewAlignment.Leading);
+                    return false;
+                }
 
-            void OnScrolled(object? sender, ScrollViewerViewChangedEventArgs args)
-            {
-                if (args.IsIntermediate) return;
-                Detach();
-                list.DispatcherQueue.TryEnqueue(DispatcherQueuePriority.Low, Align);
-            }
-
-            void Cancel(object sender, RoutedEventArgs args) => Detach();
-
-            void Detach()
-            {
-                list.Unloaded -= Cancel;
-                scroll.ViewChanged -= OnScrolled;
-            }
-
-            void Align()
-            {
-                if (!list.IsLoaded || anchor.ItemIndex >= list.Items.Count ||
-                    list.ContainerFromIndex(anchor.ItemIndex) is not FrameworkElement item) return;
-                var top = item.TransformToVisual(scroll).TransformPoint(default).Y;
-                var offset = Math.Clamp(scroll.VerticalOffset + top - anchor.Top, 0, scroll.ScrollableHeight);
-                scroll.ChangeView(null, offset, null, true);
+                // Never chase a moving target after a refresh or a manual scroll.
+                if (_adjusted || index >= list.Items.Count || !ReferenceEquals(list.Items[index], _item)) return true;
+                if (list.ContainerFromIndex(index) is not FrameworkElement { ActualHeight: > 0 } item) return false;
+                double top = item.TransformToVisual(_viewer).TransformPoint(default).Y;
+                if (Math.Abs(top) > _viewer.ViewportHeight) return false;
+                double offset = Math.Clamp(_viewer.VerticalOffset + top - anchor.Top, 0, _viewer.ScrollableHeight);
+                if (Math.Abs(offset - _viewer.VerticalOffset) < .5) return true;
+                _adjusted = true;
+                _viewer.ChangeView(null, offset, null, true);
+                return false;
             }
         }
     }
@@ -104,6 +161,7 @@ namespace WinUIMusicPlayer.View
     public sealed partial class MusicBrowsePage : Page, IBrowsePage
     {
         private readonly DispatcherQueueTimer _idle;
+        private readonly LibraryScrollRestore _scrollRestore = new();
         private bool _active;
         private bool _navigatedAway;
         private bool _applyingSelectorSelection;
@@ -156,6 +214,7 @@ namespace WinUIMusicPlayer.View
             Unloaded -= OnPageUnloaded;
             _idle.Stop();
             _idle.Tick -= OnIdle;
+            _scrollRestore.Stop();
             TabPresenter.Value = null;
             ReleaseInactiveTabs();
         }
@@ -171,6 +230,7 @@ namespace WinUIMusicPlayer.View
             {
                 if (tab.Content is not Page page || ReferenceEquals(page, ActiveTabPage)) continue;
                 page.Loaded -= RestoreTabPosition;
+                page.Loaded -= ResumeTabPosition;
                 tab.Content = null;
                 ((ILibraryTab)page).Release();
                 page.DataContext = null;
@@ -214,23 +274,29 @@ namespace WinUIMusicPlayer.View
         private void DeactivateTab(Page page)
         {
             var tab = (ILibraryTab)page;
-            if (page.IsLoaded && TabPresenter.Value is string tag)
+            if (_scrollRestore.Pending)
+            {
+                // A rapid switch must keep the previous anchor, not the temporary leading alignment.
+                _scrollRestore.Stop();
+                page.Loaded += ResumeTabPosition;
+            }
+            else if (page.IsLoaded && TabPresenter.Value is string tag)
                 ViewModel.TabPositions[tag] = tab.Views.Capture();
             LibraryCoverScope.SetActive(page, false);
             tab.Deactivate();
         }
 
-        private void RestoreTabPosition(object sender, RoutedEventArgs args)
+        private void RestoreTabPosition(object sender, RoutedEventArgs args) => RestoreTab((Page)sender, false);
+
+        private void ResumeTabPosition(object sender, RoutedEventArgs args) => RestoreTab((Page)sender, true);
+
+        private void RestoreTab(Page page, bool interrupted)
         {
-            var page = (Page)sender;
+            if (!ReferenceEquals(ActiveTabPage, page)) return;
             page.Loaded -= RestoreTabPosition;
-            // Wait for the first arrange. Never override a locate request or a newer visit.
-            DispatcherQueue.TryEnqueue(DispatcherQueuePriority.Low, () =>
-            {
-                if (page.IsLoaded && ReferenceEquals(ActiveTabPage, page) && TabPresenter.Value is string tag &&
-                    ViewModel.TabPositions.TryGetValue(tag, out var position))
-                    ((ILibraryTab)page).Views.Restore(position);
-            });
+            page.Loaded -= ResumeTabPosition;
+            if (TabPresenter.Value is string tag && ViewModel.TabPositions.TryGetValue(tag, out var position))
+                _scrollRestore.Start(page, position, interrupted);
         }
 
         private void OnBrowsePropertyChanged(object? sender, PropertyChangedEventArgs e)

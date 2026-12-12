@@ -84,6 +84,50 @@ internal sealed partial class TestWindow
         Check(_app.RefreshCount > refreshesBeforeReentry, "sidebar reentry refreshes the active source");
     }
 
+    private async Task CheckRestoredFrames(string tag, int index, double expectedTop, Action navigate)
+    {
+        int frames = 0;
+        int hidden = 0;
+        double maxError = 0;
+#if LIBRARY_COVER_CHECK
+        int firstRequest = WinUIMusicPlayer.Utils.CoverLoadQueue.Events.Count;
+#endif
+        void OnRendered(object? sender, object args)
+        {
+            if (ActiveTab is not Page { IsLoaded: true } page ||
+                _shell.CurrentLibraryPage?.ViewModel.SelectedPageTag != tag) return;
+            var list = ((ILibraryTab)page).Views.List;
+            if (list.Opacity == 0)
+            {
+                hidden++;
+                return;
+            }
+            if (list.ItemsPanelRoot is not { ActualHeight: > 0 }) return;
+            double top = Top(list, index);
+            frames++;
+            maxError = Math.Max(maxError, Math.Abs(top - expectedTop));
+        }
+
+        CompositionTarget.Rendered += OnRendered;
+        try
+        {
+            navigate();
+            await Wait(() => frames > 0);
+            await Task.Delay(450);
+        }
+        finally { CompositionTarget.Rendered -= OnRendered; }
+
+        Check(frames > 0 && hidden <= 8 && maxError < 1.5,
+            $"{tag} restored frames={frames}, hidden={hidden}, max anchor error={maxError} DIP");
+#if LIBRARY_COVER_CHECK
+        var events = WinUIMusicPlayer.Utils.CoverLoadQueue.Events.Skip(firstRequest);
+        int id = ((WinUIMusicPlayer.Model.Music)((ILibraryTab)ActiveTab!).Views.List.Items[index]).Id;
+        Check(events.Any(e => e.Action == "complete" && e.Id == id), $"{tag} resumes covers at the saved position");
+        Check(!events.Any(e => e.Action == "request" && (e.Id == 1 || e.Id == _tiles[0].Id)),
+            $"{tag} skips cover requests for the temporary top rows");
+#endif
+    }
+
     private async Task CheckColdReturn()
     {
         var song = await Open("song");
@@ -91,16 +135,28 @@ internal sealed partial class TestWindow
         await Open("album");
         await Task.Delay(8600);
         Check(song.Content is null, "inactive song tab is released while the library stays open");
-        var replacement = await Open("song");
+        await CheckRestoredFrames("song", 520, top, () => _shell.CurrentLibraryPage!.SelectBarItem("song"));
+        var replacement = (SongListPage)ActiveTab!;
         Check(!ReferenceEquals(song, replacement), "return after idle creates a fresh tab");
         CheckTop(Songs(replacement), 520, top, "song list after idle");
         _shell.NavigateToFoldersPage();
         await Task.Delay(3000);
         Check(replacement.Content is null, "leaving the library clears the old tree");
+        await CheckRestoredFrames("song", 520, top, _shell.NavigateToMusicBrowsePage);
+        CheckTop(Songs(ActiveTab!), 520, top, "song list after browser expiry");
+
+        double favoriteTop = await Position(((ILibraryTab)await Open("favourite")).Views.List, 760);
+        double artistTop = await Position(((ILibraryTab)await Open("artist")).Views.List, 612);
+        double gridTop = await Position(((ILibraryTab)await Open("album")).Views.List, 636);
+        await Open("song");
+        _shell.NavigateToFoldersPage();
+        await Task.Delay(3000);
         _shell.NavigateToMusicBrowsePage();
         await Wait(() => ActiveTab is SongListPage { IsLoaded: true });
-        await Task.Delay(500);
-        CheckTop(Songs(ActiveTab!), 520, top, "song list after browser expiry");
+        await CheckRestoredFrames("album", 636, gridTop, () => _shell.CurrentLibraryPage!.SelectBarItem("album"));
+        await CheckRestoredFrames("artist", 612, artistTop, () => _shell.CurrentLibraryPage!.SelectBarItem("artist"));
+        await CheckRestoredFrames("favourite", 760, favoriteTop, () => _shell.CurrentLibraryPage!.SelectBarItem("favourite"));
+        await CheckRestoredFrames("song", 520, top, () => _shell.CurrentLibraryPage!.SelectBarItem("song"));
 
         _app.CurrentAlbumObj = _tiles[64];
         var album = (AlbumPage)await Open("album");

@@ -33,7 +33,7 @@
                     </GridView.ItemContainerStyle>
                     <GridView.ItemsPanel>
                         <ItemsPanelTemplate>
-                            <ItemsWrapGrid Orientation="Horizontal" CacheLength="1" />
+                            <ItemsWrapGrid Orientation="Horizontal" CacheLength="0.3" />
                         </ItemsPanelTemplate>
                     </GridView.ItemsPanel>
                     <GridView.GroupStyle>
