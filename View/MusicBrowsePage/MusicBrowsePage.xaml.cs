@@ -160,6 +160,7 @@ namespace WinUIMusicPlayer.View
     /// <summary>曲库页签宿主。页签视图按需创建，并在当前曲库实例内复用。</summary>
     public sealed partial class MusicBrowsePage : Page, IBrowsePage
     {
+        internal static readonly TimeSpan IdleTimeout = TimeSpan.FromSeconds(8);
         private readonly DispatcherQueueTimer _idle;
         private readonly LibraryScrollRestore _scrollRestore = new();
         private bool _active;
@@ -184,7 +185,7 @@ namespace WinUIMusicPlayer.View
             ViewModel = App.Services.GetRequiredService<MusicBrowseViewModel>();
             InitializeComponent();
             _idle = DispatcherQueue.CreateTimer();
-            _idle.Interval = TimeSpan.FromSeconds(8);
+            _idle.Interval = IdleTimeout;
             _idle.IsRepeating = false;
             _idle.Tick += OnIdle;
             UiLayoutDiagnostics.Track(this);
@@ -193,7 +194,7 @@ namespace WinUIMusicPlayer.View
             Unloaded += OnPageUnloaded;
         }
 
-        bool IBrowsePage.ReuseOnReturn => true;
+        TimeSpan? IBrowsePage.RetainAcrossNavigationFor => IdleTimeout;
 
         void IBrowsePage.Enter(BrowseHost host, bool returning)
         {

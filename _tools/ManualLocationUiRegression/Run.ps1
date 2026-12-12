@@ -21,7 +21,9 @@ try {
 $script:index = 0
 function Wait-State([string]$Action, [int]$Sequence) {
     $watch = [Diagnostics.Stopwatch]::StartNew()
-    while ($watch.Elapsed.TotalSeconds -lt 50) {
+    # The presenter run waits for real tab and browser expiry several times.
+    $timeoutSeconds = if ($LibraryPresenter) { 120 } else { 50 }
+    while ($watch.Elapsed.TotalSeconds -lt $timeoutSeconds) {
         if (Test-Path -LiteralPath $statePath) {
             try { $state = Get-Content -LiteralPath $statePath -Raw | ConvertFrom-Json } catch { $state = $null }
             if ($state -and -not $state.Busy -and $state.Action -eq $Action -and $state.Sequence -gt $Sequence) {

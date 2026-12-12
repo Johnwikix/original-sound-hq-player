@@ -312,8 +312,13 @@ namespace WinUIMusicPlayer.View.SubView { public sealed class MusicDetailsWindow
 #if !LIBRARY_COVER_CHECK
 namespace WinUIMusicPlayer.View
 {
-    // 夹具使用带 XAML 类型元数据的页面，让原生 Frame 通过正常入口创建目录页。
-    public sealed partial class FolderBrowsePage : Page { public FolderBrowsePage() => InitializeComponent(); }
+    // The lightweight folder has no subscriptions, but follows the production return policy.
+    public sealed partial class FolderBrowsePage : Page, IBrowsePage
+    {
+        public FolderBrowsePage() => InitializeComponent();
+        bool IBrowsePage.ReuseOnReturn => true;
+        void IBrowsePage.Release() { }
+    }
 }
 namespace WinUIMusicPlayer.View.Controls
 {

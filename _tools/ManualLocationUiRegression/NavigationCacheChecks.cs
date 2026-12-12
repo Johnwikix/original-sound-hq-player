@@ -58,7 +58,7 @@ internal sealed partial class TestWindow
         for (int i = 0; i < rounds; i++)
         {
             await CycleLibrary();
-            await Task.Delay(3300);
+            await Task.Delay(LibraryExpiryWait);
             Check(!_shell.ShellFrame.HasPendingPage, "inactive browser expires without forced collection");
             process.Refresh();
             var state = new { Round = i, Created = _cacheCreated, Alive = _cachePages.Count(p => p.TryGetTarget(out _)),

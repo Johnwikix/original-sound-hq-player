@@ -15,7 +15,8 @@ public sealed partial class MainPage : Page
     private readonly BrowseHost MainFrame = new()
     {
         CreatePage = type => type == typeof(MusicBrowsePage) ? new MusicBrowsePage() :
-            type == typeof(FolderBrowsePage) ? new FolderBrowsePage() : throw new ArgumentOutOfRangeException(nameof(type))
+            type == typeof(FolderBrowsePage) ? new FolderBrowsePage() :
+            type == typeof(Page) ? new Page() : throw new ArgumentOutOfRangeException(nameof(type))
     };
     private readonly ContentControl PlaybackHost = new() { Visibility = Visibility.Collapsed };
     private readonly NavigationView NavigationViewControl = new();

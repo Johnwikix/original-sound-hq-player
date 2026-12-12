@@ -180,6 +180,7 @@ internal sealed partial class TestWindow : Window
             if (Environment.GetEnvironmentVariable("LIBRARY_EXPIRY_CHECK") == "1")
             {
                 await CheckColdReturn();
+                CheckLibraryShutdown();
                 DispatcherQueue.TryEnqueue(Close);
                 return;
             }

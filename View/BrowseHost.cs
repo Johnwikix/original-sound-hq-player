@@ -13,18 +13,21 @@ namespace WinUIMusicPlayer.View;
 internal interface IBrowsePage
 {
     bool CanLeave => true;
-    bool ReuseOnReturn => false;
+    bool ReuseOnReturn => RetainAcrossNavigationFor.HasValue;
+    // Only the library opts into reuse across intermediate pages. The host retains at most one.
+    TimeSpan? RetainAcrossNavigationFor => null;
     void Enter(BrowseHost host, bool returning) { }
     void Leave() { }
     void Release();
 }
 
-/// <summary>单层浏览导航。报告的返回目标只保存类型，短暂复用至多一个离页视图。</summary>
+/// <summary>单层浏览导航。返回目标只保存类型，曲库与最近离开的普通页面各有一个限时复用位置。</summary>
 public sealed partial class BrowseHost : ContentControl
 {
     private readonly UISettings _motion = new();
-    private readonly DispatcherQueueTimer _expiry;
-    private Page? _pending;
+    private static readonly TimeSpan PreviousPageLifetime = TimeSpan.FromSeconds(2.5);
+    private readonly InactivePage _previous;
+    private readonly InactivePage _retained;
     private Type? _parent;
     private bool _switching;
     private bool _closed;
@@ -32,7 +35,7 @@ public sealed partial class BrowseHost : ContentControl
     internal Action<Exception>? ReportError { get; set; }
     internal Func<Type, Page> CreatePage { get; set; } = null!;
     internal bool CanGoBack => _parent is not null;
-    internal bool HasPendingPage => _pending is not null;
+    internal bool HasPendingPage => _previous.Page is not null || _retained.Page is not null;
     internal event Action? Navigating;
     internal event Action? Navigated;
 
@@ -40,10 +43,8 @@ public sealed partial class BrowseHost : ContentControl
     {
         HorizontalContentAlignment = HorizontalAlignment.Stretch;
         VerticalContentAlignment = VerticalAlignment.Stretch;
-        _expiry = DispatcherQueue.CreateTimer();
-        _expiry.IsRepeating = false;
-        _expiry.Interval = TimeSpan.FromSeconds(2.5);
-        _expiry.Tick += Expire;
+        _previous = new InactivePage(this);
+        _retained = new InactivePage(this);
         Unloaded += OnUnloaded;
     }
 
@@ -63,12 +64,12 @@ public sealed partial class BrowseHost : ContentControl
         try
         {
             // Construct first so a failed XAML load leaves the current visit intact.
-            var next = _pending is IBrowsePage { ReuseOnReturn: true } && _pending.GetType() == type
-                ? _pending : CreatePage(type);
+            var next = _retained.Find(type) ?? _previous.Find(type) ?? CreatePage(type);
             Navigating?.Invoke();
-            _expiry.Stop();
-            if (ReferenceEquals(next, _pending)) _pending = null;
-            else ReleasePending();
+            // An unrelated navigation must neither evict the library nor extend its deadline.
+            if (ReferenceEquals(next, _retained.Page)) _retained.Detach();
+            if (ReferenceEquals(next, _previous.Page)) _previous.Detach();
+            else _previous.Clear();
 
             var oldParent = _parent;
             (current as IBrowsePage)?.Leave();
@@ -88,11 +89,10 @@ public sealed partial class BrowseHost : ContentControl
                 throw;
             }
 
-            if (current is not null)
-            {
-                _pending = current;
-                _expiry.Start();
-            }
+            if (current is IBrowsePage { RetainAcrossNavigationFor: { } lifetime })
+                _retained.Store(current, lifetime);
+            else if (current is not null)
+                _previous.Store(current, PreviousPageLifetime);
             try { AnimateEntry(parent is not null ? 1 : returning ? -1 : 0); }
             catch (Exception error) when (error is not OutOfMemoryException) { ReportError?.Invoke(error); }
             Navigated?.Invoke();
@@ -122,19 +122,60 @@ public sealed partial class BrowseHost : ContentControl
         visual.StartAnimation(nameof(visual.Opacity), fade);
     }
 
-    private void Expire(DispatcherQueueTimer sender, object args)
+    private sealed class InactivePage
     {
-        if (!sender.IsRunning) ReleasePending();
+        private readonly BrowseHost _host;
+        private readonly DispatcherQueueTimer _expiry;
+        internal Page? Page { get; private set; }
+
+        internal InactivePage(BrowseHost host)
+        {
+            _host = host;
+            _expiry = host.DispatcherQueue.CreateTimer();
+            _expiry.IsRepeating = false;
+            _expiry.Tick += Expire;
+        }
+
+        internal Page? Find(Type type) =>
+            Page is IBrowsePage { ReuseOnReturn: true } && Page.GetType() == type ? Page : null;
+
+        internal void Store(Page page, TimeSpan lifetime)
+        {
+            Clear();
+            Page = page;
+            _expiry.Interval = lifetime;
+            _expiry.Start();
+        }
+
+        internal void Detach()
+        {
+            _expiry.Stop();
+            Page = null;
+        }
+
+        private void Expire(DispatcherQueueTimer sender, object args)
+        {
+            if (!sender.IsRunning) Clear();
+        }
+
+        internal void Clear()
+        {
+            if (Page is not { } page) return;
+            Detach();
+            if (!ReferenceEquals(_host.Content, page)) _host.Release(page);
+        }
+
+        internal void Shutdown()
+        {
+            _expiry.Tick -= Expire;
+            Clear();
+        }
     }
 
-    private void OnUnloaded(object sender, RoutedEventArgs args) => ReleasePending();
-
-    private void ReleasePending()
+    private void OnUnloaded(object sender, RoutedEventArgs args)
     {
-        _expiry.Stop();
-        var page = _pending;
-        _pending = null;
-        if (page is not null && !ReferenceEquals(Content, page)) Release(page);
+        _previous.Clear();
+        _retained.Clear();
     }
 
     private void Release(Page page)
@@ -155,9 +196,9 @@ public sealed partial class BrowseHost : ContentControl
     {
         if (_closed) return;
         _closed = true;
-        _expiry.Tick -= Expire;
         Unloaded -= OnUnloaded;
-        ReleasePending();
+        _previous.Shutdown();
+        _retained.Shutdown();
         if (Content is not Page page) return;
         (page as IBrowsePage)?.Leave();
         Content = null;

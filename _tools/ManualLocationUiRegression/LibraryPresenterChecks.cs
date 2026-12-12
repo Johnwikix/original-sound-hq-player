@@ -84,7 +84,7 @@ internal sealed partial class TestWindow
         Check(_app.RefreshCount > refreshesBeforeReentry, "sidebar reentry refreshes the active source");
     }
 
-    private async Task CheckRestoredFrames(string tag, int index, double expectedTop, Action navigate)
+    private async Task CheckRestoredFrames(string tag, int index, double expectedTop, Action navigate, bool reused = false)
     {
         int frames = 0;
         int hidden = 0;
@@ -117,7 +117,7 @@ internal sealed partial class TestWindow
         }
         finally { CompositionTarget.Rendered -= OnRendered; }
 
-        Check(frames > 0 && hidden <= 8 && maxError < 1.5,
+        Check(frames > 0 && hidden <= (reused ? 0 : 8) && maxError < 1.5,
             $"{tag} restored frames={frames}, hidden={hidden}, max anchor error={maxError} DIP");
 #if LIBRARY_COVER_CHECK
         var events = WinUIMusicPlayer.Utils.CoverLoadQueue.Events.Skip(firstRequest);
@@ -128,20 +128,69 @@ internal sealed partial class TestWindow
 #endif
     }
 
+    private static readonly TimeSpan LibraryExpiryWait = MusicBrowsePage.IdleTimeout + TimeSpan.FromMilliseconds(600);
+
+    private async Task CheckWarmReturn()
+    {
+        var browser = _shell.CurrentLibraryPage!;
+        var song = await Open("song");
+        double songTop = await Position(Songs(song), 520);
+        var album = await Open("album");
+        double gridTop = await Position(((ILibraryTab)album).Views.List, 636);
+        _shell.NavigateToFoldersPage();
+        await Task.Delay(3000);
+        Check(!album.IsLoaded && browser.ActiveTabPage is null && album.Content is not null,
+            "the detached library survives the ordinary browser timeout without an active tab");
+
+        var host = _shell.ShellFrame;
+        var folder = host.Content;
+        host.Navigate(typeof(Page));
+        await Task.Delay(150);
+        host.Navigate(typeof(FolderBrowsePage));
+        Check(ReferenceEquals(host.Content, folder), "the most recent folder remains reusable during a library visit");
+        await Task.Delay(150);
+        await CheckRestoredFrames("album", 636, gridTop, _shell.NavigateToMusicBrowsePage, reused: true);
+        Check(ReferenceEquals(browser, _shell.CurrentLibraryPage) && ReferenceEquals(album, ActiveTab),
+            "returning through multiple pages reuses the library and selected grid");
+        await CheckRestoredFrames("song", 520, songTop, () => browser.SelectBarItem("song"), reused: true);
+        Check(ReferenceEquals(song, ActiveTab), "the detached song list is reused too");
+    }
+
+    private void CheckLibraryShutdown()
+    {
+        var host = _shell.ShellFrame;
+        var browser = _shell.CurrentLibraryPage!;
+        var song = ActiveTab!;
+        _shell.NavigateToFoldersPage();
+        var folder = (FolderBrowsePage)host.Content;
+        host.Navigate(typeof(Page));
+        Check(browser.Content is not null && folder.Content is not null && host.HasPendingPage,
+            "shutdown starts with two detached trees");
+        host.Shutdown();
+        host.Shutdown();
+        Check(browser.Content is null && song.Content is null && folder.Content is null &&
+            !host.HasPendingPage && host.Content is null, "shutdown releases both trees and their tabs once");
+    }
+
     private async Task CheckColdReturn()
     {
+        await CheckWarmReturn();
         var song = await Open("song");
         double top = await Position(Songs(song), 520);
         await Open("album");
-        await Task.Delay(8600);
+        await Task.Delay(LibraryExpiryWait);
         Check(song.Content is null, "inactive song tab is released while the library stays open");
         await CheckRestoredFrames("song", 520, top, () => _shell.CurrentLibraryPage!.SelectBarItem("song"));
         var replacement = (SongListPage)ActiveTab!;
         Check(!ReferenceEquals(song, replacement), "return after idle creates a fresh tab");
         CheckTop(Songs(replacement), 520, top, "song list after idle");
         _shell.NavigateToFoldersPage();
-        await Task.Delay(3000);
-        Check(replacement.Content is null, "leaving the library clears the old tree");
+        var detour = TimeSpan.FromSeconds(3);
+        await Task.Delay(detour);
+        _shell.ShellFrame.Navigate(typeof(Page));
+        await Task.Delay(LibraryExpiryWait - detour);
+        Check(replacement.Content is null && !_shell.ShellFrame.HasPendingPage,
+            "intermediate navigation does not renew the library or extend the ordinary page timeout");
         await CheckRestoredFrames("song", 520, top, _shell.NavigateToMusicBrowsePage);
         CheckTop(Songs(ActiveTab!), 520, top, "song list after browser expiry");
 
@@ -150,7 +199,7 @@ internal sealed partial class TestWindow
         double gridTop = await Position(((ILibraryTab)await Open("album")).Views.List, 636);
         await Open("song");
         _shell.NavigateToFoldersPage();
-        await Task.Delay(3000);
+        await Task.Delay(LibraryExpiryWait);
         _shell.NavigateToMusicBrowsePage();
         await Wait(() => ActiveTab is SongListPage { IsLoaded: true });
         await CheckRestoredFrames("album", 636, gridTop, () => _shell.CurrentLibraryPage!.SelectBarItem("album"));
@@ -162,7 +211,7 @@ internal sealed partial class TestWindow
         var album = (AlbumPage)await Open("album");
         Check(((ILibraryTab)album).Views.Detail is { IsLoaded: true }, "selected album activates its deferred detail");
         _shell.NavigateToFoldersPage();
-        await Task.Delay(3000);
+        await Task.Delay(LibraryExpiryWait);
         Check(album.Content is null, "the expired album releases its detail with the rest of the tab");
         _shell.NavigateToMusicBrowsePage();
         await Wait(() => ActiveTab is AlbumPage { IsLoaded: true } restored &&

@@ -23,7 +23,7 @@ try {
     $process = Start-Process -FilePath $exe -WorkingDirectory $dir -WindowStyle Hidden -PassThru
     $stateFile = Join-Path $dir 'artifacts/state.json'
     while (-not $process.WaitForExit(500)) {
-        if ((Get-Date) -gt $process.StartTime.AddMinutes(3)) { throw 'Cache fixture timeout' }
+        if ((Get-Date) -gt $process.StartTime.AddMinutes(4)) { throw 'Cache fixture timeout' }
         if ((Test-Path -LiteralPath $stateFile) -and
             (Get-Item -LiteralPath $stateFile).LastWriteTime -ge $process.StartTime -and
             (Get-Content -LiteralPath $stateFile -Raw) -match '"Status": "FAIL:') {
